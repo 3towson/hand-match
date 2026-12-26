@@ -8,7 +8,7 @@ struct HomeView: View {
     @AppStorage(SteadyLight.key) private var steadyLight = true
     @AppStorage("person") private var person = ""          // whose hand the next scan shows (ScanModel.finish saves it)
     @State private var known: [String] = []
-    private let supported = ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)
+    private let supported = ARWorldTrackingConfiguration.isSupported       // without LiDAR it measures with a sheet of A4 (Paper.swift)
 
     var body: some View {
         NavigationStack {
@@ -29,12 +29,13 @@ struct HomeView: View {
                     .disabled(!supported || name.isEmpty)
                 } footer: {
                     if !supported {
-                        Text("เครื่องนี้ไม่มี LiDAR ต้องใช้ iPhone รุ่น Pro (12 Pro ขึ้นไป)")
+                        Text("เครื่องนี้ใช้แอปนี้ไม่ได้ (ไม่รองรับ ARKit)")
                     } else {
                         Text(palmUp ? "หงายมือ: วัดความยาวมือจากรอยพับข้อมือ" : "คว่ำมือ: ไม่ได้ความยาวมือ เพราะไม่เห็นรอยพับข้อมือ")
                     }
                 }
 
+                if Paper.mode { PaperSteps() } else {
                 Section("วิธีสแกน") {
                     Label("หงายมือขวาบนโต๊ะแข็งเรียบที่สีต่างจากมือ แขนท่อนล่างวางราบแนวเดียวกับมือ ข้อมือตรง นิ้วเหยียดตรง ห่างกันนิดเดียวพอไม่ติดกัน อย่ากางกว้าง", systemImage: "1.circle")
                     Label("ถือมือถือตรงเหนือมือราว 30–35 ซม. ให้เห็นทั้งมือและข้อมือ แล้วกด ถ่ายกรอบมือ", systemImage: "2.circle")
@@ -43,6 +44,7 @@ struct HomeView: View {
                     Label("ได้ความยาวและความกว้างแล้ว กด ต่อไป เพื่อวัดความอ้วนนิ้ว \(FingerSideModel.poses.count - 1) ท่า เสร็จแล้วแอปจะโชว์มือ 3D", systemImage: "5.circle")
                 }
                 .font(.subheadline)
+                }
 
                 Section("ทดลอง") {
                     Toggle(isOn: $steadyLight) {
@@ -61,10 +63,12 @@ struct HomeView: View {
                     } label: {
                         Label("สรุปความคลาดเคลื่อน", systemImage: "ruler")
                     }
-                    NavigationLink {
-                        FingerSideView()
-                    } label: {
-                        Label("ความอ้วนนิ้วที่ถ่ายไว้", systemImage: "hand.point.up.left")
+                    if !Paper.mode {
+                        NavigationLink {
+                            FingerSideView()
+                        } label: {
+                            Label("ความอ้วนนิ้วที่ถ่ายไว้", systemImage: "hand.point.up.left")
+                        }
                     }
                     if scans.isEmpty {
                         Text("ยังไม่มี").foregroundStyle(.secondary)
@@ -87,7 +91,7 @@ struct HomeView: View {
                     }
                 }
             }
-            .navigationTitle("Hand Match")
+            .navigationTitle(Paper.mode ? "Hand Match NonLiDAR" : "Hand Match")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Text("เวอร์ชัน \(AppVersion.now)").font(.footnote).foregroundStyle(.secondary)

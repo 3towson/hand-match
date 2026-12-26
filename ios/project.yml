@@ -19,10 +19,12 @@ targets:
     info:
       path: Support/Info.plist
       properties:
-        CFBundleDisplayName: Hand Match
-        CFBundleShortVersionString: "20.1"
+        # An app of its own while the A4 way is being tried (the owner, 2026-12-27): name, bundle id and HandMatchPaper differ from main's
+        CFBundleDisplayName: Hand Match NonLiDAR
+        HandMatchPaper: true
+        CFBundleShortVersionString: "20.2"
         CFBundleVersion: "1"
-        NSCameraUsageDescription: แอปใช้กล้องและ LiDAR เพื่อวัดขนาดมือ ภาพเก็บไว้ในเครื่องนี้เท่านั้น
+        NSCameraUsageDescription: แอปใช้กล้องเพื่อวัดขนาดมือที่วางบนกระดาษ A4 ภาพเก็บไว้ในเครื่องนี้เท่านั้น
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIRequiredDeviceCapabilities: [arkit]
@@ -31,7 +33,7 @@ targets:
         ITSAppUsesNonExemptEncryption: false
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.threetowson.handmeasure
+        PRODUCT_BUNDLE_IDENTIFIER: com.threetowson.handmatchnonlidar
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: "NO"
         CODE_SIGNING_ALLOWED: "NO"

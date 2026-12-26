@@ -1049,6 +1049,8 @@ const Hand3D = (() => {
   const LINK = {index: [0.231, 0.128, 0.109], middle: [0.258, 0.151, 0.116], ring: [0.241, 0.145, 0.118], little: [0.192, 0.100, 0.105]}, BONE_FLESH = 0.017;
   // Seen on the palm side, the creases say how this very finger is divided; by those CT shares the joints lie this much nearer the palm (mm, [end, middle joint]: the mean of
   // two people, 22 scans; part of it is how the creases are measured, 1-3 mm too near the tip). The joints seen on the back were not used for it
+  // and confirm the middle one. The end joint is not proven: the back does not show it by itself, and an X-ray study of 53 hands (Bugbee & Botte 1993, seen as an abstract only) has its
+  // crease 7-8 mm on the palm's side of the joint, so it may lie 3-5 mm nearer the tip than here. A side picture of a bent end joint would settle it.
   const JOINT_BEHIND = [1.2, 3.7];
   const THUMB_ROOT = [0.33, 0.07], THUMB_META = 0.195;       // the thumb's saddle joint: x / hand width, z / hand length; its metacarpal / hand length
   // the flat hand of the scan: fingers a little apart (hand width is measured for 25° between index and little finger)

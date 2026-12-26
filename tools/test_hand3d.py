@@ -124,6 +124,12 @@ PALM = """v => {
   return out;
 }"""
 
+# Without a photo of the back the fingers bend nearer the palm than their creases lie (scan) or at the shares of the hand length known from CT (typed in): [middle joint
+# minus its crease, end joint minus its crease] or [middle joint, knuckle] / hand length on the table, per finger; bones: do they add up to the finger and what lies in the palm
+NO_BACK = """v => { const h = Hand3D.build(v), p = Hand3D.pose(h), L = h.length - 6.8, out = {crease: [], share: [], bones: 0};
+  for (const f of ['index', 'middle', 'ring', 'little']) { const F = h.fingers[f], t = p.joints[f].map(j => j.tip); out.crease.push([t[1] - F.crease[1], t[2] - F.crease[0]]); out.share.push([t[1] / L, t[0] / L]); out.bones = Math.max(out.bones, Math.abs(F.seg[0] + F.seg[1] + F.seg[2] - F.len - F.beyond)); }
+  return out; }"""
+
 FOLDS_DRAWN = """view => {
   const {look, skin, hand} = window.__hand, p = Hand3D.pose(hand), c = document.getElementById('view'), F = skin.geometry.getAttribute('folds'), keep = F.array.slice(), j = p.joints.middle[1], n = p.joints.middle[2];
   const shot = o => { look(view, 200, o); const t = document.createElement('canvas'); t.width = c.width; t.height = c.height; const g = t.getContext('2d'); g.drawImage(c, 0, 0); return g.getImageData(c.width / 2 - 8, c.height / 2 - c.width * 0.03, 16, c.width * 0.06).data; };
@@ -196,11 +202,15 @@ def main():
                 sizes(pg, f'only length {L} and width {W}', w)
                 joints(pg, f'only length {L} and width {W}', w, None)
                 palm(pg, f'only length {L} and width {W}', w)
+            r = pg.evaluate(NO_BACK, pg.evaluate('() => manualHand({hand_length: 185, hand_width: 85})'))
+            check(all(abs(m - a) < 0.002 and abs(k - b) < 0.002 for (m, k), (a, b) in zip(r['share'], ((0.254, 0.485), (0.284, 0.542), (0.280, 0.521), (0.222, 0.414)))) and r['bones'] < 0.01, 'only length and width: the fingers bend at the shares of the hand length known from CT')
             check(pg.evaluate('() => Hand3D.build({summary: {hand_length: {median: 180}, hand_width: null}})') is None, 'no hand without a hand width')
         if 'made-up' in parts and not args:
             sizes(pg, 'made-up hand', v)
             joints(pg, 'made-up hand', v, None)
             palm(pg, 'made-up hand', v)
+            r = pg.evaluate(NO_BACK, v)
+            check(all(abs(m - 3.7) < 0.1 and abs(e - 1.2) < 0.1 for m, e in r['crease']) and r['bones'] < 0.01, 'made-up hand: without a photo of the back the joints lie 3.7 and 1.2 mm nearer the palm than their creases')
             # one value changed: that size follows, the others stay
             for key, by in (('hand_width', 5), ('hand_width', -5), ('hand_length', 5), ('palm_thickness', 3), ('index_length', 5), ('ring_width', 2),
                             ('middle_thickness', -2), ('thumb_length', 4), ('little_width', 2), ('thumb_width', 2)):

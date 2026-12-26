@@ -48,6 +48,13 @@ const Hand3D = (() => {
   // the finger creases on the palm side: this much nearer the palm than the joints under them (mm, [end joint, middle joint]; JOINT_PAST_CREASE
   // in measure.js), and the crease at the finger's base, from the tip / finger length (by eye, with the skin between the fingers)
   const CREASE_BEHIND = [5, 2.5], BASE_CREASE = 0.83;
+  // Without a photo of the back: where the bones of a finger turn, from CT of 15 young men's hands in ten postures (Cao et al. 2021, Applied Sciences 11(13) 5857, table 2):
+  // [knuckle to middle joint, to end joint, to the end of the bone] / hand length. BONE_FLESH is the flesh past the bone (hand length less the middle ray: our
+  // inference, not in the paper, which does not say either how it takes the hand length; ours here is the one along the table).
+  const LINK = {index: [0.231, 0.128, 0.109], middle: [0.258, 0.151, 0.116], ring: [0.241, 0.145, 0.118], little: [0.192, 0.100, 0.105]}, BONE_FLESH = 0.017;
+  // Seen on the palm side, the creases say how this very finger is divided; by those CT shares the joints lie this much nearer the palm (mm, [end, middle joint]: the mean of
+  // two people, 22 scans; part of it is how the creases are measured, 1-3 mm too near the tip). The joints seen on the back were not used for it
+  const JOINT_BEHIND = [1.2, 3.7];
   const THUMB_ROOT = [0.33, 0.07], THUMB_META = 0.195;       // the thumb's saddle joint: x / hand width, z / hand length; its metacarpal / hand length
   // the flat hand of the scan: fingers a little apart (hand width is measured for 25° between index and little finger)
   const FLAT = {
@@ -82,6 +89,7 @@ const Hand3D = (() => {
     hand.meta = lay ? lay.meta : THUMB_META * L;
     if (lay) hand.thumbLies = {...FLAT.thumb, ...lay};
     { const r = (hand.thumbLies || FLAT.thumb).roll * RAD; hand.thumbSide = [Math.cos(r), Math.sin(r)]; }
+    const flat = S._hl_flat, onTable = flat > 0 && Math.abs(L - flat - TAPE_OVER - TAPE_EXTRA) < 5 ? flat : L - TAPE_OVER - TAPE_EXTRA;      // the hand's length along the table: the same scan's, if it is known
     const back = shape.back || {}, seen = back.knuckles || {}, middleHigh = seen.middle && seen.middle.high;
     // a value from the photo of the back, unless it is missing or more than `off` mm from the usual one (then something else was seen)
     const near = (v, usual, off) => typeof v === 'number' && Math.abs(v - usual) <= off ? v : null;
@@ -94,8 +102,12 @@ const Hand3D = (() => {
       // seen. On the one hand seen from both sides the back puts the end and middle joints 5-9 further from the tip than the creases do, and the
       // knuckle 3-10 deeper in the hand than the palm side ends the finger length. So with a photo of the back the bones are longer than the
       // finger length: `beyond`.
-      const j = !th && back.joints && back.joints[f] || {}, endAt = near(j.end - seg[2], 4, 11), midAt = near(j.middle - seg[1] - seg[2], 4, 11), beyond = near(j.knuckle - len, 6, 12);
-      let bones = seg;
+      const j = !th && back.joints && back.joints[f] || {}, endAt = near(j.end - seg[2], 4, 11), midAt = near(j.middle - seg[1] - seg[2], 4, 11), atBack = near(j.knuckle - len, 6, 12);
+      let bones = seg, beyond = atBack;
+      if (!th && !back.joints) {
+        const [a, b, c] = LINK[f], creased = (s.from || {}).seg === 'scan', end = creased ? seg[2] + CREASE_BEHIND[0] + JOINT_BEHIND[0] : (c + BONE_FLESH) * onTable, mid = creased ? seg[1] + seg[2] + CREASE_BEHIND[1] + JOINT_BEHIND[1] : (b + c + BONE_FLESH) * onTable;
+        if (end > 0.15 * len && mid - end > 0.12 * len && mid < 0.82 * len) { bones = [len - mid, mid - end, end]; beyond = clamp(mid + a * onTable - len, 0, 15); }
+      }
       if (!th && midAt != null) { const mid = j.middle, e = endAt != null && mid - j.end > 0.7 * seg[1] ? j.end : mid - seg[1]; if (e > 0.6 * seg[2]) bones = [len - mid, mid - e, e]; }
       const crease = th ? [seg[2] + 0.1 * len, len] : [seg[2] + CREASE_BEHIND[0], seg[1] + seg[2] + CREASE_BEHIND[1], BASE_CREASE * len];      // from the tip
       const base = th ? 0.75 * len : len - seg[0] / 2;       // where <finger>_width and _thickness were taken, from the tip
@@ -125,8 +137,7 @@ const Hand3D = (() => {
     for (const f of FOUR) if (hand.fingers[f].out != null) { const k = hand.knuckles[f], d = deep(f); k.side -= d[0]; k.behind += d[1] - m[1]; }
     // What cannot be written down directly is set by measuring: the palm's sides (hand width), its depth (palm thickness)
     // and how far the heel of the hand stands out, so that a tape on the skin reads the hand length.
-    const flat = S._hl_flat;                                 // the same scan's length along the table, if it is known
-    hand.reach = (flat > 0 && Math.abs(L - flat - TAPE_OVER - TAPE_EXTRA) < 5 ? flat + TAPE_EXTRA : L - TAPE_OVER) - hand.fingers.middle.len;
+    hand.reach = onTable + TAPE_EXTRA - hand.fingers.middle.len;
     hand.side = 0; hand.deep = 0; hand.heel = 0; hand.close = 1; hand.full = 0; hand.fill = [0, 0, 0];
     hand.webs = [0.04, 0.04, 0.04].map((q, i) => q * (hand.fingers[FOUR[i]].len + hand.fingers[FOUR[i + 1]].len) / 2); hand.web = 0; hand.root = 0.36; hand.swell = 0; hand.slim = 0; hand.tuck = 0; hand.wrist = 0; hand.palmEnd = 11;
     hand.apart = fingersApart(hand);
@@ -160,7 +171,7 @@ const Hand3D = (() => {
     const [f, what] = key.split('_'), F = hand.fingers[f];
     if (!F) { if (key === 'hand_length' && S._hl_flat) S._hl_flat += mm - hand.length; put(key, mm); return v; }
     const s = v.shape[f] = v.shape[f] || {}, every5 = t => Array.from({length: Math.floor(0.8 * F.len / 5)}, (_, i) => [5 * (i + 1), read(t, 5 * (i + 1))]);
-    s.from = {...hand.from[f], [what]: 'typed'};
+    s.from = {...s.from, ...hand.from[f], [what]: 'typed'};      // whether the segments were seen stays known
     if (what === 'length') {
       const r = mm / F.len;
       s.length = mm; if (s.seg) s.seg = s.seg.map(x => x * r);

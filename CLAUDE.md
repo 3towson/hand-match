@@ -40,7 +40,8 @@ Plan and task status: `docs/PLAN-TH.md` (Thai). Tick its boxes when a task is do
 | `tools/test_shape.py` | Checks `fingerShape` headless, offline: a drawn hand with known creases and widths (tracked joints put wrong on purpose), the same hand with long nails, and that whatever is not measured is marked as estimated. |
 | `tools/test_hand3d.py` | Checks the 3D hand headless: every size within 2 mm on made-up and typed-in hands, one changed value moves only itself, no holes, bending keeps the sizes; the knuckles sit where `shape.back` puts them (all, half or none of it given, impossible values), every joint stands out and has its folds, straight and bent, the palm has no hollow; with a `.json` of a real hand the same (prints differences only); `--page` also hand3d.html and the app's copy of it (run `make_engine.py` first). About a minute; `--only made-up`, `typed`, `back` or `page` runs one part, so that the parts can run at once. |
 | `tools/make_sim_scan.py` | Simulated app scan of the mat (flat hand, 15 frames from the 5 guidance directions, true camera positions in `truth.json`) in `scans/sim-mat/`, to check the mat code. Needs numpy and pillow. |
-| `tools/make_degraded.py` | Copies of real scans with another table (white, grey, wood, cloth, near skin colour, glare), shadows, side light or dim light, in `scans/_bad/<condition>/<scan>/`; the hand's pixels and the depth stay, so the untouched copy's value is the right answer. Make them once with the old engine on disk, then run both versions on the same copies. Needs numpy, pillow, playwright. |
+| `tools/make_degraded.py` | Copies of real scans with another table (white, grey, wood, cloth, near skin colour, glare), shadows, side light or dim light, in `scans/_bad/<condition>/<scan>/`; the hand's pixels and the depth stay, so the untouched copy's value is the right answer. Make them once with the old engine on disk, then run both versions on the same copies. Also things worn (ring, watch, hair tie, sleeve, long painted nails), other skin colours, glaring sun and the edge of a mouse mat under the hand (`--only`, `--frames 7` for a quick set). Needs numpy, pillow, playwright. |
+| `tools/test_warnings.py` | Checks what the result page warns about (`warnings` in `web/measure.js`) and where a sleeve is seen (`coverStart`), on made-up values, headless, offline. |
 | `tools/shift_wrist.py` | Copies a scan with the wrist landmark moved toward the knuckles (what dim light does) to check the crease search. |
 | `tools/stray_to_app.py`, `tools/scan_diag.py` | Convert a Stray Scanner folder to the app format (needs mediapipe 0.10.21, Python ≤ 3.12, ffmpeg); per-frame plane/height diagnosis. |
 | `mat/`, `tools/make_mat.py` | Printable A4 measuring mat for scans without LiDAR: 20 ArUco markers (ARUCO_MIP_36h12, 22 mm) around the border; a pale palm patch in the middle that the palm must hide (nothing printed may lie next to the fingers: their edges are measured) and wrist ticks at the sides; `mat/hm-mat-a4.json` holds each marker's corners and the guides in mm (x right, y down the page toward the wrist). Current layout: v2. Read with js-aruco2 using `maxHammingDistance` ≈ 5. Never change a printed layout without bumping its version. Plan: `docs/PLAN-TH.md`, task 1B. |
@@ -126,6 +127,21 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
 
 ## State (2026-12-15)
 
+- Version 21 (2026-12-27, branch `mos/more-situations`; differences in mm; owner: usable in as many situations as possible). **Tried on painted copies of
+  real scans only, not on a real sleeve, ring or painted nail yet.** Three sets of copies (14 scans of two hands, 7 frames each), old engine / new:
+  - Sleeve, watch or hair tie on the wrist: the crease was searched into the cloth; of 70 copies 21 had a wrong hand length (up to 31 too long) and 38 none. Now the search ends where the skin's colour jumps
+    (`coverStart`), and with the cover within 5 of the tracked wrist (`COVER_HIDES`) there is no hand length but a message. A cuff nearer than about 1 cm to the crease gives none either.
+  - Long nails painted red or pink counted as finger; 23 of 28 copies over 2 off, up to 5.3 -> none, 1.1 at most (`polish`). Nails longer than `fingertip`'s reach made it short (up to 2.5); fixed too.
+    Polish of the skin's own colour is not told apart. A lamp's reflection beside the flesh once passed for polish (a real scan, +4.2): only the run over
+    all real scans showed it, no painted copy did.
+  - A ring where the finger's width is taken: over 2 off or missing in 23 of 70 finger widths -> 7. Now the width comes from both sides of it (`ringOn`), and a black ring on a
+    dark mat no longer cuts the finger off from the hand.
+  - A wrist bleached by the sun gave a length 30 off in one copy; now none (`GLARE_L`), and the camera screen warns over a palm brightness of 243.
+  - Other skin colours (painted, two darker tones, dark and white table): length and width within 0.9 of the untouched copy (two scans with long nails 3.2, because the tint colours the nail too).
+  - `warnings` lists what to check above the result table (`#warn`): no length and why, ground of the skin's colour, rounds 3 apart, odd or missing finger widths, a ring, and values unlike
+    the same person's other scans (`history.json`, `ScanStore.others`). A palm 3.5 thinner than usual means soft or curved ground: it finds both scans on a leather seat (length 2.1 and
+    5.2 short); how flat LiDAR sees the ground does not. A person's first scan cannot be checked this way.
+  - The 93 real scans (every second frame): every value as before but one thumb length (0.6); 15 of them now carry a warning, all for something really missing or off.
 - Version 20 (2026-12-26, branch `mos/v20-hand-pictures`): pictures only. The flat hand and its back are the owner's drawings too, and the scan screen shows the one for the
   chosen side until the outline is taken (`ScanView`). The measuring code is that of 19.
 - Version 19 (2026-12-26, branch `mos/v19-pose-pictures`): the pictures of the five finger poses are the owner's own drawings (`Poses/pose-left-*.png`, `pose-print.png`;
@@ -351,7 +367,7 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
   (`NAIL_MIN`); the note on the result page then says so. On the 44 scans without long nails hand length and width are
   exactly as before (one little finger -0.3 mm, one thumb +0.1). The two 3-round scans with long nails (2026-12-22
   10-30-28, 11-04-38) differed by 1.2 mm in hand length and now by 0.2. No tape value for that hand yet. Nails painted
-  red or pink still count as finger; on a pale table the outline often leaves the nail out by itself.
+  red or pink counted as finger until version 21; on a pale table the outline often leaves the nail out by itself.
 - Works: Vision tracking + live guidance; crease detection on palm-up scans; width-based circumference
   (`CIRC_K = 0.99`, fitted on the owner's tape values; within ~1.5 mm on 3 of 4 fingers, middle finger 4–5 mm low on every scan).
 - Wrist crease: search runs 40 mm back from the tracker's wrist point (it drifts 2–3 cm into the palm in dim light).

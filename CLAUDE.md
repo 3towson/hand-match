@@ -144,6 +144,10 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
     the same person's other scans (`history.json`, `ScanStore.others`). A palm 3.5 thinner than usual means soft or curved ground: it finds both scans on a leather seat (length 2.1 and
     5.2 short); how flat LiDAR sees the ground does not. A person's first scan cannot be checked this way.
   - The 93 real scans (every second frame): every value as before but one thumb length (0.6); 15 of them now carry a warning, all for something really missing or off.
+  - First real scan with it on the phone (2026-12-27, second hand, dark mat, long nails, nothing worn): length +0.6, width +3.3 off the tape, every value as 20.1 gives; the phone and the computer agree
+    within 0.04. Against that hand's scan of the day before on the same mat the length is 2.4 shorter, 0.8 of it along the table: the rest is the way over the skin (`alongSkin`), the palm read 2.1 lower.
+    Part of the scatter of the hand length is that height. Its first recording in the poses of version 18: both sets complete, thumb circumference +0.8 (+5.2 before), but 12 takes for the ring finger:
+    in most it was not bent far enough. The index finger came out too thin (circumference -3.7 and -4.9), cause not known. **No scan yet with a real ring, watch or sleeve.**
 - Version 20 (2026-12-26, branch `mos/v20-hand-pictures`): pictures only. The flat hand and its back are the owner's drawings too, and the scan screen shows the one for the
   chosen side until the outline is taken (`ScanView`). The measuring code is that of 19.
 - Version 19 (2026-12-26, branch `mos/v19-pose-pictures`): the pictures of the five finger poses are the owner's own drawings (`Poses/pose-left-*.png`, `pose-print.png`;

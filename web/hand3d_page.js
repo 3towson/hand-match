@@ -12,7 +12,7 @@ let values, hand, typed = null;                                // typed: hand le
 // ---- the picture
 const canvas = $('view'), renderer = new THREE.WebGLRenderer({canvas, antialias: true}), scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(28, 1, 10, 3000), turning = new OrbitControls(camera, canvas), middle = new THREE.Vector3(8, 0, 78);
-const skin = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({color: 0xdba888, roughness: 0.72}));
+const skin = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({color: 0xdba888, roughness: 0.66, envMapIntensity: 0.6, transparent: true}));
 // The folds of the skin at the joints, the lines of the palm and the nails: finer than the triangles, so they are drawn here, for every pixel, from where Hand3D.surface says
 // the pixel lies on a joint (folds: along, across, which fold, how much). Lengths along and across are half finger widths, depths mm; placed and shaped by eye.
 const FOLDS = `
@@ -51,16 +51,20 @@ float foldDepth(vec4 f, float blur) {
   else if (kind < 5.5) d = fold(q, -0.10, 0.4, -2.0, 0.7 + s, 0.17, id, blur) + fold(q, 0.12, -0.4, -2.0, 2.0, 0.24, id + 1.0, blur);
   else if (kind < 6.5) d = palmLines(q, blur);
   else { float e = nail(q); d = 0.16 * exp(-pow((e - 1.0) / 0.22, 2.0)) * (1.0 - smoothstep(0.35, 0.62, q.x)); }    // the skin round a nail, not at its free end
-  return d * f.w;
+  return d * f.w * (1.0 - step(0.01, fwidth(vFold.z)));        // a triangle between two different folds has neither
 }`;
 skin.material.onBeforeCompile = m => {
-  m.vertexShader = m.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 folds; varying vec4 vFold;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFold = folds;');
-  m.fragmentShader = m.fragmentShader.replace('#include <common>', '#include <common>' + FOLDS)
+  m.vertexShader = m.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 folds; attribute float open; varying vec4 vFold; varying float vOpen, vAlong;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFold = folds; vOpen = open; vAlong = position.z;');
+  m.fragmentShader = m.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vOpen, vAlong;' + FOLDS)
     .replace('#include <color_fragment>', `#include <color_fragment>
       float blur = 0.7 * (mod(floor(vFold.z + 0.5), 8.0) > 5.5 ? max(fwidth(vFold.x), fwidth(vFold.y)) : fwidth(vFold.x)), deep = foldDepth(vFold, blur), kind = mod(floor(vFold.z + 0.5), 8.0), back = 1.0 - step(2.5, kind), plate = step(6.5, kind) * (1.0 - smoothstep(0.8, 1.0, nail(vFold.xy))) * vFold.w;
       diffuseColor.rgb *= mix(vec3(1.0), vec3(0.93, 0.80, 0.76), 0.5 * back * vFold.w * exp(-2.5 * dot(vFold.xy, vFold.xy)));    // a joint is a little redder
       diffuseColor.rgb *= mix(vec3(1.0), vec3(0.62, 0.40, 0.34), min(1.0, 2.2 * deep));
-      diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(1.05, 1.02, 1.06), vec3(1.14, 1.28, 1.42), smoothstep(0.56, 0.64, vFold.x + 0.12 * vFold.y * vFold.y)), plate);`)
+      diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(1.05, 1.02, 1.06), vec3(1.14, 1.28, 1.42), smoothstep(0.56, 0.64, vFold.x + 0.12 * vFold.y * vFold.y)), plate);
+      diffuseColor.rgb *= mix(vec3(0.50, 0.32, 0.26), vec3(1.0), smoothstep(0.05, 0.85, vOpen));      // little light gets between the fingers`)
+    // the arm fades out instead of ending in a cut
+    .replace('#include <alphatest_fragment>', `diffuseColor.a *= smoothstep(-42.0, -20.0, vAlong);
+      if (diffuseColor.a < 0.01) discard;`)
     .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
       roughnessFactor = mix(roughnessFactor, 0.32, plate);`)
     .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -69,21 +73,30 @@ skin.material.onBeforeCompile = m => {
         vec2 dh = vec2(foldDepth(vFold + dFdx(vFold), blur), foldDepth(vFold + dFdy(vFold), blur)) - deep;
         normal = normalize(abs(det) * normal + sign(det) * (dh.x * r1 + dh.y * r2)); }`);
 };
-const lamp = new THREE.DirectionalLight(0xffffff, 2.1), grid = new THREE.GridHelper(300, 30, 0x4c8a74, 0x2c5c4c);
+const lamp = new THREE.DirectionalLight(0xfffaf5, 1.9), grid = new THREE.GridHelper(300, 30, 0x4c8a74, 0x2c5c4c), about = new THREE.Object3D();
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(300, 300), new THREE.ShadowMaterial({opacity: 0.38}));      // only the hand's shadow on the table
 renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.setClearColor(0x0f3329);
-grid.position.z = 80; scene.add(skin, grid, new THREE.HemisphereLight(0xffffff, 0x8a7a70, 1.5), camera); camera.add(lamp); lamp.position.set(-150, 220, 120); lamp.target = skin;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.toneMapping = THREE.NeutralToneMapping;
+about.position.copy(middle); floor.rotation.x = -Math.PI / 2; floor.position.z = grid.position.z = 80; floor.receiveShadow = skin.castShadow = skin.receiveShadow = lamp.castShadow = true;
+lamp.shadow.mapSize.set(2048, 2048); lamp.shadow.radius = 7; lamp.shadow.intensity = 0.65; lamp.shadow.normalBias = 0.9; lamp.shadow.bias = -0.0004; Object.assign(lamp.shadow.camera, {left: -150, right: 150, top: 150, bottom: -150, near: 10, far: 1700});
+scene.add(skin, grid, floor, about, new THREE.HemisphereLight(0xffffff, 0xb0a49c, 0.35), camera); camera.add(lamp); lamp.position.set(-150, 220, 120); lamp.target = about;
+{ // a room to reflect: a pale ceiling with two lights, a darker floor; it turns with the camera, as the lamp does, so that palm and back are lit alike
+  const room = new THREE.Scene(), box = (c, k, w, h, d, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({color: new THREE.Color(c).multiplyScalar(k), side: THREE.BackSide})); m.position.set(x, y, z); room.add(m); return m; };
+  box(0xa8acb0, 0.62, 20, 14, 20, 0, 0, 0); for (const [x, z, k] of [[-5, 4, 8], [6, -3, 4]]) box(0xffffff, k, 5, 0.4, 7, x, 6, z).material.side = THREE.DoubleSide; box(0x8a8078, 0.45, 19, 0.4, 19, 0, -6.5, 0).material.side = THREE.DoubleSide;
+  const make = new THREE.PMREMGenerator(renderer); scene.environment = make.fromScene(room, 0.03).texture; make.dispose();
+}
 turning.enablePan = false; turning.minDistance = 120; turning.maxDistance = 1200;
-const draw = () => { const w = canvas.clientWidth, h = canvas.clientHeight; if (!w) return; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); grid.visible = camera.position.y > grid.position.y; renderer.render(scene, camera); };
+const draw = () => { const w = canvas.clientWidth, h = canvas.clientHeight; if (!w) return; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); floor.visible = grid.visible = camera.position.y > grid.position.y; scene.environmentRotation.copy(camera.rotation); renderer.render(scene, camera); };
 turning.addEventListener('change', draw); new ResizeObserver(draw).observe(canvas);
 const VIEWS = {back: [0, 1, -0.001], palm: [0, -1, 0.001], thumb: [1, 0.12, 0], little: [-1, 0.12, 0], start: [0.55, 0.75, -0.6]};
 function look(name, far = 510 * Math.max(1, 0.95 / camera.aspect), at = middle) { turning.target.set(...at); camera.position.set(...(VIEWS[name] || name)).normalize().multiplyScalar(far).add(turning.target); turning.update(); draw(); }
 
 // ---- hand and table
-const bent = () => { const b = $('bend').value / 100, four = [42 * b, 52 * b, 32 * b]; return {flex: {index: four, middle: four, ring: four, little: four, thumb: [12 * b, 28 * b, 0]}, thumb: {out: 47 - 12 * b, down: 4 + 26 * b, roll: 45 + 20 * b}, spread: {index: 8 - 6 * b, little: -17 + 9 * b, ring: -7 + 3 * b}}; };
+const bent = () => { const b = $('bend').value / 100, four = [42 * b, 52 * b, 32 * b]; return {flex: {index: four, middle: four, ring: four, little: four, thumb: [12 * b, 28 * b, 0]}, close: b}; };
 function show(step) {
   const m = Hand3D.surface(hand, bent(), step), g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(m.positions, 3)); g.setAttribute('normal', new THREE.BufferAttribute(m.normals, 3)); g.setAttribute('folds', new THREE.BufferAttribute(m.folds, 4)); g.setIndex(new THREE.BufferAttribute(m.index, 1));
-  skin.geometry.dispose(); skin.geometry = g; g.computeBoundingBox(); grid.position.y = g.boundingBox.min.y - 1; draw();
+  g.setAttribute('position', new THREE.BufferAttribute(m.positions, 3)); g.setAttribute('normal', new THREE.BufferAttribute(m.normals, 3)); g.setAttribute('folds', new THREE.BufferAttribute(m.folds, 4)); g.setAttribute('open', new THREE.BufferAttribute(m.open, 1)); g.setIndex(new THREE.BufferAttribute(m.index, 1));
+  skin.geometry.dispose(); skin.geometry = g; g.computeBoundingBox(); grid.position.y = g.boundingBox.min.y - 1; floor.position.y = grid.position.y - 0.2; draw();
 }
 const F = f => hand.fingers[f];
 const rows = () => [['hand_length', 'ความยาวมือ', hand.length, m => m.length], ['hand_width', 'ความกว้างมือ', hand.width, m => m.width], ['palm_thickness', 'ความหนาฝ่ามือ', hand.palm, m => m.palm, hand.from.palm],
@@ -98,8 +111,9 @@ function table() {
     return `<tr data-key="${k}"><td>${label}${from === 'estimate' ? ' <span class="est">~</span>' : ''}</td><td><input type="number" inputmode="decimal" step="0.5" value="${v.toFixed(1)}" aria-label="${label}"></td><td class="v">${x.toFixed(1)}</td><td class="v ${Math.abs(d) <= 2 ? 'good' : 'bad'}">${d >= 0 ? '+' : '−'}${Math.abs(d).toFixed(1)}</td></tr>`;
   }).join('');
   const guessed = ['index', 'middle', 'ring', 'little'].filter(f => hand.from[f].knuckle === 'estimate');
-  $('joints').textContent = !guessed.length ? 'โคนนิ้วอยู่ตามที่วัดจากภาพหลังมือ' : guessed.length < 4 ? `โคน${guessed.map(f => TH[f]).join(' ')}ไม่ได้วัด จึงวางตามสัดส่วนมือทั่วไป (~)`
+  const palmSeen = hand.from.outline === 'scan', where = !guessed.length ? (F('index').out == null ? 'โคนนิ้วอยู่ตามที่วัดจากภาพหลังมือ' : 'โคนนิ้วอยู่ตามที่เห็นในสแกนฝ่ามือ') : guessed.length < 4 ? `โคน${guessed.map(f => TH[f]).join(' ')}ไม่ได้วัด จึงวางตามสัดส่วนมือทั่วไป (~)`
     : 'โคนนิ้ววางตามสัดส่วนมือทั่วไป (~) เพราะค่านี้ไม่มีภาพหลังมือ';
+  $('joints').textContent = `${where} · ${palmSeen ? 'ขอบฝ่ามือ ข้อมือ และความสูงของฝ่ามือมาจากสแกนนี้' : 'ขอบฝ่ามือและความสูงของฝ่ามือเป็นสัดส่วนมือทั่วไป (~)'} · ความหนาข้อมือ เส้นเอ็น และปุ่มกระดูกหลังมือเป็นค่าทั่วไป ไม่ได้วัด`;
   window.__hand = {values, hand, sizes, look, skin, rows: all.filter(r => r[2] != null).map(([k, , v, on, from]) => ({k, in: v, on: on(sizes), from}))};
 }
 function use(v, note) {

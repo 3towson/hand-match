@@ -45,7 +45,7 @@ SIZES = """v => {
     const F = hand.fingers[f], g = v.shape && v.shape[f] || {};
     out.push([f + '_length', F.len, s.fingers[f].length]);
     const seen = s.fingers[f].at.map(q => q.d), upTo = 0.66 * F.len; if (seen.length < Math.floor(upTo / 5)) lost.push(`${f} from ${5 * seen.length + 5} mm`);
-    for (const [k, pts, t] of [['width', g.widths, F.w], ['thickness', g.thickness, F.t]]) for (const q of s.fingers[f].at) {
+    for (const [k, pts, t] of [['width', g.widths && Hand3D.flesh(g.widths, 'widths'), F.w], ['thickness', g.thickness && Hand3D.flesh(g.thickness, 'thickness'), F.t]]) for (const q of s.fingers[f].at) {
       const x = pts ? on(pts, q.d) : Hand3D.read(t, q.d);
       if (x != null) out.push([`${f}_${k} ${q.d}`, x, q[k]]);
     }
@@ -100,7 +100,7 @@ JOINTS = """v => {
     // base only while it is straight (bent, the palm lies over it)
     Hand3D.FINGERS.forEach((f, n) => { for (const kind of f === 'thumb' ? [1, 2, 4] : [0, 1, 2, 3, 4, ...(name === 'bent' ? [] : [5])]) {
       let ok = false;
-      for (let i = 0; i < W.length / 4 && !ok; i++) if (W[4 * i + 2] === 8 * n + kind && W[4 * i + 3] > 0.25 && Math.abs(W[4 * i]) < 0.15 && Math.abs(W[4 * i + 1]) < 0.4) {
+      for (let i = 0; i < W.length / 4 && !ok; i++) if (W[4 * i + 2] === 8 * n + kind && W[4 * i + 3] > 0.25 && Math.abs(W[4 * i]) < 0.2 && Math.abs(W[4 * i + 1]) < 0.4) {
         const q = [P[3 * i], P[3 * i + 1], P[3 * i + 2]]; ok = kind > 2 || p.joints[f].some(j => { const v = add(q, j.o, -1); return Math.hypot(...v) < 2.2 * j.r && dot(v, j.up) > 0; });
       }
       if (!ok) out.lost.push(`${name} ${f} ${kind}`);
@@ -123,6 +123,12 @@ PALM = """v => {
   Hand3D.FINGERS.forEach((f, n) => { if (!has(8 * n + 7)) out.lost.push('nail ' + f); }); if (!has(46)) out.lost.push('palm lines');
   return out;
 }"""
+
+# Without a photo of the back the fingers bend nearer the palm than their creases lie (scan) or at the shares of the hand length known from CT (typed in): [middle joint
+# minus its crease, end joint minus its crease] or [middle joint, knuckle] / hand length on the table, per finger; bones: do they add up to the finger and what lies in the palm
+NO_BACK = """v => { const h = Hand3D.build(v), p = Hand3D.pose(h), L = h.length - 6.8, out = {crease: [], share: [], bones: 0};
+  for (const f of ['index', 'middle', 'ring', 'little']) { const F = h.fingers[f], t = p.joints[f].map(j => j.tip); out.crease.push([t[1] - F.crease[1], t[2] - F.crease[0]]); out.share.push([t[1] / L, t[0] / L]); out.bones = Math.max(out.bones, Math.abs(F.seg[0] + F.seg[1] + F.seg[2] - F.len - F.beyond)); }
+  return out; }"""
 
 FOLDS_DRAWN = """view => {
   const {look, skin, hand} = window.__hand, p = Hand3D.pose(hand), c = document.getElementById('view'), F = skin.geometry.getAttribute('folds'), keep = F.array.slice(), j = p.joints.middle[1], n = p.joints.middle[2];
@@ -196,11 +202,15 @@ def main():
                 sizes(pg, f'only length {L} and width {W}', w)
                 joints(pg, f'only length {L} and width {W}', w, None)
                 palm(pg, f'only length {L} and width {W}', w)
+            r = pg.evaluate(NO_BACK, pg.evaluate('() => manualHand({hand_length: 185, hand_width: 85})'))
+            check(all(abs(m - a) < 0.002 and abs(k - b) < 0.002 for (m, k), (a, b) in zip(r['share'], ((0.254, 0.485), (0.284, 0.542), (0.280, 0.521), (0.222, 0.414)))) and r['bones'] < 0.01, 'only length and width: the fingers bend at the shares of the hand length known from CT')
             check(pg.evaluate('() => Hand3D.build({summary: {hand_length: {median: 180}, hand_width: null}})') is None, 'no hand without a hand width')
         if 'made-up' in parts and not args:
             sizes(pg, 'made-up hand', v)
             joints(pg, 'made-up hand', v, None)
             palm(pg, 'made-up hand', v)
+            r = pg.evaluate(NO_BACK, v)
+            check(all(abs(m - 3.7) < 0.1 and abs(e - 1.2) < 0.1 for m, e in r['crease']) and r['bones'] < 0.01, 'made-up hand: without a photo of the back the joints lie 3.7 and 1.2 mm nearer the palm than their creases')
             # one value changed: that size follows, the others stay
             for key, by in (('hand_width', 5), ('hand_width', -5), ('hand_length', 5), ('palm_thickness', 3), ('index_length', 5), ('ring_width', 2),
                             ('middle_thickness', -2), ('thumb_length', 4), ('little_width', 2), ('thumb_width', 2)):

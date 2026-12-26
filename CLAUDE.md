@@ -216,7 +216,10 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
   - By eye, not measured: the tendons on the back (0.55 high), the bump of the ulna (2.2), how the thumb's muscle melts into the palm.
   - A long nail counted into a side recording made the fingertip pointed; a tip under four fifths of the usual size is now taken for nail (`flesh`).
   - All test parts and four real hands pass (the second hand's had one size over the limit before). No measured value changed (6 scans, a finger recording, exact). Building a hand takes about 0.3 s more on the
-    notebook, a surface up to 20% more; not tried on the iPhone. A scan on a skin-coloured or patterned table gets the usual palm. Rings, a watch or a sleeve inside the outline would become part of the shape.
+    notebook, a surface up to 20% more; not tried on the iPhone. A scan on a skin-coloured or patterned table gets the usual palm.
+  - Something worn: where `sum._cover` (from version 21 on) says that a sleeve, watch or hair tie begins, the outline of the arm and the heights end 3 before it and the wrist is worked out from what is still bare. Painted copies of 14 real scans
+    against the untouched ones, version 21 joined with this branch, wrist width off before -> now: sleeve further up 2.7 -> 0.4 (and no longer the usual palm in 6 of 14), watch 0.8 -> 0.2, hair tie 0.6 -> 0.9 (1.5 at most). A sleeve over the
+    crease gives no hand length, so no 3D hand. Rings do not disturb the form. No scan with a real sleeve, watch or ring has been tried.
 - 3D hand (2026-12-23, E4-01, `web/hand3d.js`; differences in mm):
   - Sizes read off the finished triangles against the values put in, five result files of three people's hands: hand length, width and palm thickness
     within 0.3, every width and thickness along the fingers within 1.1 (mean 0.1). A finger is compared only where it stands free of the palm

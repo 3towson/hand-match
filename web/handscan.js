@@ -69,13 +69,15 @@ const HandScan = (() => {
     const crease = [0, 1].map(k => median(near.map(p => p[k]))), z0 = unit2(v2(crease, m[9]));
     to = set(crease, z0);
     // then by the outline: the middle of the wrist, and the middle of the middle finger where it starts
-    const wrist = [-3, -6, -9, -12].flatMap(z => F.map(f => { const a = reach(f, [0, z], [1, 0], HALF, 70), b = reach(f, [0, z], [-1, 0], HALF, 70); return a == null || b == null ? null : (a - b) / 2; })).filter(v => v != null);
+    // Something worn on the wrist (sum._cover from measure.js: a sleeve, watch or hair tie begins so many mm up the arm from the tracked wrist; not given: nothing seen): the hand is bare
+    // from here on, 3 mm nearer the fingers. Cloth and strap often stay inside the outline
+    const bare = sum._cover == null ? -99 : to(m[0])[1] - sum._cover + 3, seen = [-3, -6, -9, -12].filter(z => z > bare);
+    const wrist = (seen.length ? seen : [Math.max(0, bare) + 1, Math.max(0, bare) + 2.5]).flatMap(z => F.map(f => { const a = reach(f, [0, z], [1, 0], HALF, 70), b = reach(f, [0, z], [-1, 0], HALF, 70); return a == null || b == null ? null : (a - b) / 2; })).filter(v => v != null);
     const base = F.map(f => { const p = i => to(f.t.on(f.pts[i])), l = middleLine(f, p(9), p(12), 0.4, 0.85); return l && l.base; }).filter(Boolean);
-    if (wrist.length < 8 || base.length < 3) return null;
+    if (wrist.length < 5 || base.length < 3) return null;
     const x0 = [z0[1], -z0[0]], place = q => [crease[0] + q[0] * x0[0] + q[1] * z0[0], crease[1] + q[0] * x0[1] + q[1] * z0[1]], O = place([median(wrist), 0]), B = place([0, 1].map(k => median(base.map(b => b[k]))));
     to = set(O, unit2(v2(O, B)));
-    const T = {frames: F, sum, of: (f, i) => to(f.t.on(f.pts[i])), mid: to(B)[1]};
-    return T;
+    return {frames: F, bare, of: (f, i) => to(f.t.on(f.pts[i]))};
   }
 
   const two = v => +v.toFixed(1), STEP = 6;                                            // mm between two heights of the palm
@@ -89,7 +91,8 @@ const HandScan = (() => {
       if (Math.max(sd(at[0]), sd(at[1])) < 4) out.bases[f] = {x: two(median(at[0])), z: two(median(at[1])), out: two(median(a))};
       // its outline: [mm from the tip, to the thumb's side, to the other side of the middle line]
       const own = most(frames.map((fr, i) => { const q = middleLine(fr, T.of(fr, id[th ? 1 : 0]), T.of(fr, id[3]), th ? 0.45 : 0.4, 0.85); return q && sidesOf(fr, f, q, T.of(fr, id[3])); }).filter(Boolean)); if (!own || !out.bases[f]) continue;
-      const rows = []; for (let i = 0; i < 24; i++) { const v = [1, 2].map(k => own.map(o => o.rows[i] && o.rows[i][k]).filter(x => x != null)); if (v.some(q => q.length < 0.5 * frames.length)) continue; rows.push([5 * (i + 1), ...v.map(q => two(median(q)))]); }
+      const rows = []; for (let i = 0; i < 24; i++) {
+        const v = [1, 2].map(k => own.map(o => o.rows[i] && o.rows[i][k]).filter(x => x != null)); if (v.some(q => q.length < 0.5 * frames.length)) continue; rows.push([5 * (i + 1), ...v.map(q => two(median(q)))]); }
       Object.assign(out.bases[f], {len: two(median(own.map(o => o.len))), edges: rows});
     }
     if (FOUR.some(f => !out.bases[f])) return null;
@@ -97,6 +100,7 @@ const HandScan = (() => {
     const {index, little} = out.bases, off = [];
     out.sides = [];
     for (let z = -28; z <= index.z; z += 4) {
+      if (z < T.bare) continue;
       const x = clampTo(z / index.z, 0, 1) * (index.x + little.x) / 2, [a, b] = [-1, 1].map(s => { const v = most(frames.map(f => reach(f, [x, z], [s, 0], HALF, 110)).filter(v => v != null)); if (!v) return null; off.push(pct(v, 75) - pct(v, 25)); return two(x + s * median(v)); });
       if (a != null || b != null) out.sides.push([z, z <= little.z ? a : null, b]);
     }
@@ -111,7 +115,7 @@ const HandScan = (() => {
     for (const f of frames) for (let j = 0; j < f.r.depthH; j++) for (let i = 0; i < f.r.depthW; i++) {
       const h = f.r.height[j * f.r.depthW + i]; if (!(h > 8 && h < 70)) continue;
       const u = (i + 0.5) * 2 * f.r.K[2] / f.r.depthW, v = (j + 0.5) * 2 * f.r.K[3] / f.r.depthH, p = f.on(to3d([u, v], h, f.r.K, f.r.plane));
-      if (p[1] < -30 || p[1] > top || Math.abs(p[0]) > 60 || [[5, 0], [-5, 0], [0, 5], [0, -5]].some(d => inside(f, [p[0] + d[0], p[1] + d[1]], HALF) === 0)) continue;
+      if (p[1] < Math.max(-30, T.bare) || p[1] > top || Math.abs(p[0]) > 60 || [[5, 0], [-5, 0], [0, 5], [0, -5]].some(d => inside(f, [p[0] + d[0], p[1] + d[1]], HALF) === 0)) continue;
       const a = p[0] / STEP, b = p[1] / STEP;                // shared by the four places of the grid around it
       for (const [q, w] of [[[Math.floor(a), Math.floor(b)], 0], [[Math.floor(a) + 1, Math.floor(b)], 0], [[Math.floor(a), Math.floor(b) + 1], 0], [[Math.floor(a) + 1, Math.floor(b) + 1], 0]]) { const k = q.join(), g = (1 - Math.abs(a - q[0])) * (1 - Math.abs(b - q[1])) + w; if (!cells.has(k)) cells.set(k, [0, 0]); const c = cells.get(k); c[0] += g * h; c[1] += g; }
     }

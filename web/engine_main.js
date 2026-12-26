@@ -163,11 +163,13 @@ async function scanFromFrames(man, file) {
     (byCard ? ` · สเกลจากบัตร (เจอบัตรใน ${cardsSeen}/${chosen.length} เฟรม, ทางยาวโฟกัส ${focal ? Math.round(focal.f) + ' px จากบัตร ' + focal.n + ' เฟรม' : 'ใช้ค่าประมาณ ' + Math.round(results[0].K[0]) + ' px'})` : '') + (Object.keys(rejects).length ? ' · ตัดทิ้ง: ' + Object.entries(rejects).map(([a, b]) => a + ' ' + b).join(', ') : '') +
     (up ? (sum._crease.used ? ` · ความยาวมือวัดจากรอยพับข้อมือ (เจอใน ${sum._crease.found}/${sum._crease.of} เฟรม${sum._crease.averaged ? ' ไม่ชัดพอ จึงหาจากภาพเฉลี่ยของทุกเฟรม' : ''})${sum.hand_length ? ` ตามผิวมือแบบสายวัด ถ้าวัดแนวราบแบบไม้บรรทัดจะได้ ${sum._hl_flat.toFixed(1)} มม.` : ''}` : ` · หารอยพับข้อมือไม่เจอพอ (${sum._crease.found}/${sum._crease.of} เฟรม) จึงไม่แสดงความยาวมือ`) : '') +
     (perRound ? ` · ${allIn ? 'ค่าเฉลี่ยจาก' : 'ค่าจาก'} ${perRound.length} รอบ: ความยาวมือ ${perRound.map(p => mm(p.sum.hand_length)).join(' / ')} มม.${took('hand_length')}, ความกว้างมือ ${perRound.map(p => mm(p.sum.hand_width)).join(' / ')} มม.${took('hand_width')}` : '');
-  if (median(usedFrames.map(r => r.gap)) < NEAR_SKIN) $('meta').textContent = `โต๊ะสีใกล้สีมือ ความกว้างมืออาจเกินจริง 1–2 มม. และจะวัดความอ้วนนิ้วบนโต๊ะนี้ไม่ได้ · ${NEAR_SKIN_TIP} · ` + $('meta').textContent;
+  const before = window.webkit && window.webkit.messageHandlers ? await fetch('history.json').then(r => r.json()).catch(() => []) : [];
+  const warn = warnings(sum, usedFrames, perRound && perRound.map(p => p.sum), before);
+  showWarnings(warn);
   const nails = Object.keys(FINGERS).map(f => [f, median(usedFrames.map(r => r.m._nail && r.m._nail[f]).filter(x => x != null))]).filter(([, x]) => x >= NAIL_MIN);
   if (nails.length) $('meta').textContent += ` · เล็บยาว (${nails.map(([f, x]) => `${TH[f]} ${x.toFixed(0)} มม.`).join(', ')}): วัดถึงปลายเนื้อนิ้ว ไม่นับเล็บ`;
   lastText = METRICS.map(([k, label]) => `${k}\t${label}\t${sum[k] ? sum[k].median.toFixed(1) : ''}`).join('\n') + `\nversion\t${VERSION}`;
-  window.__result = {version: VERSION, source: byCard ? 'card' : 'scan', summary: sum, shape, frames: results.length, total: N, dist, rejects, up, focal,
+  window.__result = {version: VERSION, source: byCard ? 'card' : 'scan', summary: sum, shape, frames: results.length, total: N, dist, rejects, up, focal, warnings: warn,
     rounds: perRound && perRound.map(p => ({round: p.round, hand_length: p.sum.hand_length && +p.sum.hand_length.median.toFixed(1), hand_width: p.sum.hand_width && +p.sum.hand_width.median.toFixed(1)})),
     per: results.map(r => ({k: r.k, round: roundOf(r.k), d: +r.dist.toFixed(1), tilt: +r.tilt.toFixed(1), W: r.m.hand_width && +r.m.hand_width.toFixed(1), Wraw: r.m._hw_raw && +r.m._hw_raw.toFixed(1), sp: r.m._spread && +r.m._spread.toFixed(1),
       len: (r.lines.find(l => /^Len/.test(l[2])) || []).slice(0, 2).map(p => p.map(v => +v.toFixed(1))),     // crease (or wrist) point, fingertip (px)
@@ -181,6 +183,13 @@ async function scanFromFrames(man, file) {
   native({type: 'result', text: lastText, meta: $('meta').textContent,
     hand: sum.hand_length && sum.hand_width ? JSON.stringify({version: VERSION, source: window.__result.source, summary: Object.fromEntries(forHand), shape: window.__result.shape}) : ''});
   await window.loadReal();
+}
+// What to check before trusting the result (warnings in web/measure.js), above the table where it cannot be missed.
+function showWarnings(list) {
+  let box = $('warn');
+  if (!box) { box = document.createElement('div'); box.id = 'warn'; box.style.cssText = 'margin:12px 0;padding:10px 14px;border-left:4px solid #d98a00;border-radius:8px;background:rgba(217,138,0,.13);line-height:1.5'; $('tb').closest('table').before(box); }
+  box.replaceChildren(...list.map(t => { const p = document.createElement('p'); p.style.margin = '4px 0'; p.textContent = '⚠️ ' + t; return p; }));
+  box.style.display = list.length ? 'block' : 'none';
 }
 // The real sizes (tape or caliper) typed into the table's "วัดเอง" boxes. The app keeps them per person: real.json says
 // whose hand the scan shows and the sizes known so far ({name, real: {key: mm}}), and every change goes back to it

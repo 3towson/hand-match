@@ -1,4 +1,4 @@
-"""Copies of real scans with bad light and difficult tables, to see how far they move the measurement.
+"""Copies of real scans with bad light, difficult tables, and things worn on the hand, to see how far they move the measurement.
 
     python tools/make_degraded.py scans/pull-1219c/Scans/2026-12-19_08-31-02 ...     # writes scans/_bad/<condition>/<scan>/
     python tools/make_degraded.py --only shadow-white,dim45 --seed 2 --out scans/_bad2 <scans>
@@ -7,7 +7,10 @@ The hand's own pixels and the LiDAR depth stay as they were, so the right answer
 (condition "clean"); everything around the hand is painted again as another table, with shadows, or the whole picture is
 relit. The hand is cut out with the measuring code's own mask (the engine on disk), so make the copies once and run both
 versions of a change on the same ones. Colours, shadow direction and texture differ from scan to scan (--seed).
-What it cannot show: how LiDAR itself reads another table, and light that changes the hand's outline or the camera's focus.
+Things worn (WEAR: ring, watch, hair tie, sleeve, long painted nails) and other skin colours are painted over the hand's own
+pixels, a sleeve or a strap so many mm up the arm from the wrist crease; what they hide is really gone, so a "sleeve-over" copy
+has no right hand length, only a wrong one.
+What it cannot show: how LiDAR itself reads another table or a thick sleeve, and light that changes the hand's outline or the camera's focus.
 Needs numpy, pillow and playwright. The copies show a real hand: keep them inside scans/ (git-ignored).
 """
 import argparse, base64, json, os, re, shutil, sys, zlib
@@ -23,7 +26,8 @@ FRAMES = 12                                         # frames per copy: the first
 CALL = 'r = measureFrame(img, W, H, depth, conf, fr.K, ch.lm, up);'          # in web/engine_main.js
 MASKS = '''async base => { const out = [];
   window.__keep = (r, lm) => { if (r.reject) return; let s = ''; for (let i = 0; i < r.mask.length; i += 8192) s += String.fromCharCode(...r.mask.subarray(i, i + 8192));
-    out.push({lm: lm[0], roi: r.roi, dist: r.dist, mask: btoa(s)}); };
+    const c = r.lines.find(l => l[2] === 'รอยพับ');
+    out.push({lm: lm[0], roi: r.roi, dist: r.dist, mask: btoa(s), crease: c ? [(c[0][0] + c[1][0]) / 2, (c[0][1] + c[1][1]) / 2] : null}); };
   await window.runScan(base); return {err: window.__error || null, out}; }'''
 
 
@@ -85,6 +89,9 @@ def table(kind, rng, shape, mm, skin):
     if kind == 'stripes':
         t = np.clip(np.sin(2 * np.pi * across / rng.uniform(8, 18)) * 6 + 0.5, 0, 1)[..., None]
         return np.array([55, 50, 48], np.float32) * t + np.array([205, 198, 188], np.float32) * (1 - t)
+    if kind == 'edge':                               # the hand half on a dark mouse mat, half on a light desk
+        t = np.clip((along - along[h // 2, w // 2] - rng.uniform(-25, 25)) * mm + 0.5, 0, 1)[..., None]
+        return flat([42, 43, 47]) * t + flat(pick([222, 220, 214], [196, 160, 120])) * (1 - t)
     if kind == 'glare':                              # a dark shiny table with the lamp's reflections
         out = flat([38, 38, 42])
         for _ in range(4):
@@ -103,7 +110,73 @@ CONDITIONS = {
     'darkwood': {'table': 'darkwood', 'k': 0.35, 'c': 0.3}, 'pattern': {'table': 'pattern', 'k': 0.3, 'c': 0.3},
     'stripes': {'table': 'stripes', 'c': 0.3}, 'glare': {'table': 'glare'},
     'sidelight': {'table': 'grey', 'k': 0.5, 'c': 0.3, 'side': 0.45}, 'warm-dim': {'table': 'grey', 'k': 0.3, 'c': 0.3, 'gain': [0.62, 0.47, 0.28], 'noise': 5},
-    'dim45': {'gain': [0.45] * 3, 'noise': 6}, 'dim25': {'gain': [0.25] * 3, 'noise': 8}}
+    'dim45': {'gain': [0.45] * 3, 'noise': 6}, 'dim25': {'gain': [0.25] * 3, 'noise': 8},
+    'sun': {'table': 'white', 'k': 0.72, 'c': 0.2, 'gain': [1.28, 1.25, 1.18], 'noise': 2}, 'mat-edge': {'table': 'edge', 'c': 0.3},
+    'skin-brown': {'tone': [0.74, 0.62, 0.52]}, 'skin-dark': {'tone': [0.5, 0.38, 0.3]},
+    'skin-dark-white': {'table': 'white', 'k': 0.4, 'c': 0.35, 'tone': [0.5, 0.38, 0.3]},
+    'ring-gold': {'wear': 'ring', 'colour': [206, 168, 84]}, 'ring-silver': {'wear': 'ring', 'colour': [196, 198, 204]},
+    'ring-black': {'wear': 'ring', 'colour': [34, 34, 38]},
+    'watch': {'wear': 'strap', 'up': [14, 22], 'wide': 20}, 'hairtie': {'wear': 'strap', 'up': [7, 14], 'wide': 4},
+    'sleeve-near': {'wear': 'sleeve', 'up': [5, 9]}, 'sleeve-far': {'wear': 'sleeve', 'up': [14, 24]}, 'sleeve-over': {'wear': 'sleeve', 'up': [-12, -5]},
+    'nails-red': {'wear': 'nails', 'colour': [178, 28, 44]}, 'nails-pink': {'wear': 'nails', 'colour': [226, 138, 152]},
+    'nails-plain': {'wear': 'nails', 'colour': [226, 204, 190]}}
+CLOTH = [[36, 38, 46], [206, 204, 200], [150, 40, 46], [70, 92, 132], [196, 160, 134]]       # black, white, red, denim, beige near skin
+STRAP = [[30, 30, 33], [104, 66, 42], [188, 190, 196]]
+
+
+def wear(fr, cond, part, rng, noise):
+    """What the hand wears, painted over `part`. rng: the same for every frame of a scan, so the thing keeps its place and colour."""
+    c, mm, o = CONDITIONS[cond], fr.mm, np.array(fr.box[:2], np.float32)
+    h, w = fr.hand.shape
+    y, x = np.mgrid[0:h, 0:w].astype(np.float32)
+    lm = fr.lm - o
+    unit = lambda v: v / max(1e-6, float(np.hypot(*v)))
+
+    def along(p, u):                                 # mm along u and across it, from p
+        return ((x - p[0]) * u[0] + (y - p[1]) * u[1]) / mm, ((y - p[1]) * u[0] - (x - p[0]) * u[1]) / mm
+
+    def put(a, colour, shade):                       # a: how much of each pixel the thing covers
+        nonlocal part
+        a = np.clip(a, 0, 1)[..., None]
+        part = part * (1 - a) + (np.asarray(colour, np.float32) * shade[..., None] + noise[:h, :w] * 2) * a
+
+    soft = lambda d: np.clip(d * mm + 0.5, 0, 1)     # inside where d (mm) > 0, with a one-pixel edge
+    grown = lambda r: np.clip(box(fr.hand, r * mm) * (2 * r * mm + 1), 0, 1)                  # the hand and r mm around it
+    if c['wear'] == 'ring':
+        f = rng.choice([9, 13])                      # middle or ring finger, where the finger's base is measured
+        a, b = lm[f], lm[f + 1]
+        wide, at = rng.uniform(2.5, 6), rng.uniform(0.45, 0.62)
+        t, q = along(a + (b - a) * at, unit(b - a))
+        near = np.hypot(*(lm[5] - lm[17])) / 3.3 / mm * 0.62                                 # stay on this finger
+        put(soft(wide / 2 - abs(t)) * soft(near - abs(q)) * grown(0.9), c['colour'], 0.62 + 0.5 * np.exp(-((q + 2) / 4) ** 2))
+    elif c['wear'] in ('strap', 'sleeve'):
+        t, q = along(fr.crease - o, unit(lm[9] - lm[0]))                                      # t < 0: up the arm
+        up = rng.uniform(*c['up'])
+        colours = STRAP if c['wear'] == 'strap' else CLOTH
+        colour = colours[rng.integers(len(colours))]
+        if c['wear'] == 'strap':
+            edge, over = -t - up, soft(-t - up) * soft(t + up + c['wide']) * grown(1.5)
+            shade = 0.85 + 0.3 * np.exp(-(q / 14) ** 2)
+        else:                                        # a loose cuff: wider than the arm, its rim not quite straight, with folds
+            edge = -t - up + 1.5 * np.sin(q / rng.uniform(5, 9) + rng.uniform(0, 6))
+            over = soft(edge) * grown(rng.uniform(4, 9))
+            shade = 1 + 0.13 * np.sin(q / rng.uniform(3, 6) + t / rng.uniform(8, 20))
+        dark = 1 - 0.55 * np.exp(-np.maximum(-edge, 0) / 2) * (edge < 0) * fr.hand         # its shadow on the skin
+        part = part * dark[..., None]
+        put(over, colour, shade)
+    elif c['wear'] == 'nails':
+        long = rng.uniform(3.5, 7)
+        for a, b in ((6, 8), (10, 12), (14, 16), (18, 20)):
+            u = unit(lm[b] - lm[a])
+            t, q = along(lm[b], u)
+            wide = np.hypot(*(lm[5] - lm[17])) / 3.3 / mm * 0.36
+            on = (abs(q) < 1.5) & (fr.hand > 0.5) & (abs(t) < 16)
+            if not on.any():
+                continue
+            end = t[on].max()                        # where the flesh ends; the nail grows on behind it, rounded
+            tip = end + long - 0.35 * long * (q / wide) ** 2
+            put(soft(wide - abs(q)) * soft(tip - t) * soft(t - end + 6) * (1 - fr.a[..., 0]), c['colour'], 0.9 + 0.25 * np.exp(-(q / 2) ** 2))
+    return part
 
 
 class Frame:
@@ -125,6 +198,7 @@ class Frame:
         a = np.clip(((self.part - B) * d).sum(-1) / np.maximum((d * d).sum(-1), 1), 0, 1)
         self.a = np.where(sure > 0, 1, np.where(out > 0, 0, a))[..., None].astype(np.float32)
         self.table = np.where(out[..., None] > 0, self.part, B)
+        self.lm, self.crease = np.array(m['points'], np.float32)[:, :2], np.array(m['crease'], np.float32)
         self.skin, self.own = self.part[sure > 0].mean(0), np.median(self.part[out > 0], 0)
 
     def shadow(self, dy, dx, sigma):
@@ -149,6 +223,10 @@ def damage(fr, cond, big, rng, noise):
             shade *= 1 - c['c'] * np.clip(2 * fr.shadow(0, 0, 2.2 * fr.mm), 0, 1)
         tint = np.stack([shade ** 1.05, shade, shade ** 0.93], -1)       # shadows are a little blue
         part = part + (big[Y0:Y1, X0:X1] * tint + grain(2.5) - fr.table) * (1 - fr.a)      # picture = a hand + (1 - a) table
+    if c.get('tone'):                                # another skin colour: the hand's own shading and lines, less light back
+        part = part * (1 + fr.a * (np.array(c['tone'], np.float32) - 1))
+    if c.get('wear'):
+        part = wear(fr, cond, part, rng, noise)
     if c.get('side'):
         th = rng.uniform(0, 2 * np.pi)
         y, x = np.mgrid[-1:1:complex(fr.hand.shape[0]), -1:1:complex(fr.hand.shape[1])]
@@ -183,10 +261,13 @@ def masks(scan):
     return {tuple(np.round(o['lm'], 2)): o for o in r['out']}
 
 
-def make(job):
-    scan, out, conds, seed = job
+def prepare(job):
+    """The untouched copy of one scan ("clean"), and what every frame of it needs to be painted: [(arguments of paint)]."""
+    scan, out, conds, seed, few = job
     man, name = json.load(open(os.path.join(scan, 'manifest.json'), encoding='utf-8')), os.path.basename(scan)
     man['frames'] = [f for f in man['frames'] if f.get('round', 1) == 1]
+    if few:
+        man['frames'] = man['frames'][:few]
     if len(man['frames']) > FRAMES:                  # an old scan from many angles: its straightest frames
         looks = np.array([f['look'] for f in man['frames']])
         mid = np.median(looks[:, 1])
@@ -199,30 +280,43 @@ def make(job):
             if f.get(k):
                 shutil.copyfile(os.path.join(scan, f[k]), os.path.join(tmp, f[k]))
     json.dump(man, open(os.path.join(tmp, 'manifest.json'), 'w', encoding='utf-8'))
-    mk, conds, keep, tables = masks(tmp), [c for c in conds if c != 'clean'], [], {}
-    noise = np.random.default_rng(seed).standard_normal((1500, 2000, 3), np.float32)
+    mk, conds = masks(tmp), [c for c in conds if c != 'clean']
+    # the crease a sleeve or strap is placed by; a frame that does not show it takes the scan's usual place
+    at = lambda f: mk.get(tuple(np.round(f['lm'][0], 2)))
+    seen = [(np.array(f['lm'], float), at(f)['crease']) for f in man['frames'] if at(f) and at(f)['crease']]
+    off = np.median([np.dot(np.array(c) - p[0], p[9] - p[0]) / np.dot(p[9] - p[0], p[9] - p[0]) for p, c in seen]) if seen else 0
+    keep, first, jobs = [], None, []
     for n, f in enumerate(man['frames']):
-        m = mk.get(tuple(np.round(f['lm'][0], 2)))
+        m = at(f)
         if m is None:                                # the engine could not measure this frame even untouched
             continue
         m['mask'] = np.frombuffer(base64.b64decode(m['mask']), np.uint8).reshape(m['roi']['mh'], m['roi']['mw'])
-        m['f'] = f['K'][0]
-        fr = Frame(np.asarray(Image.open(os.path.join(tmp, f['jpg'])).convert('RGB')), m)
+        m['f'], m['points'], p = f['K'][0], f['lm'], np.array(f['lm'], float)
+        m['crease'] = m['crease'] or list(p[0] + off * (p[9] - p[0]))
+        if first is None:                            # the scan's new table is made for its first frame
+            fr = Frame(np.asarray(Image.open(os.path.join(tmp, f['jpg'])).convert('RGB')), m)
+            first = {'shape': fr.img.shape[:2], 'mm': fr.mm, 'skin': fr.skin, 'own': fr.own}
         keep.append(f)
-        for cond in conds:
-            key, kind, d = zlib.crc32(f'{name} {cond} {seed}'.encode()), CONDITIONS[cond].get('table'), os.path.join(out, cond, name)
-            if cond not in tables:
-                os.makedirs(d, exist_ok=True)
-                shape = fr.img.shape[:2]
-                tables[cond] = None if not kind else np.broadcast_to(fr.own, shape + (3,)) if kind == 'same' else table(kind, np.random.default_rng(key), shape, fr.mm, fr.skin).astype(np.float32)
-            pic = damage(fr, cond, tables[cond], np.random.default_rng(key + 1), np.roll(noise, 37 * n + key % 997, 0))
-            Image.fromarray(pic).save(os.path.join(d, f['jpg']), quality=93)
-            for k in ('depth', 'conf'):
-                if f.get(k):
-                    shutil.copyfile(os.path.join(tmp, f[k]), os.path.join(d, f[k]))
+        jobs.append((name, tmp, out, conds, seed, n, f, m, first))
     for cond in conds:
+        os.makedirs(os.path.join(out, cond, name), exist_ok=True)
         json.dump({**man, 'frames': keep}, open(os.path.join(out, cond, name, 'manifest.json'), 'w', encoding='utf-8'))
-    return f'{name}: {len(keep)} of {len(man["frames"])} frames'
+    return f'{name}: {len(keep)} of {len(man["frames"])} frames', jobs
+
+
+def paint(job):
+    """One frame of a scan under every condition."""
+    name, tmp, out, conds, seed, n, f, m, first = job
+    noise = np.random.default_rng(seed).standard_normal((1500, 2000, 3), np.float32)
+    fr = Frame(np.asarray(Image.open(os.path.join(tmp, f['jpg'])).convert('RGB')), m)
+    for cond in conds:
+        key, kind, d = zlib.crc32(f'{name} {cond} {seed}'.encode()), CONDITIONS[cond].get('table'), os.path.join(out, cond, name)
+        big = None if not kind else np.broadcast_to(first['own'], first['shape'] + (3,)) if kind == 'same' else table(kind, np.random.default_rng(key), first['shape'], first['mm'], first['skin']).astype(np.float32)
+        pic = damage(fr, cond, big, np.random.default_rng(key + 1), np.roll(noise, 37 * n + key % 997, 0))
+        Image.fromarray(pic).save(os.path.join(d, f['jpg']), quality=93)
+        for k in ('depth', 'conf'):
+            if f.get(k):
+                shutil.copyfile(os.path.join(tmp, f[k]), os.path.join(d, f[k]))
 
 
 def main():
@@ -231,12 +325,16 @@ def main():
     ap.add_argument('--out', default=os.path.join(ROOT, 'scans', '_bad'))
     ap.add_argument('--only', help='conditions, comma separated (default: all): ' + ', '.join(CONDITIONS))
     ap.add_argument('--seed', type=int, default=1, help='another number gives other tables, shadows and light')
-    ap.add_argument('--jobs', type=int, default=min(8, max(1, (os.cpu_count() or 2) // 2)))
+    ap.add_argument('--frames', type=int, default=0, help='only the first so many frames of round 1 (quicker)')
+    ap.add_argument('--jobs', type=int, default=max(1, (os.cpu_count() or 2) * 3 // 4))
     a = ap.parse_args()
     conds = a.only.split(',') if a.only else list(CONDITIONS)
-    with ProcessPoolExecutor(min(a.jobs, len(a.scans))) as ex:
-        for line in ex.map(make, [(os.path.abspath(s), os.path.abspath(a.out), conds, a.seed) for s in a.scans]):
+    with ProcessPoolExecutor(a.jobs) as ex:
+        jobs = []
+        for line, some in ex.map(prepare, [(os.path.abspath(s), os.path.abspath(a.out), conds, a.seed, a.frames) for s in a.scans]):
             print(line, flush=True)
+            jobs += some
+        list(ex.map(paint, jobs))
 
 
 if __name__ == '__main__':

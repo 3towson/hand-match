@@ -1,0 +1,70 @@
+"""What the result page warns about (warnings, coverStart in web/measure.js), on made-up summaries and wrists, headless, offline.
+
+    python tools/test_warnings.py
+
+A good scan must give no warning at all; each fault its own. How often real scans are warned about without need is not checked here: run
+the real scans for that (tools/compare_scans.py shows values only; window.__result.warnings holds the texts). Exit code 1 on a failure.
+"""
+import os, sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from test_engine import SEEDED, serve  # noqa: E402
+
+GOOD = {'hand_length': 180, 'hand_width': 80, 'palm_thickness': 28, 'index_width': 18, 'middle_width': 18.5, 'ring_width': 17.5, 'little_width': 15.5}
+JS = '''([sum, opt]) => { const wrap = s => Object.assign(Object.fromEntries(Object.entries(s).map(([k, v]) => [k, v == null ? null : {median: v}])), {_cover: opt.cover ?? null, _down: false});
+  const frames = Array.from({length: 12}, () => ({gap: opt.gap ?? 40, m: {_ring: opt.ring, _glare: opt.glare}}));
+  return warnings(wrap(sum), frames, (opt.rounds || []).map(wrap), opt.before || []); }'''
+# a wrist from the fingers' side up the arm, one colour every 0.5 mm; from `at` mm on another colour, `high` above the table
+WRIST = '''([skin, other, at, high]) => coverStart(Array.from({length: 129}, (_, i) => i / 2 < at ? [...rgb2lab(...skin.map(v => v * (1 - 0.0006 * i))), 40] : [...rgb2lab(...other), high]))'''
+SKIN = [205, 160, 135]
+
+
+def main():
+    from playwright.sync_api import sync_playwright
+    port, fails = serve(), []
+
+    def check(ok, what):
+        print(('ok   ' if ok else 'FAIL ') + what)
+        if not ok:
+            fails.append(what)
+
+    with sync_playwright() as p:
+        exe = os.environ.get('CHROME')
+        b = p.chromium.launch(executable_path=exe) if exe else p.chromium.launch()
+        pg = b.new_page()
+        pg.add_init_script(SEEDED)
+        pg.route('**/cdn.jsdelivr.net/**', lambda r: r.abort())
+        pg.goto(f'http://127.0.0.1:{port}/index.html')
+        pg.wait_for_function('() => typeof warnings === "function"')
+        warn = lambda change=None, **opt: pg.evaluate(JS, [{**GOOD, **(change or {})}, opt])
+        near = [{**GOOD, 'hand_length': 180 + d, 'palm_thickness': 28 + d} for d in (-1, 0, 1.5)]
+
+        check(warn() == [], 'a good first scan: no warning')
+        check(warn(before=near, rounds=near) == [], 'a good scan like the ones before: no warning')
+        for name, word, got in (
+                ('sleeve over the crease', 'แขนเสื้อ', warn({'hand_length': None}, cover=2)),
+                ('no crease on a bare wrist', 'รอยพับข้อมือไม่ชัด', warn({'hand_length': None})),
+                ('a bleached wrist', 'แสงจ้า', warn({'hand_length': None}, glare=True)),
+                ('no hand width', 'ไม่ได้ความกว้างมือ', warn({'hand_width': None})),
+                ('ground of the skin\'s colour', 'สีใกล้สีมือ', warn(gap=5)),
+                ('palm 5 mm thinner than before (a seat)', 'เบาะ', warn({'palm_thickness': 23, 'hand_length': 175}, before=near)),
+                ('5 mm longer than before', 'มากกว่าสแกนก่อน', warn({'hand_length': 185}, before=near)),
+                ('rounds 4 mm apart', 'แต่ละรอบต่างกัน', warn(rounds=[GOOD, {**GOOD, 'hand_length': 184}, GOOD])),
+                ('a ring', 'แหวนที่นิ้วนาง', warn(ring={'ring': True})),
+                ('index finger 7 mm too wide', 'ความกว้างของนิ้วชี้', warn({'index_width': 25})),
+                ('two finger widths missing', 'กลาง นาง', warn({'middle_width': None, 'ring_width': None}))):
+            check(len(got) == 1 and word in got[0], f'{name}: {got}')
+        check(warn({'palm_thickness': 23}, before=near[:1]) == [], 'one scan before is too few to compare with')
+
+        for name, other, at, high, want in (('bare', SKIN, 99, 40, -1), ('black cuff', [36, 38, 46], 30, 45, 60), ('white cuff', [206, 204, 200], 30, 45, 60), ('khaki cuff', [128, 118, 84], 30, 45, 60), ('a cuff of the skin\'s own colour, which cannot be told', [196, 154, 130], 30, 45, -1),
+                                            ('the strip leaves the arm', [58, 60, 66], 30, 0, -1), ('a soft shadow', [178, 139, 117], 30, 40, -1)):
+            i = pg.evaluate(WRIST, [SKIN, other, at, high])
+            check(i == want or want > 0 and abs(i - want) <= 1, f'wrist, {name}: ' + ('no cover' if i < 0 else f'cover from {i / 2} mm') + ('' if want < 0 else f', drawn at {at}'))
+        b.close()
+    print('all passed' if not fails else f'{len(fails)} failed')
+    sys.exit(1 if fails else 0)
+
+
+if __name__ == '__main__':
+    sys.stdout.reconfigure(encoding='utf-8')
+    main()

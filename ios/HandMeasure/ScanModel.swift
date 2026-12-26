@@ -49,6 +49,8 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     /// Palm brightness (0-255, camera luminance around the palm centre) below which the wrist crease is lost: on the
     /// owner's scans the crease was found in 4 of 23 frames at 138 and in most frames from 154 up.
     static let minBrightness = 150.0
+    /// Over this the skin is bleached and the crease is gone too (sun, or the torch close by). The brightest of 93 real scans had 229.
+    static let maxBrightness = 243.0
     private var brightness: Double? = nil
     /// The table has nearly the hand's own colour: hand width comes out 1-1.6 mm too large and the fingers cannot be measured from the
     /// side (2026-12-25). A warning only: hand length holds up.
@@ -600,6 +602,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         else if !spreadOK { problem = spreadHint }
         else if guide == nil { problem = "ส่ายมือถือช้า ๆ ให้ระบบเห็นพื้นโต๊ะ" }
         else if let b = brightness, b < ScanModel.minBrightness, !torchOn { problem = "มืดไป รอยพับข้อมือจะไม่ชัด กดปุ่ม ไฟฉาย หรือเปิดไฟห้อง" }
+        else if let b = brightness, b > ScanModel.maxBrightness { problem = "แสงจ้าไป รอยพับข้อมือจะไม่เห็น หลบแดด หรือปิดไฟฉาย" }
         else { problem = nil }
 
         if !scanning {

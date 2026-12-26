@@ -3,7 +3,7 @@ import WebKit
 import UIKit
 
 /// Serves the bundled pages (engine.html, and hand3d.html with three.js), the files of one scan, whose hand it is (real.json) and that hand's finger thickness
-/// from a side recording (thickness.json) under hm://local/.
+/// from a side recording (thickness.json) and the values of that hand's other scans (history.json) under hm://local/.
 final class LocalSchemeHandler: NSObject, WKURLSchemeHandler {
     let scanDir: URL
     init(scanDir: URL) { self.scanDir = scanDir }
@@ -15,6 +15,10 @@ final class LocalSchemeHandler: NSObject, WKURLSchemeHandler {
             let person = People.name(of: scanDir)
             let about: [String: Any] = ["name": person, "real": People.real(person)]
             reply(task, url, (try? JSONSerialization.data(withJSONObject: about)) ?? Data("{}".utf8), "application/json")
+            return
+        }
+        if path == "/history.json" {
+            reply(task, url, (try? JSONSerialization.data(withJSONObject: ScanStore.others(of: scanDir))) ?? Data("[]".utf8), "application/json")
             return
         }
         if path == "/thickness.json" {

@@ -129,6 +129,10 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
 
 ## State (2026-12-15)
 
+- Version 22.1 (2026-12-28, branch `mos/v22.1-joined`; differences in mm): 22 joined with the 3D hand that does not follow impossible values (both below). No measured value changes: 94 real scans (every second
+  frame) within 0.05 of 21.1. 20 finger recordings with their scans through the joined code: every 3D hand is built and closed. In three scans on a skin-coloured table (fingers up to 9 off) two hands had fingers grown together
+  in 21.1, now all stand free. With the finger thickness of 22 the form gives way by at most 1.2 (second hand, 8 from the fingertip). As before the thumb is up to 4 too thick on the 3D hand 45 from its tip, where it joins the palm.
+  `test_hand3d` (five parts), `test_handscan`, `test_shape`, `test_sim`, `test_warnings`, `test_manual`, `test_real` and `test_side` pass; the card and webcam tests were not run. Not tried on the iPhone.
 - Version 22 (2026-12-27, branch `mos/v22-second-hand`; differences in mm): only finger thickness, from the second hand's first recording in the poses of version 18
   (long nails, shiny black mat under the phone's lamp; 25 takes, 9 accepted by 21). **Not yet used for a new recording.** Three causes:
   - The mat beside the hand, lit up in the hand's colour, passed for skin (red over 95 and 25 over blue), so the pointing finger was lost or the end of the bright patch taken for its tip. In

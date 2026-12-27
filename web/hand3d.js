@@ -471,13 +471,19 @@ const Hand3D = (() => {
   function tendons(p, x, z, v) {
     if (v > 1.05 || !p.ridges) return 0;
     let t = 0;
-    for (const r of p.ridges) { const a = x - r.x * (0.38 + 0.62 * clamp(z / r.z, 0, 1.1)); if (Math.abs(a) < 26) t += TENDON * Math.exp(-((a / 2.6) ** 2) / 2) * ease(v, 0.12, 0.45) + r.up * Math.exp(-((a / r.wide) ** 2) / 2) * ease(z / r.z, 0.1, 0.62) * (1 - ease(z / r.z, 0.8, 0.96)); }
+    for (const r of p.ridges) { const a = x - r.x * (0.38 + 0.62 * clamp(z / r.z, 0, 1.1)); if (Math.abs(a) < 26) t += (r.gap ? 0 : TENDON * Math.exp(-((a / 2.6) ** 2) / 2) * ease(v, 0.12, 0.45)) + r.up * Math.exp(-((a / r.wide) ** 2) / 2) * (r.gap ? ease(z / r.z, 0.45, 0.85) * (1 - 0.6 * ease(z / r.z, 0.92, 1.05)) : ease(z / r.z, 0.1, 0.62) * (1 - ease(z / r.z, 0.8, 0.96))); }
     const u = (x + 0.21 * p.hand.width) / 8, w = (z + 9) / 9, r = u * u + w * w;
     return t * ease(-v, -1.05, -0.95) + (r < 20 ? ULNA * Math.exp(-r / 2) : 0);
   }
-  // for every finger where its knuckle is and how far its top stands over the back beside it
+  // from y downwards the first height that is inside
+  const down = (at, y) => { while (y > 0 && at(y) > 0) y -= 3; let a = y, b = y + 3; for (let i = 0; i < 6; i++) { const m = (a + b) / 2; if (at(m) > 0) b = m; else a = m; } return a; };
+  // for every finger where its knuckle is and how far its top stands over the back beside it, and the flesh between two of them (`gap`): right behind the knuckles
+  // the grooves between the bones are what makes a hand look wasted, so most of what is deeper than 0.5 mm is filled; at the knuckles themselves less, so that these still show
   function ridges(p) {
-    return FOUR.map(f => { const k = p.knuckle[f], F = p.hand.fingers[f], top = k[1] + read(F.t, F.len) / 2 + KNUCKLE_UP[0]; let y = top + 6; while (y > 0 && palmAt(p, [k[0], y, 0.93 * k[2]]) > 0) y -= 0.25; return {x: k[0], z: k[2], up: clamp(top - y, 0, 6), wide: 0.075 * p.hand.width}; });
+    const own = FOUR.map(f => { const k = p.knuckle[f], F = p.hand.fingers[f], top = k[1] + read(F.t, F.len) / 2 + KNUCKLE_UP[0]; const y = down(y => palmAt(p, [k[0], y, 0.93 * k[2]]), top + 6); return {x: k[0], z: k[2], up: clamp(top - y, 0, 6), wide: 0.075 * p.hand.width}; });
+    p.ridges = own;
+    const skin = r => down(y => distance(p, [r[0], y, r[1]]), 40), at = r => [r.x * 0.95, 0.92 * r.z];      // on the ridge, where it goes over into the knuckle
+    return [...own, ...[0, 1, 2].map(i => { const a = own[i], b = own[i + 1], [m, n] = [at(a), at(b)], d = (skin(m) + skin(n)) / 2 - skin([(m[0] + n[0]) / 2, (m[1] + n[1]) / 2]); return {x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, up: 0.8 * clamp(d - 0.5, 0, 5), wide: 0.2 * Math.abs(a.x - b.x), gap: true}; })];
   }
   const NP = 2.4, WRIST = -44;                               // roundness of a cross-section (2 = ellipse); the forearm is cut off here
   // Between wrist and knuckles the back is more of a dome and the palm side fuller at its edges. The back's from LiDAR over two people's hands, palm down (four recordings): 0.21 hand widths

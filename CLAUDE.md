@@ -247,10 +247,12 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
     version 21 on all six (rms 1.4-2.4 -> 1.1-2.1).
   - The back sank 2.8-3.5 right behind the knuckles; now 0.8-1.1. Its form is from LiDAR over two people's hands lying palm down (four of the ten recordings with pose `back`): about twice as domed as the model was (`BACK_ROUND`),
     at most 1 under a straight line behind the knuckles. The same for everyone: a person's own back would need `measureBackFrame` to hand over its heights (not done).
+  - The grooves between the knuckles, measured as another chat did (depth under a stretched skin across the hand, % of the hand width, median of seven scans, 75 and 88% of the way to the knuckle): 1.2 and 3.1 in version 21, now 0.7 and 1.9.
+    LiDAR is too coarse to show them, so how much is left is by eye. That chat also proposed a deeper middle of the palm (3-5%): not done, LiDAR has 0.9 at the same places and the owner finds the palm too hollow, not too flat.
   - The palm heights now follow a cubic spline and the arch of the knuckles has no corners: both had shown as dark stripes down the palm. `RELIEF` was fitted again to LiDAR's heights of the same scans (seven, four hands).
   - By eye, not measured: the muscle between thumb and index finger on the back, the pads between the creases of a finger (0.7), tendons and ulna lower than before, the arch of the knuckles without a photo of the back (`KNUCKLE_HIGH`).
   - Unchanged: every size within 2 (13 hands), joints exactly as far from the fingertip, the outline from above within 0.1 of version 21's (0.7-1.1), the wrist under a sleeve on copies of real scans. Moved: the little finger's root 2-3 up or down.
-    Building a hand +0.1 s, a surface +13% on the notebook; not tried on the iPhone. The simulated hand with a sleeve has its wrist 5.5 off instead of 4.2, so that test's limit went from 5 to 6.
+    Building a hand +0.13 s, a surface +18% on the notebook; not tried on the iPhone. The simulated hand with a sleeve has its wrist 5.5 off instead of 4.2, so that test's limit went from 5 to 6.
 - 3D hand (2026-12-23, E4-01, `web/hand3d.js`; differences in mm):
   - Sizes read off the finished triangles against the values put in, five result files of three people's hands: hand length, width and palm thickness
     within 0.3, every width and thickness along the fingers within 1.1 (mean 0.1). A finger is compared only where it stands free of the palm

@@ -109,6 +109,14 @@ JOINTS = """v => {
   return out;
 }"""
 
+# A photo of the back in which the folds over the joints were not found, on every finger and on one: [how far its bones are from a hand's without a photo, the same for the one finger, how far
+# the other fingers' bones are from those of the whole photo] (mm)
+NO_FOLDS = """([v, full]) => {
+  const four = ['index', 'middle', 'ring', 'little'], bones = x => { const F = Hand3D.build(x).fingers; return Object.fromEntries(four.map(f => [f, F[f].seg])); }, off = (a, b, fs) => Math.max(...fs.flatMap(f => a[f].map((x, i) => Math.abs(x - b[f][i]))));
+  const lost = fs => { const q = JSON.parse(JSON.stringify(full)); for (const f of fs) q.shape.back.joints[f] = {knuckle: null, middle: null, end: null}; return bones(q); }, none = bones(v), one = lost(['index']);
+  return [off(lost(four), none, four), off(one, none, ['index']), off(one, bones(full), four.slice(1))];
+}"""
+
 # Measured values that cannot belong to one hand, and missing ones (owner, 2026-12-27: keep to the measured values, but a wrong or missing one must not spoil the form): a hand whose fingers differ
 # from the usual ones as people's do, with one thing spoilt, against the same hand unspoilt. [case, the finger or value, how far it is off now (mm), how far everything else moved, is it named in hand.eased, how wrong it was put in]
 WRONG = """v0 => {
@@ -130,7 +138,11 @@ WRONG = """v0 => {
   run('two thirds of it', 'palm_thickness', 10, (s, m) => { m.palm_thickness.median *= 0.65; });
   // what the user types in is followed, however odd
   const t = Hand3D.build(Hand3D.change(v0, good, 'middle_width', Hand3D.read(good.fingers.middle.w, good.fingers.middle.mid) + 6)), typed = Hand3D.read(t.fingers.middle.w, t.fingers.middle.mid) - Hand3D.read(good.fingers.middle.w, good.fingers.middle.mid);
-  return {out, typed, fine: good.eased, torn: (() => { const v = copy(); v.shape.ring.widths = v.shape.ring.widths.map(([d, x]) => [d, d < 28 ? x - 7 : x + 3]); return apart(table(Hand3D.build(v), 'ring', 'w'), was.ring_width); })()};
+  // typed over a value that the form does not follow: the form takes what was typed (width, thickness), and the creases stay where they were (length); [mm off]
+  const over = [['widths', 'w', '_width', 7], ['thickness', 't', '_thickness', -5]].map(([name, k, key, by]) => { const v = copy(); v.shape.index[name] = v.shape.index[name].map(([d, x]) => [d, x + by]);
+    const mm = Hand3D.read(good.fingers.index[k], good.fingers.index.mid) + 0.5, n = Hand3D.build(Hand3D.change(v, Hand3D.build(v), 'index' + key, mm)).fingers.index; return Hand3D.read(n[k], n.mid) - mm; });
+  { const v = copy(), s = v.shape.index; s.length += 12; s.seg = s.seg.map(x => x * s.length / (s.length - 12)); const h = Hand3D.build(v), n = Hand3D.build(Hand3D.change(v, h, 'index_length', h.fingers.index.len + 0.5)); over.push(n.fingers.index.crease[1] - h.fingers.index.crease[1]); }
+  return {out, typed, over, fine: good.eased, torn: (() => { const v = copy(); v.shape.ring.widths = v.shape.ring.widths.map(([d, x]) => [d, d < 28 ? x - 7 : x + 3]); return apart(table(Hand3D.build(v), 'ring', 'w'), was.ring_width); })()};
 }"""
 
 # The palm side under the index, middle and ring finger, from the finger's root to the heel: how far the skin lies inside a straight
@@ -259,6 +271,7 @@ def main():
             check(not r['fine'], f'a hand like people have is built as measured, nothing eased {r["fine"] or ""}')
             check(r['torn'] <= 3.5, f'a finger thin in front and thick behind (-7 and +3 mm): at most {r["torn"]:.1f} mm from the right one')
             check(abs(r['typed'] - 6) < 0.1, f'a width the user types in, 6 mm more than usual, is followed ({r["typed"]:+.1f})')
+            check(max(map(abs, r['over'])) < 0.5, 'typed over a value that is not followed: width {:+.2f}, thickness {:+.2f} mm off, the middle crease moves {:+.2f}'.format(*r['over']))
         if 'back' in parts and not args:                     # the knuckles and joints from a photo of the back
             sizes(pg, 'with the back', full)
             joints(pg, 'with the back', full, (8, 12))
@@ -273,6 +286,8 @@ def main():
             sizes(pg, 'with half of the back', part)
             joints(pg, 'with half of the back', part, (5, 5))
             check(pg.evaluate("v => { const f = Hand3D.build(v).from; return [f.index.knuckle, f.middle.knuckle, f.ring.knuckle, f.little.knuckle].join(); }", part) == 'scan,scan,estimate,estimate', 'half of the back: it says which knuckles are guessed')
+            r = pg.evaluate(NO_FOLDS, [v, full])
+            check(max(r) < 0.01, f'folds not found on the back: these fingers bend as without a photo ({r[0]:.2f} mm off on all, {r[1]:.2f} on one), the others as seen ({r[2]:.2f})')
             wild = pg.evaluate(f'v => {{ v.shape.back = {BACK}; const k = v.shape.back.knuckles; k.index.side = 60; k.little.behind = -30; k.ring.high = 90; v.shape.back.joints.middle = {{knuckle: 200, middle: 5, end: 80}}; return v; }}', v)
             sizes(pg, 'with impossible values from the back', wild)
             check(pg.evaluate("v => { const f = Hand3D.build(v).from; return [f.index.knuckle, f.little.knuckle].join(); }", wild) == 'estimate,estimate', 'impossible values from the back are not used')
@@ -329,6 +344,11 @@ def main():
             ap.wait_for_function('() => window.__hand', timeout=30000)
             told, used = ap.evaluate("() => [+document.querySelector('tr[data-key=ring_width] input').value, window.__hand.rows.find(r => r.k === 'ring_width').on]")
             check('ความกว้างนิ้วนาง' in ap.text_content('#odd') and told - used > 5 and 'ไม่ตาม' in ap.text_content('tr[data-key=ring_width]'), f'app page: a width that cannot be is named and stays in the table as measured (the hand has {used - told:+.1f} mm)')
+            ap.fill('tr[data-key="ring_width"] input', '18')
+            ap.press('tr[data-key="ring_width"] input', 'Tab')
+            ap.wait_for_function("() => window.__hand.rows.find(r => r.k === 'ring_width').from === 'typed'", timeout=30000)
+            box = float(ap.input_value('tr[data-key="ring_width"] input')); on = ap.evaluate("() => window.__hand.rows.find(r => r.k === 'ring_width').on")
+            check(abs(box - 18) < 0.11 and abs(on - 18) < 0.5, f'app page: 18 typed over it stays in the box ({box}) and is on the hand ({on:.1f})')
             made = None
             ap.goto(f'http://127.0.0.1:{port}/app/hand3d.html')
             ap.wait_for_function("() => document.getElementById('whose').textContent.includes('ปั้นมือ 3D ไม่ได้')", timeout=15000)

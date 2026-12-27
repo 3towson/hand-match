@@ -7,7 +7,7 @@ const SIM = (() => {
   const rng = seed => { let a = seed | 0; const u = () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
     return {u, n: () => Math.sqrt(-2 * Math.log(1 - u())) * Math.cos(2 * Math.PI * u()), r: (lo, hi) => lo + (hi - lo) * u()}; };
   // Hand p: s length scale, w width scale, t thickness scale, curl how far the fingertips rise off the table (mm),
-  // spread index-little angle (deg), skin / table colours, crease darkness, crease2 a second crease 9 mm down the arm.
+  // spread index-little angle (deg), skin / table colours, crease darkness, crease2 a second crease 9 mm down the arm, palmLine a line 11 mm up in the palm.
   function build(p) {
     const {s, w, t} = p, cones = [], J = [];
     const cone = (a, ra, b, rb) => cones.push({a, ra, b, rb});
@@ -97,7 +97,7 @@ const SIM = (() => {
           const n0 = F(x, y, z), nx = F(x + e, y, z) - n0, ny = F(x, y + e, z) - n0, nz = F(x, y, z + e) - n0, nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
           const face = Math.max(0, -(nx * dx + ny * dy + nz * dz) / (nl * l));          // light close to the camera (the torch) + room light
           let sh = 0.62 + 0.38 * face;
-          for (const [y0, d, wd] of [[0, p.crease, 0.7], [-9, p.crease2, 0.7]]) if (d && Math.abs(x) < 26 * p.w) sh *= 1 - d * Math.exp(-(((y - y0) / wd) ** 2) / 2);
+          for (const [y0, d, wd] of [[0, p.crease, 0.7], [-9, p.crease2, 0.7], [11, p.palmLine, 0.7]]) if (d && Math.abs(x) < 26 * p.w) sh *= 1 - d * Math.exp(-(((y - y0) / wd) ** 2) / 2);
           const mot = 1 + 0.02 * Math.sin(x * 0.7 + 1.3 * Math.sin(y * 0.31)) * Math.sin(y * 0.53);
           r = sr * sh * mot; g = sg * sh * mot; bl = sb * sh * mot;
         } else {

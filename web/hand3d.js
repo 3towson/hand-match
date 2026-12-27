@@ -181,9 +181,9 @@ const Hand3D = (() => {
       // finger length: `beyond`.
       const j = !th && back.joints && back.joints[f] || {}, endAt = near(j.end - seg[2], 4, 11), midAt = near(j.middle - seg[1] - seg[2], 4, 11), atBack = near(j.knuckle - len, 6, 12);
       let bones = seg, beyond = atBack;
-      if (!th && !back.joints) {
+      if (!th && midAt == null) {
         const [a, b, c] = LINK[f], creased = (s.from || {}).seg === 'scan', end = creased ? seg[2] + CREASE_BEHIND[0] + JOINT_BEHIND[0] : (c + BONE_FLESH) * onTable, mid = creased ? seg[1] + seg[2] + CREASE_BEHIND[1] + JOINT_BEHIND[1] : (b + c + BONE_FLESH) * onTable;
-        if (end > 0.15 * len && mid - end > 0.12 * len && mid < 0.82 * len) { bones = [len - mid, mid - end, end]; beyond = clamp(mid + a * onTable - len, 0, 15); }
+        if (end > 0.15 * len && mid - end > 0.12 * len && mid < 0.82 * len) { bones = [len - mid, mid - end, end]; if (atBack == null) beyond = clamp(mid + a * onTable - len, 0, 15); }
       }
       if (!th && midAt != null) { const mid = j.middle, e = endAt != null && mid - j.end > 0.7 * seg[1] ? j.end : mid - seg[1]; if (e > 0.6 * seg[2]) bones = [len - mid, mid - e, e]; }
       const crease = th ? [seg[2] + 0.1 * len, len] : [seg[2] + CREASE_BEHIND[0], seg[1] + seg[2] + CREASE_BEHIND[1], BASE_CREASE * len];      // from the tip
@@ -246,8 +246,8 @@ const Hand3D = (() => {
     const s = v.shape[f] = v.shape[f] || {}, every5 = t => Array.from({length: Math.floor(0.8 * F.len / 5)}, (_, i) => [5 * (i + 1), read(t, 5 * (i + 1))]);
     s.from = {...s.from, ...hand.from[f], [what]: 'typed'};      // whether the segments were seen stays known
     if (what === 'length') {
-      const r = mm / F.len;
-      s.length = mm; if (s.seg) s.seg = s.seg.map(x => x * r);
+      const r = mm / F.len, whole = F.told.length || F.len;
+      s.length = mm; if (s.seg) s.seg = s.seg.map(x => x * mm / whole);
       for (const k of ['widths', 'thickness']) if (s[k]) s[k] = s[k].map(([d, x]) => [d * r, x]);
       const j = v.shape.back && v.shape.back.joints && v.shape.back.joints[f]; if (j) for (const k of ['end', 'middle', 'knuckle']) if (j[k]) j[k] = k === 'knuckle' ? j[k] + mm - F.len : j[k] * r;
       put(key, mm);
@@ -255,8 +255,8 @@ const Hand3D = (() => {
       const p = pose(hand), a = p.knuckle[f], b = p.knuckle.middle, r = mm / knuckleGap(hand, f), back = v.shape.back = v.shape.back || {}, k = back.knuckles = back.knuckles || {};
       k[f] = {...k[f], side: (a[0] - b[0]) * r, behind: (b[2] - a[2]) * r, from: 'typed'};
     } else {
-      const k = what === 'width' ? 'widths' : 'thickness', t = what === 'width' ? F.w : F.t, r = mm / read(t, F.mid);
-      s[k] = (s[k] && s[k].length > 3 ? s[k] : every5(t)).map(([d, x]) => [d, x * r]);
+      const k = what === 'width' ? 'widths' : 'thickness', t = what === 'width' ? F.w : F.t, row = !(s[k] && s[k].length > 3) ? every5(t) : hand.eased.some(e => e.key === key) ? s[k].map(([d]) => [d, read(t, d)]) : s[k], r = mm / read(table(row, F.len), F.mid);
+      s[k] = row.map(([d, x]) => [d, x * r]);
       for (const q of [key, key + '2']) { const old = S[q] && (S[q].median != null ? S[q].median : S[q].mm); if (old) put(q, old * r); }
     }
     return v;

@@ -741,7 +741,7 @@ function summarizeSide(frames) {
 function applySide(sum, side, shape) {
   if (!side || !side.fingers) return sum;
   for (const [f, s] of Object.entries(side.fingers)) {
-    const put = (key, x, how) => { const d = (s.spread || 0) / 2; sum[key] = {median: x, p25: x - d, p75: x + d, n: s.sets, how}; };
+    const half = (s.spread || 0) / 2, put = (key, x, how, more) => { sum[key] = {median: x, p25: x - half, p75: x + half, n: s.sets, how, ...more}; };      // est: worked out, not seen there
     // a scan's thumb lies on its side, so its width there is really the thickness: only the side recording has both
     if (f === 'thumb' && s.base && s.base.width != null) put('thumb_width', s.base.width, 'วัดจากภาพที่เห็นเล็บนิ้วโป้ง');
     for (const [spot, wide, key] of [['base', '_width', '_thickness'], ['mid', '_width2', '_thickness2']]) {
@@ -750,10 +750,11 @@ function applySide(sum, side, shape) {
       // the middle segment at the same place as its width (middleSpots); both count from the end of the flesh
       if (spot === 'mid' && at && own) { const t = sideAt(s.thickness, own, 2.5); at = {at: own, width: w && w.median, thickness: t, est: t == null}; }
       if (at && at.thickness != null && !at.est) put(f + key, at.thickness, 'วัดจากภาพด้านข้าง');
-      else if (at && s.ratio != null && w) put(f + key, (at.est && at.thickness != null ? at.thickness / at.width : s.ratio) * w.median, 'ภาพด้านข้างมองไม่ถึงจุดนี้: คิดจากสัดส่วนหนาต่อกว้างที่วัดได้ของนิ้วนี้');
+      else if (at && s.ratio != null && w) put(f + key, (at.est && at.thickness != null ? at.thickness / at.width : s.ratio) * w.median, 'ภาพด้านข้างมองไม่ถึงจุดนี้: คิดจากสัดส่วนหนาต่อกว้างที่วัดได้ของนิ้วนี้', {est: true});
     }
     const w = f === 'thumb' && !(s.base && s.base.width != null) ? null : sum[f + '_width'], t = sum[f + '_thickness'];
-    if (w && t && t.how) put(f + '_circ', ramanujan(w.median / 2, t.median / 2), 'คิดจากความกว้างกับความหนาที่วัดจากด้านข้าง');
+    if (w && t && t.how) { const round = x => ramanujan(w.median / 2, x / 2);
+      put(f + '_circ', round(t.median), t.est ? 'คิดจากความกว้างที่วัดได้ กับความหนาที่ประมาณจากภาพด้านข้าง' : 'คิดจากความกว้างกับความหนาที่วัดจากด้านข้าง', {p25: round(t.p25), p75: round(t.p75), ...(t.est ? {est: true} : null)}); }
   }
   sum._side = side;
   return sum;

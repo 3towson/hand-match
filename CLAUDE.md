@@ -129,6 +129,15 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
 
 ## State (2026-12-15)
 
+- Fixes from an outside review of 22.1 (2026-12-28, branch `mos/v22.1-review-fixes`, from 7631fd0; GPT-6.3 Astra's report, every point checked against the code; differences in mm). **On simulated and made-up hands only: `compare_scans.py`
+  has not been run, no version number, not on the iPhone.** Each has a check that fails on 22.1:
+  - Hand length: depth points without a value counted as height 0, a dent the tape would have to follow (3 x 3 points in the palm: up to 9.6 longer). Now bridged (`alongSkin`). Not known whether the iPhone's LiDAR ever gives such points.
+  - Hand width: from one frame of twelve it was shown without a word, and that round counted as much as a full one. Now by the crease's rule (3 frames and 40%): `few`, a warning, and a fuller round goes first.
+  - 3D hand: a size typed over one that the form does not follow was scaled from the wrong row (18 typed gave 22.5); with folds missing on the back photo the fingers bent at the old places; a palm line in the single frames, or a crease
+    that only the frames together show, cost the hand its own palm (`m._place`).
+  - Base circumference: from the same rounds as its width; a thickness worked out instead of seen is marked `est` and said so, and its range is the one the thickness makes.
+  - Left open: LiDAR noise only ever makes the hand longer (0.2 / 0.8 / 1.6 for 1 / 2 / 3 of noise per point; a median over the heights would take it out but moves every value a little, so together with `TAPE_EXTRA` and more people);
+    `Hand3D.distance` is within 0.5 of the true distance up to 3 from the skin, but up to 4 off at 12: good for contact in the grips, not for wide gaps.
 - Version 22.1 (2026-12-28, branch `mos/v22.1-joined`; differences in mm): 22 joined with the 3D hand that does not follow impossible values (both below). No measured value changes: 94 real scans (every second
   frame) within 0.05 of 21.1. 20 finger recordings with their scans through the joined code: every 3D hand is built and closed. In three scans on a skin-coloured table (fingers up to 9 off) two hands had fingers grown together
   in 21.1, now all stand free. With the finger thickness of 22 the form gives way by at most 1.2 (second hand, 8 from the fingertip). As before the thumb is up to 4 too thick on the 3D hand 45 from its tip, where it joins the palm.

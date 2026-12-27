@@ -565,6 +565,10 @@ def simulated():
         check('the middle segment is measured between the creases, from the end of the flesh', abs(r['w']['median'] - 17.2) < 1e-6 and abs(r['w']['p75'] - 17.7) < 1e-6 and r['a'] == r['at31'] and r['b'] == r['at31'] and r['ring'], r)
         r = pg.evaluate(put, [good, False])['sum']
         check('thumb pose left out: no circumference from its thickness alone', 'thumb_circ' not in r and r['thumb_width']['median'] == 17)
+        r = pg.evaluate("""() => [true, false].map(est => { const v = x => ({median: x, p25: x, p75: x, n: 9});
+          return applySide({index_width: v(17), index_thickness: v(17)}, {fingers: {index: {ratio: .85, sets: 2, spread: 2, base: {width: 17, thickness: 14, est}}}}).index_circ; })""")
+        check('a thickness worked out, not seen: the circumference says so; its range is the one the thickness makes', r[0].get('est') and 'ประมาณ' in r[0]['how'] and not r[1].get('est') and 'ประมาณ' not in r[1]['how']
+              and all(2.7 < x['p75'] - x['p25'] < 3.2 for x in r), r)
         pg.close()
     print('all passed' if not fails else f'{len(fails)} failed')
     return bool(fails)

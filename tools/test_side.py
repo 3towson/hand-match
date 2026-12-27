@@ -572,6 +572,10 @@ def simulated():
           const at = base => applySide({index_width: v(17), index_thickness: v(17)}, {fingers: {index: s}}, {index: {base}}).index_thickness; return {seen: at(40), out: [56, 56.01].map(at), wide: applySide({index_width: v(17), index_thickness: v(17)}, {fingers: {index: {...s, base: {at: 60.51, width: null, thickness: null, est: false}}}}).index_thickness}; }""")
         check('the base at the place of the scan\'s width: seen there, else from the ratio at that very place', abs(q['seen']['median'] - 14) < 1e-6 and not q['seen'].get('est') and abs(q['out'][0]['median'] - 17 * (.6 + .006 * 56)) < 1e-6 and q['out'][0].get('est')
               and abs(q['out'][0]['median'] - q['out'][1]['median']) < .01 and abs(q['wide']['median'] - 17 * (.6 + .006 * 60.51)) < 1e-6, q)
+        # the thumb: at the place the scan found (sum._thumb_base), not at the recording's own guess, and never wider than there although the outline goes on into the hand
+        q = pg.evaluate("""() => { const v = x => ({median: x, p25: x, p75: x, n: 9}), w = SIDE_AT.map(d => d <= 55 ? 18 + Math.max(0, d - 40) * .3 : null), t = SIDE_AT.map(d => d <= 32.5 ? 18 : null), side = () => ({fingers: {thumb: {width: w, thickness: t, ratio: 1, sets: 1, base: {at: 54, width: 22.2, thickness: 22.2, est: true}}}}), s = side();
+          const a = applySide({thumb_width: v(17), _thumb_base: 41}, s, {}), b = applySide({thumb_width: v(17)}, side(), {}); return {w: [a, b].map(x => x.thumb_width.median), c: [a, b].map(x => x.thumb_circ.median), at: addSideShape({}, s).thumb.base}; }""")
+        check('the base of the thumb at the place the scan found', abs(q['w'][0] - 18.3) < 1e-6 and abs(q['c'][0] - np.pi * 18.3) < .01 and q['w'][1] == 22.2 and q['at'] == 41, q)
         check('a thickness worked out, not seen: the circumference says so; its range is the one the thickness makes', r[0].get('est') and 'ประมาณ' in r[0]['how'] and not r[1].get('est') and 'ประมาณ' not in r[1]['how']
               and all(2.7 < x['p75'] - x['p25'] < 3.2 for x in r), r)
         pg.close()

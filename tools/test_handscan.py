@@ -56,7 +56,7 @@ LINES = """([lines, frames, holes]) => {
       const r = measureFrame(f.img, f.W, f.H, {w, h: tall, data: d}, null, f.K, f.lm, true); if (!r.reject) sets[k].push(Object.assign(r, {lm: f.lm, depthW: w, depthH: tall})); }); }
   const sums = sets.map(rs => summarize(rs, true)), shape = fingerShape(sets[0], sums[0]); HandScan.add(shape, sums[0], sets[0]);
   const four = ['index', 'middle', 'ring', 'little'], wide = four.map(f => sums[0][f + '_width'].median - h.truth[f + '_width']), spot = four.map(f => shape[f].base - h.base[f]);
-  return {wide, spot, off: sums[0]._hl_flat - h.truth.hand_length, own: sets[0].map(r => r.m._hl_crease).filter(x => x != null).map(x => x - sums[0]._hl_flat), averaged: !!sums[0]._crease.averaged, palm: !!shape.palm, drawn: [r => r, r => ({...r, m: {...r.m, _hl_crease: 6 + sums[0]._hl_flat}})].map(f => creaseLines(f(sets[0][0]), sums[0]).filter(l => /^Len/.test(l[2])).map(l => +l[2].slice(4) - sums[0]._hl_flat)), longer: sums.slice(1).map(s => s.hand_length.median - sums[0].hand_length.median)};
+  return {wide, spot, thumb: sums[0]._thumb_base - h.base.thumb, off: sums[0]._hl_flat - h.truth.hand_length, own: sets[0].map(r => r.m._hl_crease).filter(x => x != null).map(x => x - sums[0]._hl_flat), averaged: !!sums[0]._crease.averaged, palm: !!shape.palm, drawn: [r => r, r => ({...r, m: {...r.m, _hl_crease: 6 + sums[0]._hl_flat}})].map(f => creaseLines(f(sets[0][0]), sums[0]).filter(l => /^Len/.test(l[2])).map(l => +l[2].slice(4) - sums[0]._hl_flat)), longer: sums.slice(1).map(s => s.hand_length.median - sums[0].hand_length.median)};
 }"""
 
 
@@ -125,6 +125,7 @@ def main():
         check(faint['averaged'] and abs(faint['off']) < 2 and faint['palm'], f'a crease only the frames together show: length {faint["off"]:+.1f} mm, own palm: {faint["palm"]}')
         check(all(len(d) == 1 and abs(d[0]) < 1 for x in (palm, faint, holes) for d in x['drawn']), f'the picture shows the crease that the frames chose, also from a frame that saw another or none {[x["drawn"] for x in (palm, faint, holes)]}')
         check(max(map(abs, holes['spot'])) < 2 and max(map(abs, holes['wide'])) < 0.8, f'base of the fingers, 10 mm above the web: found within {max(map(abs, holes["spot"])):.1f} mm, its width within {max(map(abs, holes["wide"])):.1f}')
+        check(abs(holes['thumb']) < 3, f'base of the thumb, 10 mm above the web beside it: {holes["thumb"]:+.1f} mm along the thumb')
         check(max(map(abs, holes['longer'])) < 0.5, f'holes in the depth of the palm: the hand gets {", ".join(f"{x:+.1f}" for x in holes["longer"])} mm longer')
         if '--pictures' in sys.argv:
             pictures(sys.argv[sys.argv.index('--pictures') + 1], made)

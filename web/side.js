@@ -522,7 +522,7 @@ function sideMeasure(look, W, H, depth, K, pl, fr, span) {
     out[f] = {w, lines};
     if (flat) {                                                    // mm from the tip to the spots measureFrame measures
       const [b0, j1, j2] = id.map(i => lm[i]), z = centre(tip, 0, null), from = q => ((tip[0] - q[0]) * u[0] + (tip[1] - q[1]) * u[1]) * z / K[0];
-      out[f].spots = f === 'thumb' ? {base: from(lerp2(j1, j2, 0.55))} : {base: from(lerp2(b0, j1, BASE_SHARE[f])), mid: from(lerp2(j1, j2, 0.5))};
+      out[f].spots = f === 'thumb' ? {base: from(lerp2(j1, j2, BASE_SHARE.thumb))} : {base: from(lerp2(b0, j1, BASE_SHARE[f])), mid: from(lerp2(j1, j2, 0.5))};
     }
   }
   return {views: out, ...(look.lit ? {lit: true} : {}), ...(flat ? {span: norm(sub(to3d(lm[5], 15, K, pl), to3d(lm[17], 15, K, pl)))} : {fist: sideFist(look, W, H, depth, K, pl, fr.box), seen: tips.length, left: left.length})};
@@ -748,6 +748,8 @@ function applySide(sum, side, shape) {
   for (const [f, s] of Object.entries(side.fingers)) {
     const half = (s.spread || 0) / 2, put = (key, x, how, more) => { sum[key] = {median: x, p25: x - half, p75: x + half, n: s.sets, how, ...more}; };      // est: worked out, not seen there
     // a scan's thumb lies on its side, so its width there is really the thickness: only the side recording has both
+    // the scan saw the web beside the thumb, this recording only guesses where it is (BASE_SHARE): its base at the scan's place
+    if (f === 'thumb' && s.base && s.width && sum._thumb_base) { const at = sum._thumb_base, width = sideAt(s.width, at, 8), t = sideAt(s.thickness, at, 2.5), est = t == null && width != null && s.ratio != null; s.base = {at, width, thickness: est ? width * s.ratio : t, est}; }
     if (f === 'thumb' && s.base && s.base.width != null) put('thumb_width', s.base.width, 'วัดจากภาพที่เห็นเล็บนิ้วโป้ง');
     for (const [spot, wide, key] of [['base', '_width', '_thickness'], ['mid', '_width2', '_thickness2']]) {
       const w = sum[f + wide], own = shape && shape[f] && (spot === 'mid' ? shape[f].middle : shape[f].base);
@@ -773,6 +775,7 @@ function addSideShape(shape, side) {
     if (!s.thickness) continue;
     const own = shape[f] || (shape[f] = {widths: pairs(s.width), from: {}});
     own.thickness = pairs(s.thickness); own.ratio = s.ratio; own.from.thickness = 'scan';
+    if (f === 'thumb' && s.base) own.base = s.base.at;       // where thumb_width was taken
   }
   // where the fingers bend. Seen from the back a long nail is part of the outline; the palm side knows how long it is
   if (side && side.back) {

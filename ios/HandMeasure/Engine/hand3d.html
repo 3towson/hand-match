@@ -289,8 +289,21 @@ const ringLike = (c, skin) => Math.max(Math.min((skin[1] - c[1]) / 8, Math.hypot
 // ------------------------------------------------------------------ per frame measurement
 // Where a finger's base is measured: WEB_UP mm above the web beside it (the nearer one to the tip), where the tape of both hands went round (owner, 2026-12-28). It was 55% of the way
 // between the tracked knuckle and joint, 1-6 mm above the web, where the finger already widens into the hand and its neighbours hide it from the side. BASE_SHARE: the
-// same place as a share of that way (middle of 12 scans of two hands), for fingers held together, where no web is seen.
-const WEB_UP = 10, BASE_SHARE = {index: 0.72, middle: 0.65, ring: 0.8, little: 0.87, thumb: 0.55};
+// same place as a share of that way (middle of 12 scans of two hands; the thumb's, between its two joints, of 17), for fingers held together, where no web is seen.
+const WEB_UP = 10, BASE_SHARE = {index: 0.72, middle: 0.65, ring: 0.8, little: 0.87, thumb: 0.7};
+// The web between thumb and index finger of a flat hand: the lowest place between them that is still table, from 10 mm above the index finger's knuckle towards the wrist, out to the
+// thumb's tip. on(x, y): is this pixel hand; px: pixels in a mm. Image point, or null when no table is seen there. The thumb's base is measured WEB_UP above it too: 55% of the way between its
+// joints lay 4-6 mm past the web on one hand, in the flesh of the palm (circumference 9.5 mm too large, 2026-12-28).
+function thumbWeb(on, lm, px) {
+  const d = unit2(v2(lm[9], lm[0])), t = v2(lm[5], lm[4]), k = t[0] * d[0] + t[1] * d[1], n = unit2([t[0] - k * d[0], t[1] - k * d[1]]), wrist = v2(lm[5], lm[0]), end = (wrist[0] * d[0] + wrist[1] * d[1]) / px + 10, out = Math.min(60, (t[0] * n[0] + t[1] * n[1]) / px);
+  let best = null;
+  for (let x = 0; x <= out; x += 1.5) {
+    const at = y => [lm[5][0] + (n[0] * x + d[0] * (y - 10)) * px, lm[5][1] + (n[1] * x + d[1] * (y - 10)) * px]; if (on(...at(0))) continue;
+    let y = 0; while (y < end && !(on(...at(y + 0.5)) && on(...at(y + 1)))) y += 0.5;
+    if (y < end && (!best || y > best.y)) best = {y, p: at(y)};
+  }
+  return best && best.p;
+}
 const FH = {index: 8, middle: 8, ring: 7.5, little: 6.5, thumb: 9};   // height of each finger's centre line above the table (mm)
 // The shape of a finger (alongFinger, fingerShape): a width every SHAPE_STEP mm from the tip, and where the creases of
 // the end joint and the middle joint are looked for, as shares of the finger from the tip to the knuckle.
@@ -675,6 +688,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     return best;
   }
   const webs = [['index', 'middle'], ['middle', 'ring'], ['ring', 'little']].map(([f, g]) => ({of: [f, g], p: webBetween(f, g)}));
+  webs.push({of: ['thumb'], p: thumbWeb((x, y) => inMask(x, y) === 1, lm, len2(v2(lm[5], lm[17])) / dist3(to3d(lm[5], FH.thumb, K, pl), to3d(lm[17], FH.thumb, K, pl)))});
   // The base spot of a finger, as a share of the way from its tracked knuckle b0 to its joint j1 (over 1 on a short little finger: the tracked joints lie too near the palm)
   const baseShare = (f, b0, j1) => {
     const w = webs.filter(w => w.p && w.of.includes(f)); if (!w.length) return BASE_SHARE[f];
@@ -705,7 +719,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     const [ta, tb] = f === 'thumb' ? [null, null] : [j1, j2];
     const centre = []; for (let k = 0; k < 7; k++) centre.push(lerp2(sa, sb, 0.3 + 0.45 * k / 6));
     const hm = FH[f];
-    const ring = rings[f], atBase = f === 'thumb' ? BASE_SHARE.thumb : baseShare(f, sa, sb);
+    const ring = rings[f], atBase = baseShare(f, sa, sb);
     if (ring) (m._ring = m._ring || {})[f] = true;
     for (const [tag, a, b, fr] of [['width', sa, sb, atBase], ['width2', ta, tb, 0.5]]) {
       if (!a) continue;
@@ -716,7 +730,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
         const e1 = [q[0] + perp[0] * d1, q[1] + perp[1] * d1], e2 = [q[0] - perp[0] * d2, q[1] - perp[1] * d2];
         return {fr, e1, e2, w: dist3(to3d(e1, hm, K, pl), to3d(e2, hm, K, pl)) * obliqueCos(lerp2(e1, e2, 0.5), ax, hm, K, pl)};
       };
-      if (tag === 'width') atHand[f] = (across(BASE_SHARE.thumb) || {}).w;
+      if (tag === 'width') atHand[f] = (across(0.55) || {}).w;
       let cut;
       if (tag === 'width' && ring && ring[0] < fr && ring[1] > fr) {       // a ring where the width is taken: from the finger on both sides of it
         const [x, y] = [ring[0] > 0.2 ? across(ring[0]) : null, ring[1] < 0.95 ? across(ring[1]) : null];
@@ -739,6 +753,8 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
       const last = chain[chain.length - 1], a = [last[0] + ft.u[0] * ft.ext, last[1] + ft.u[1] * ft.ext];
       m[f + '_length'] = L + Math.sign(ft.ext) * dist3(to3d(a, hm, K, pl), P[P.length - 1]);
       if (f === 'middle') midTip = ft.pt;
+      // how far from the thumb's end its base is, along the bones and with the nail, as the picture of its nail counts it (web/side.js, sum._thumb_base); only where the web was seen
+      if (f === 'thumb' && webs.some(w => w.p && w.of.includes(f))) m._thumb_base = dist3(to3d(lerp2(sa, sb, atBase), hm, K, pl), P[1]) + dist3(P[1], to3d(ft.pt, hm, K, pl)) + (ft.nail >= NAIL_MIN ? ft.nail : 0);
       if (f !== 'thumb') {
         const own = (m._along = m._along || {})[f] = alongFinger(b0, ft.pt, hm, ring && ring.map(t => lerp2(sa, sb, t)));
         // how far from the tip the base was measured: the side view takes the thickness there (web/side.js)
@@ -793,11 +809,11 @@ const GROUPS = [['ทั้งมือ', 0]];
 for (const f of ['index', 'middle', 'ring', 'little', 'thumb']) {
   GROUPS.push([TH[f], METRICS.length]);
   METRICS.push([f + '_length', 'ความยาว', f === 'thumb' ? 'จากข้อที่ใกล้ฝ่ามือถึงปลายนิ้ว' : 'ปุ่มข้อโคนนิ้วหลังมือถึงปลายนิ้ว นิ้วเหยียดตรง']);
-  METRICS.push([f + '_width', 'ความกว้าง ท่อนโคน', f === 'thumb' ? 'เวอร์เนียกลางท่อนโคนนิ้ว ซ้าย–ขวา' : 'เวอร์เนียเหนือซอกนิ้ว 1 ซม. ซ้าย–ขวา']);
+  METRICS.push([f + '_width', 'ความกว้าง ท่อนโคน', 'เวอร์เนียเหนือซอกนิ้ว 1 ซม. ซ้าย–ขวา']);
   if (f !== 'thumb') METRICS.push([f + '_width2', 'ความกว้าง ท่อนกลาง', 'เวอร์เนียกลางท่อนกลางนิ้ว']);
   METRICS.push([f + '_thickness', 'ความหนา ท่อนโคน', 'ประมาณจากความกว้าง (ปรับเทียบจากมือจริง 1 คน)']);
   if (f !== 'thumb') METRICS.push([f + '_thickness2', 'ความหนา ท่อนกลาง', 'วัดจากภาพด้านข้าง']);   // only from a side recording (web/side.js)
-  METRICS.push([f + '_circ', 'เส้นรอบ ท่อนโคน', f === 'thumb' ? 'พันสายวัดรอบโคนนิ้ว (ประมาณจากความกว้าง ปรับเทียบจากมือจริง 1 คน)' : 'พันสายวัดเหนือซอกนิ้ว 1 ซม. ไม่รัด (ประมาณจากความกว้าง ปรับเทียบจากมือจริง 1 คน)']);
+  METRICS.push([f + '_circ', 'เส้นรอบ ท่อนโคน', 'พันสายวัดเหนือซอกนิ้ว 1 ซม. ไม่รัด (ประมาณจากความกว้าง ปรับเทียบจากมือจริง 1 คน)']);
 }
 GROUPS.push(['ฝ่ามือ', METRICS.length]);
 METRICS.push(['palm_thickness', 'ความหนาฝ่ามือ', 'จากโต๊ะถึงหลังมือกลางฝ่ามือ (ค่าประมาณจาก LiDAR)']);
@@ -929,6 +945,8 @@ function summarize(results, up) {
     out._hl_flat = L.median;
     out.hand_length = {median: L.median + e, p25: L.p25 + e, p75: L.p75 + e, n: L.n};
   }
+  const thumbs = results.map(r => r.m._thumb_base).filter(x => x > 0);
+  out._thumb_base = thumbs.length >= Math.max(3, 0.4 * results.length) ? median(thumbs) : null;
   out._down = !up;
   out._short = 0;
   out._mv = {};
@@ -982,8 +1000,9 @@ function combineRounds(sums) {
   out._short = Math.max(...sums.map(s => s._short || 0));
   out._mv = sums[0]._mv;
   out._down = sums[0]._down;
-  const covers = sums.map(s => s._cover).filter(x => x != null);
+  const covers = sums.map(s => s._cover).filter(x => x != null), thumbs = sums.map(s => s._thumb_base).filter(x => x > 0);
   out._cover = covers.length > sums.length / 2 ? median(covers) : null;
+  out._thumb_base = thumbs.length ? median(thumbs) : null;
   return out;
 }
 // What the owner of the scan should know before trusting it, the most important first: [text]. frames: the measured frames used; rounds: the

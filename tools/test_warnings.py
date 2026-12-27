@@ -18,7 +18,7 @@ JS = '''([sum, opt]) => { const wrap = s => Object.assign(Object.fromEntries(Obj
 SCANS = '''() => { const frame = (w, i = 17) => ({tilt: 0, gap: 40, m: {hand_length: 174, _hl_crease: 168, _crease_cands: [{L: 168, rel: 1}], hand_width: w, index_width: i, middle_width: 18, ring_width: 17, little_width: 15}});
   const round = (w, n, i) => Array.from({length: 12}, (_, k) => frame(k < n ? w : null, i)), sum = (...a) => summarize(round(...a), true), warn = n => warnings(sum(88, n), round(88, n), null, []);
   const c = combineRounds([16, 16, 18].map(i => sum(88, 12, i)));
-  return {few: [1, 4].map(warn), enough: [5, 12].flatMap(warn), rounds: combineRounds([sum(88, 12), sum(91, 1)]).hand_width.median, thin: warnings(combineRounds([sum(88, 1), sum(88.4, 2)]), [], null, []),
+  return {few: [1, 4].map(warn), enough: [5, 12].flatMap(warn), rounds: combineRounds([sum(88, 12), sum(91, 1)]).hand_width.median, thin: warnings(combineRounds([sum(88, 1), sum(88.4, 2)]), [], null, []), most: warnings(combineRounds([sum(88, 7), sum(88, 1), sum(null, 0)]), [], null, []), two: warnings(combineRounds([sum(88, 12), sum(88, 1)]), [], null, []),
     circ: c.index_circ.median / c.index_width.median / Math.PI - CIRC_K}; }'''
 # a wrist from the fingers' side up the arm, one colour every 0.5 mm; from `at` mm on another colour, `high` above the table
 WRIST = '''([skin, other, at, high]) => coverStart(Array.from({length: 129}, (_, i) => i / 2 < at ? [...rgb2lab(...skin.map(v => v * (1 - 0.0006 * i))), 40] : [...rgb2lab(...other), high]))'''
@@ -62,7 +62,7 @@ def main():
             check(len(got) == 1 and word in got[0], f'{name}: {got}')
         check(warn({'palm_thickness': 23}, before=near[:1]) == [], 'one scan before is too few to compare with')
         r = pg.evaluate(SCANS)
-        check(all(len(x) == 1 and 'เฟรม' in x[0] for x in [*r['few'], r['thin']]) and not r['enough'], f'hand width from 1 or 4 of 12 frames is said, from 5 or 12 not: {r["few"]}, {r["thin"]}, {r["enough"]}')
+        check(all(len(x) == 1 and 'เฟรม' in x[0] for x in [*r['few'], r['thin'], r['most']]) and not r['enough'] + r['two'], f'hand width missing in most frames is said, also when one round of three has enough: {r["few"]}, {r["thin"]}, {r["most"]}; else not: {r["enough"]}, {r["two"]}')
         check(r['rounds'] == 88, f'a round with the hand width in one frame does not count beside a full one: {r["rounds"]}')
         check(abs(r['circ']) < 1e-9, f'rounds that differ: circumference and width come from the same ones ({r["circ"]:+.3f})')
 

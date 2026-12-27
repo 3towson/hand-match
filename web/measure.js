@@ -435,12 +435,13 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     // [mm from the middle fingertip, darkness against the skin around it]: a share of the light, so the same in dim light
     const spots = res.map((_, i) => spot(i)), profile = res.map((v, i) => [flat(spots[i].P, tip), -v / (trend[i] + 16)]);
     const placeAt = L => spots[profile.reduce((b, p, i) => Math.abs(p[0] - L) < Math.abs(profile[b][0] - L) ? i : b, 0)].pt;
-    if (!cand.length) return {profile, placeAt, cover};
+    const across = pt => [1, -1].map(k => [pt[0] + k * pr[0] * 9 / mmpx, pt[1] + k * pr[1] * 9 / mmpx]);
+    if (!cand.length) return {profile, placeAt, across, cover};
     // the frame's own line by the rule of the vote (summarize): with a lower share the picture could show a line of the palm
     const dmax = Math.max(...cand.map(c => c.d)), pick = cand.filter(c => c.d >= CREASE_SHARE * dmax).reduce((a, b) => b.i > a.i ? b : a);
     const at = c => ({...spot(c.i), rel: c.d / dmax});
-    const best = at(pick), pt = best.pt;
-    return {profile, placeAt, cover, crease: {...best, cands: cand.concat(weak).map(at), e1: [pt[0] + pr[0] * 9 / mmpx, pt[1] + pr[1] * 9 / mmpx], e2: [pt[0] - pr[0] * 9 / mmpx, pt[1] - pr[1] * 9 / mmpx]}};
+    const best = at(pick), [e1, e2] = across(best.pt);
+    return {profile, placeAt, across, cover, crease: {...best, cands: cand.concat(weak).map(at), e1, e2}};
   }
 
   // The fingertip: the farthest point of the finger's outline along its axis (knuckle → tracked tip). The tracked tip
@@ -612,11 +613,14 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     m.hand_length = flat(to3d(lm[0], 12, K, pl), Bp);
     let start = lm[0];
     if (up) {
-      const {crease: cr, profile, placeAt, cover, glare} = findCrease(Bp);
+      const {crease: cr, profile, placeAt, across, cover, glare} = findCrease(Bp);
       if (cover !== undefined) m._cover = cover;
       if (glare) m._glare = true;
       m._crease_profile = profile;
-      if (placeAt) m._place = placeAt;                         // where in this frame's picture a crease L from the tip lies (web/handscan.js)
+      if (placeAt) {                                           // where in this frame's picture a crease L from the tip lies (web/handscan.js), and its lines (creaseLines)
+        m._place = placeAt;
+        m._drawn = L => { const p = placeAt(L); return [[...across(p), 'รอยพับ'], [p, midTip, 'Len ' + L.toFixed(1)]]; };
+      }
       if (hasDepth && placeAt) m._skin_extra = L => alongSkin(placeAt(L), midTip, L) - L;       // for a crease L from the tip
       if (cr) {
         m._hl_crease = flat(cr.P, Bp); m._crease_off = cr.off; start = cr.pt;
@@ -823,7 +827,7 @@ function combineRounds(sums) {
     const keep = vals.filter(ok);
     // used: how many rounds went into the mean; dropped: the indexes (into sums) of rounds left out as too far off
     out[k] = {median: keep.reduce((a, b) => a + b, 0) / keep.length, p25: Math.min(...vals), p75: Math.max(...vals),
-      n: v.reduce((a, o) => a + o.x.n, 0), rounds: vals, used: keep.length, dropped: v.filter(o => !ok(o.x.median)).map(o => o.i), ...(v.length && !sure.length ? {few: v.reduce((a, o) => a + o.x.few, 0)} : {})};
+      n: v.reduce((a, o) => a + o.x.n, 0), rounds: vals, used: keep.length, dropped: v.filter(o => !ok(o.x.median)).map(o => o.i)};
   }
   // worked out from the width, so from the same rounds: 2 mm off is much for a width and little for a circumference
   for (const f of ['index', 'middle', 'ring', 'little']) for (const [k, by] of [['_thickness', 2 * CIRC_K - 1], ['_circ', CIRC_K * Math.PI]]) {
@@ -831,6 +835,8 @@ function combineRounds(sums) {
   }
   const used = sums.filter(s => s._crease.used);
   out._crease = {found: sums.reduce((a, s) => a + s._crease.found, 0), of: sums.reduce((a, s) => a + s._crease.of, 0)};
+  // one good round is enough for the value, but when the width was missing in most frames of the scan it is said all the same
+  if (out.hand_width && sums.reduce((a, s) => a + (s.hand_width ? s.hand_width.n : 0), 0) < Math.max(3, 0.4 * out._crease.of)) out.hand_width.few = out._crease.of;
   if (used.length) { out._crease.used = true; out._crease.averaged = used.some(s => s._crease.averaged); }
   const flats = sums.map(s => s._hl_flat).filter((x, i) => x != null && out.hand_length && !out.hand_length.dropped.includes(i));
   if (flats.length) out._hl_flat = flats.reduce((a, b) => a + b, 0) / flats.length;
@@ -988,7 +994,12 @@ function renderShape(shape) {
   const guessed = rows.filter(([, s]) => s.from.seg !== 'scan').map(([f]) => TH[f]);
   $('segNote').textContent = guessed.length ? `~ = ค่าประมาณจากสัดส่วนมือทั่วไป ไม่ได้วัดจากมือนี้ (${guessed.join(', ')}: มองไม่เห็นรอยพับข้อนิ้วพอ)` : 'วัดจากรอยพับข้อนิ้วด้านฝ่ามือ (เส้นฟ้าในภาพ) แล้วเลื่อนไปที่ข้อกระดูกด้วยระยะเฉลี่ยของคนทั่วไป';
 }
-function drawBest(best, W, H) {
+// The lines of one frame's picture. The crease is this frame's own, unless the frames together chose another (over 3 mm away) or this one saw none: then theirs
+function creaseLines(best, sum) {
+  const L = sum && sum._hl_flat, own = best.m._hl_crease;
+  return !L || !best.m._drawn || own != null && Math.abs(own - L) <= 3 ? best.lines : [...best.lines.filter(l => !/^(Len|รอยพับ)/.test(l[2])), ...best.m._drawn(L)];
+}
+function drawBest(best, W, H, sum) {
   const lm = best.lm;
   let x0 = Math.min(...lm.map(p => p[0])), x1 = Math.max(...lm.map(p => p[0])), y0 = Math.min(...lm.map(p => p[1])), y1 = Math.max(...lm.map(p => p[1]));
   const pad = 0.32 * Math.max(x1 - x0, y1 - y0);
@@ -1012,7 +1023,7 @@ function drawBest(best, W, H) {
   for (const a of Object.values(best.m._along || {})) for (const c of (a && a.creases) || []) if (c) { g.beginPath(); g.moveTo(...T(c.e1)); g.lineTo(...T(c.e2)); g.stroke(); }
   const fs = Math.max(14, cv.width / 42), cen = T([0, 5, 9, 13, 17].reduce((s, i) => [s[0] + lm[i][0] / 5, s[1] + lm[i][1] / 5], [0, 0]));
   g.font = `600 ${fs}px "IBM Plex Mono", monospace`;
-  for (const [a, b, label] of best.lines) {
+  for (const [a, b, label] of creaseLines(best, sum)) {
     const A = T(a), B = T(b);
     g.strokeStyle = '#f5c400'; g.lineWidth = 3; g.beginPath(); g.moveTo(...A); g.lineTo(...B); g.stroke();
     const far = len2(v2(A, cen)) >= len2(v2(B, cen)) ? [A, B] : [B, A], u = unit2(v2(far[1], far[0]));

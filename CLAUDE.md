@@ -129,12 +129,15 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
 
 ## State (2026-12-15)
 
-- Fixes from an outside review of 22.1 (2026-12-28, branch `mos/v22.1-review-fixes`, from 7631fd0; GPT-6.3 Astra's report, every point checked against the code; differences in mm). **On simulated and made-up hands only: `compare_scans.py`
-  has not been run, no version number, not on the iPhone.** Each has a check that fails on 22.1:
-  - Hand length: depth points without a value counted as height 0, a dent the tape would have to follow (3 x 3 points in the palm: up to 9.6 longer). Now bridged (`alongSkin`). Not known whether the iPhone's LiDAR ever gives such points.
+- Fixes from an outside review of 22.1 (2026-12-28, branch `mos/v22.1-review-fixes`, from 7631fd0; GPT-6.3 Astra's report, every point checked against the code; differences in mm). No version number yet, not on the iPhone.
+  Each has a check that fails on 22.1. **94 real scans, 22.1 -> fixes: no hand length moved (88), one hand width by 0.08 (87), no finger width; 17 base circumferences by up to 2.1.** So this makes nothing more accurate, it takes faults away:
+  - Hand length: depth points without a value counted as height 0, a dent the tape would have to follow (3 x 3 points in the palm: up to 9.6 longer). Now bridged (`alongSkin`). A precaution only: not one such
+    point in 145 million of 2,952 real frames, and 99.96% of those on the way over the palm have the highest confidence.
   - Hand width: from one frame of twelve it was shown without a word, and that round counted as much as a full one. Now by the crease's rule (3 frames and 40%): `few`, a warning, and a fuller round goes first.
+    One real scan of 90 has this (7, 1 and 0 of 12 frames); all others had the width in 83% of the frames or more.
   - 3D hand: a size typed over one that the form does not follow was scaled from the wrong row (18 typed gave 22.5); with folds missing on the back photo the fingers bent at the old places; a palm line in the single frames, or a crease
-    that only the frames together show, cost the hand its own palm (`m._place`).
+    that only the frames together show, cost the hand its own palm (`m._place`). Real: a missing fold on 1 of 10 back photos, 12 sizes on 4 of 88 hands where typing went wrong (3.2 on average), one scan that now keeps its own palm (whether that form is right was not checked).
+  - The result picture could show another wrist line than the one the length is measured from (3 of 88 scans, 6-12 off); now it shows the chosen one (`creaseLines`).
   - Base circumference: from the same rounds as its width; a thickness worked out instead of seen is marked `est` and said so, and its range is the one the thickness makes.
   - Left open: LiDAR noise only ever makes the hand longer (0.2 / 0.8 / 1.6 for 1 / 2 / 3 of noise per point; a median over the heights would take it out but moves every value a little, so together with `TAPE_EXTRA` and more people);
     `Hand3D.distance` is within 0.5 of the true distance up to 3 from the skin, but up to 4 off at 12: good for contact in the grips, not for wide gaps.

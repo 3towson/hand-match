@@ -55,7 +55,7 @@ LINES = """([lines, frames, holes]) => {
     [null, ...holes].forEach((hole, k) => { const d = data.slice(); if (hole) { const [t, n] = hole, q = lerp2(f.lm[0], f.lm[9], t), x = Math.floor(q[0] / f.W * w), y = Math.floor(q[1] / f.H * tall), a = n >> 1; for (let b = -a; b <= a; b++) for (let c = -a; c <= a; c++) d[(y + b) * w + x + c] = 0; }
       const r = measureFrame(f.img, f.W, f.H, {w, h: tall, data: d}, null, f.K, f.lm, true); if (!r.reject) sets[k].push(Object.assign(r, {lm: f.lm, depthW: w, depthH: tall})); }); }
   const sums = sets.map(rs => summarize(rs, true)), shape = fingerShape(sets[0], sums[0]); HandScan.add(shape, sums[0], sets[0]);
-  return {off: sums[0]._hl_flat - h.truth.hand_length, own: sets[0].map(r => r.m._hl_crease).filter(x => x != null).map(x => x - sums[0]._hl_flat), averaged: !!sums[0]._crease.averaged, palm: !!shape.palm, longer: sums.slice(1).map(s => s.hand_length.median - sums[0].hand_length.median)};
+  return {off: sums[0]._hl_flat - h.truth.hand_length, own: sets[0].map(r => r.m._hl_crease).filter(x => x != null).map(x => x - sums[0]._hl_flat), averaged: !!sums[0]._crease.averaged, palm: !!shape.palm, drawn: [r => r, r => ({...r, m: {...r.m, _hl_crease: 6 + sums[0]._hl_flat}})].map(f => creaseLines(f(sets[0][0]), sums[0]).filter(l => /^Len/.test(l[2])).map(l => +l[2].slice(4) - sums[0]._hl_flat)), longer: sums.slice(1).map(s => s.hand_length.median - sums[0].hand_length.median)};
 }"""
 
 
@@ -122,6 +122,7 @@ def main():
         check(not e1 + e2 + e3, f'wrist lines and holes: no page errors {e1 + e2 + e3 or ""}')
         check(abs(palm['off']) < 2 and palm['own'] and max(map(abs, palm['own'])) < 2 and palm['palm'], f'a line of the palm two thirds as dark: length {palm["off"]:+.1f} mm, the frames show the same line ({max(map(abs, palm["own"]), default=99):.1f} apart), own palm: {palm["palm"]}')
         check(faint['averaged'] and abs(faint['off']) < 2 and faint['palm'], f'a crease only the frames together show: length {faint["off"]:+.1f} mm, own palm: {faint["palm"]}')
+        check(all(len(d) == 1 and abs(d[0]) < 1 for x in (palm, faint, holes) for d in x['drawn']), f'the picture shows the crease that the frames chose, also from a frame that saw another or none {[x["drawn"] for x in (palm, faint, holes)]}')
         check(max(map(abs, holes['longer'])) < 0.5, f'holes in the depth of the palm: the hand gets {", ".join(f"{x:+.1f}" for x in holes["longer"])} mm longer')
         if '--pictures' in sys.argv:
             pictures(sys.argv[sys.argv.index('--pictures') + 1], made)

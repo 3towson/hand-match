@@ -5,7 +5,7 @@
 // The version the owner sees in the app and next to every result, and the only place it is set (tools/make_engine.py
 // copies it into the app). The first number goes up when measured values change, the second when only the rest of the
 // app does. Every app file handed out gets a new one and a row in docs/VERSIONS-TH.md, with its errors on real scans.
-const VERSION = '21.1';
+const VERSION = '22';
 const $ = id => document.getElementById(id);
 const statusEl = $('status'), progEl = $('prog');
 const say = (t, p) => { statusEl.textContent = t; if (p != null) progEl.style.width = Math.round(p * 100) + '%'; };
@@ -196,6 +196,34 @@ const SKIN_EXTRA = 5.1, TAPE_EXTRA = 1.7;
 // scans of hands without long nails, 4,200 fingertips read -0.1 mm (median) and all but a few in glare under 1 mm; on
 // the scans with long nails 1.3-6 mm.
 const NAIL_MIN = 1;
+// A long nail is not finger: with the palm up it sticks out past the flesh and the outline ends at the nail. Nails and
+// tables are pale where skin is red (a* of Lab), so the flesh ends where the redness has come a third of the way from
+// the table's to the finger pad's (glare bleaches skin, and a third is still reached there), on the ray along the
+// finger where that is farthest out. nail = how far the outline reaches past it (mm). at(s, e): the picture's point s finger
+// widths beside the axis and e px along it, ext: where the outline ends, labAt(x, y): the colour there. Red and pink polish is as red as
+// flesh, so it is told apart from the finger pad's own colour (polish).
+function fleshEnd(at, ext, hm, labAt, K, pl) {
+  const A = at(0, ext), B = at(0, ext - 20), mmpx = dist3(to3d(A, hm, K, pl), to3d(B, hm, K, pl)) / 20, rays = [];
+  for (let s = -0.6; s <= 0.61; s += 0.15) rays.push({s, lab: Array.from({length: 33}, (_, k) => labAt(...at(s, ext - (k / 2 - 2) / mmpx)))});   // 2 mm outside to 14 mm inside
+  const own = rays.filter(r => Math.abs(r.s) < 0.35).flatMap(r => r.lab.slice(24)), tone = [0, 1, 2].map(i => median(own.map(c => c[i])));
+  // polish covers a good part of what lies outside the flesh, or there is none; its edge is where it is less than half as strong. "Polish" deep in
+  // the finger is flesh beside a lamp's reflection, which bleaches the pad's colour (a real scan came out 4 mm too long before this was asked)
+  for (const r of rays) { r.red = r.lab.map(c => c[1]); r.paint = r.lab.map(c => polish(c, tone)); }
+  const strong = pct(rays.flatMap(r => r.paint.slice(0, 28)), 95), most = Math.min(1, 0.4 * strong), deep = rays.filter(r => Math.abs(r.s) < 0.2).flatMap(r => r.paint.slice(25));
+  // (12-14 red and a third of it "polish" there; painted copies 24-35 and at most a quarter, so a pale pad has to be clean)
+  const bar = strong > 0.9 && deep.filter(v => v > most).length < (tone[1] > 18 || strong > 1.5 ? 0.3 : 0.1) * deep.length ? most : Infinity;
+  for (const r of rays) r.painted = r.paint.map(v => v > bar);
+  const pad = pct(rays.flatMap(r => r.red.filter((_, i) => i >= 16 && !r.painted[i])), 85), beside = rays.flatMap(r => r.red.slice(0, 3).filter((_, i) => !r.painted[i])), out = beside.length ? median(beside) : 0, lim = out + (pad - out) / 3;
+  if (pad - out < 8) return null;                            // a reddish table, or light too poor to tell
+  let best = null;
+  for (const {s, red, painted} of rays) {
+    const k = red.findIndex((v, i) => i + 3 < red.length && [0, 1, 2, 3].every(j => red[i + j] >= lim && !painted[i + j]));
+    if (k < 1) continue;                                     // no flesh on this ray, or another finger beyond the tip
+    const nail = (k - (painted[k - 1] ? 0.5 : (red[k] - lim) / (red[k] - red[k - 1]))) / 2 - 2;
+    if (!best || nail < best.nail) best = {s, nail, ext: ext - nail / mmpx};
+  }
+  return best;
+}
 // Without LiDAR (depth null), opt.plane gives the table plane instead (the back of the hand, from a card on the palm:
 // web/card.js) and opt.exclude the card's outline, which is neither hand nor background; heights above the table are
 // then the anatomical constants below, and there is no palm thickness.
@@ -434,39 +462,12 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     if (!best) return null;
     const at = (s, e) => [tip[0] + pr[0] * s * fw + u[0] * e, tip[1] + pr[1] * s * fw + u[1] * e];
     const ext = best.t - back;                                 // beyond the tracked tip, along the axis
-    const flesh = up ? fleshEnd(at, ext, hm) : null;
+    const flesh = up ? fleshEnd(at, ext, hm, labAt, K, pl) : null;
     // the rays left out may have run along a very long nail and not into another finger: then flesh begins farther out than the rays that are left reach
-    const under = far && up ? fleshEnd(at, 0.6 * fw, hm) : null;
+    const under = far && up ? fleshEnd(at, 0.6 * fw, hm, labAt, K, pl) : null;
     if (under && under.nail >= NAIL_MIN && under.ext > ext) return {u, ext: under.ext, pt: at(under.s, under.ext), nail: under.nail};
     if (flesh && flesh.nail >= NAIL_MIN) return {u, ext: flesh.ext, pt: at(flesh.s, flesh.ext), nail: flesh.nail};
     return {u, ext, pt: at(best.s, ext), nail: flesh && flesh.nail};
-  }
-  // A long nail is not finger: with the palm up it sticks out past the flesh and the outline ends at the nail. Nails and
-  // tables are pale where skin is red (a* of Lab), so the flesh ends where the redness has come a third of the way from
-  // the table's to the finger pad's (glare bleaches skin, and a third is still reached there), on the ray along the
-  // finger where that is farthest out. nail = how far the outline reaches past it (mm). Red and pink polish is as red as
-  // flesh, so it is told apart from the finger pad's own colour (polish).
-  function fleshEnd(at, ext, hm) {
-    const A = at(0, ext), B = at(0, ext - 20), mmpx = dist3(to3d(A, hm, K, pl), to3d(B, hm, K, pl)) / 20, rays = [];
-    for (let s = -0.6; s <= 0.61; s += 0.15) rays.push({s, lab: Array.from({length: 33}, (_, k) => labAt(...at(s, ext - (k / 2 - 2) / mmpx)))});   // 2 mm outside to 14 mm inside
-    const own = rays.filter(r => Math.abs(r.s) < 0.35).flatMap(r => r.lab.slice(24)), tone = [0, 1, 2].map(i => median(own.map(c => c[i])));
-    // polish covers a good part of what lies outside the flesh, or there is none; its edge is where it is less than half as strong. "Polish" deep in
-    // the finger is flesh beside a lamp's reflection, which bleaches the pad's colour (a real scan came out 4 mm too long before this was asked)
-    for (const r of rays) { r.red = r.lab.map(c => c[1]); r.paint = r.lab.map(c => polish(c, tone)); }
-    const strong = pct(rays.flatMap(r => r.paint.slice(0, 28)), 95), most = Math.min(1, 0.4 * strong), deep = rays.filter(r => Math.abs(r.s) < 0.2).flatMap(r => r.paint.slice(25));
-    // (12-14 red and a third of it "polish" there; painted copies 24-35 and at most a quarter, so a pale pad has to be clean)
-    const bar = strong > 0.9 && deep.filter(v => v > most).length < (tone[1] > 18 || strong > 1.5 ? 0.3 : 0.1) * deep.length ? most : Infinity;
-    for (const r of rays) r.painted = r.paint.map(v => v > bar);
-    const pad = pct(rays.flatMap(r => r.red.filter((_, i) => i >= 16 && !r.painted[i])), 85), beside = rays.flatMap(r => r.red.slice(0, 3).filter((_, i) => !r.painted[i])), out = beside.length ? median(beside) : 0, lim = out + (pad - out) / 3;
-    if (pad - out < 8) return null;                            // a reddish table, or light too poor to tell
-    let best = null;
-    for (const {s, red, painted} of rays) {
-      const k = red.findIndex((v, i) => i + 3 < red.length && [0, 1, 2, 3].every(j => red[i + j] >= lim && !painted[i + j]));
-      if (k < 1) continue;                                     // no flesh on this ray, or another finger beyond the tip
-      const nail = (k - (painted[k - 1] ? 0.5 : (red[k] - lim) / (red[k] - red[k - 1]))) / 2 - 2;
-      if (!best || nail < best.nail) best = {s, nail, ext: ext - nail / mmpx};
-    }
-    return best;
   }
 
   // Length of a tape on the skin from the crease a to the middle fingertip b, L apart along the table. LiDAR's heights

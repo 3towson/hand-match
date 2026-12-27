@@ -129,7 +129,7 @@ const Hand3D = (() => {
   // Every finger's width and thickness, a number per mm from the tip, from what was measured of it: {finger: {w, t, wide, thick}} (wide, thick: were they measured)
   function fingerSizes(shape, num, W, lens, eased) {
     const out = {}, usualW = f => d => along(WIDTH[f], d / lens[f]) * W, usualT = f => d => read(out[f].w, d) * along(THICK, d / lens[f]);
-    const typed = (f, k) => ((shape[f] || {}).from || {})[k] === 'typed', base = f => f === 'thumb' || !shape[f].seg ? 0.75 * lens[f] : lens[f] - shape[f].seg[0] / 2;      // where <finger>_width and _thickness were taken, from the tip
+    const typed = (f, k) => ((shape[f] || {}).from || {})[k] === 'typed', base = f => shape[f].base > 0 ? shape[f].base : f === 'thumb' || !shape[f].seg ? 0.75 * lens[f] : lens[f] - shape[f].seg[0] / 2;      // where <finger>_width and _thickness were taken, from the tip
     const part = (f, name, k, usual) => {                    // what was seen of a finger, with the size at its base where the outline did not reach
       const s = shape[f] || {}, seen = s[name] && s[name].length > 3; if (!seen) return null;
       const pts = flesh(s[name], name), v = num(f + k), last = pts[pts.length - 1][0], at = base(f), more = v && at > last + 3 && Math.abs(v / usual(at) - pts[pts.length - 1][1] / usual(last)) < 0.25 ? [[at, v]] : [];
@@ -247,7 +247,7 @@ const Hand3D = (() => {
     s.from = {...s.from, ...hand.from[f], [what]: 'typed'};      // whether the segments were seen stays known
     if (what === 'length') {
       const r = mm / F.len, whole = F.told.length || F.len;
-      s.length = mm; if (s.seg) s.seg = s.seg.map(x => x * mm / whole);
+      s.length = mm; if (s.seg) s.seg = s.seg.map(x => x * mm / whole); if (s.base) s.base *= r;
       for (const k of ['widths', 'thickness']) if (s[k]) s[k] = s[k].map(([d, x]) => [d * r, x]);
       const j = v.shape.back && v.shape.back.joints && v.shape.back.joints[f]; if (j) for (const k of ['end', 'middle', 'knuckle']) if (j[k]) j[k] = k === 'knuckle' ? j[k] + mm - F.len : j[k] * r;
       put(key, mm);

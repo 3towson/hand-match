@@ -522,7 +522,7 @@ function sideMeasure(look, W, H, depth, K, pl, fr, span) {
     out[f] = {w, lines};
     if (flat) {                                                    // mm from the tip to the spots measureFrame measures
       const [b0, j1, j2] = id.map(i => lm[i]), z = centre(tip, 0, null), from = q => ((tip[0] - q[0]) * u[0] + (tip[1] - q[1]) * u[1]) * z / K[0];
-      out[f].spots = f === 'thumb' ? {base: from(lerp2(j1, j2, 0.55))} : {base: from(lerp2(b0, j1, 0.55)), mid: from(lerp2(j1, j2, 0.5))};
+      out[f].spots = f === 'thumb' ? {base: from(lerp2(j1, j2, 0.55))} : {base: from(lerp2(b0, j1, BASE_SHARE[f])), mid: from(lerp2(j1, j2, 0.5))};
     }
   }
   return {views: out, ...(look.lit ? {lit: true} : {}), ...(flat ? {span: norm(sub(to3d(lm[5], 15, K, pl), to3d(lm[17], 15, K, pl)))} : {fist: sideFist(look, W, H, depth, K, pl, fr.box), seen: tips.length, left: left.length})};
@@ -720,12 +720,12 @@ function summarizeSide(frames) {
     const late = SIDE_AT.map((_, k) => k).filter(k => both.length === 3 && SIDE_AT[k] >= SIDE_AT[both[2]] - 20 && k <= both[2] && out.width[k] != null && out.thickness[k] != null);
     const trend = f !== 'thumb' && both.length === 3 && SIDE_AT[both[2]] >= 40 ? fitLine(late.map(k => SIDE_AT[k]), late.map(k => out.thickness[k] / out.width[k])) : null;
     const hidden = SIDE_BASE[f] && all.some(g => SIDE_LEFT[g.pose] === f && g.fine.includes(f)) && !all.some(g => g.pose === f && g.fine.includes(f)) ? SIDE_BASE[f] : 0;
-    const ratioAt = s => trend ? Math.max(out.ratio, Math.min(1.1, trend[0] + trend[1] * s)) : out.ratio;
+    if (trend) out.trend = trend; if (hidden) out.hidden = hidden;          // for the scan's own spot (applySide)
     for (const spot of ['base', 'mid']) {
       const own = withFinger(f), at = own.length && own[0].got[f].spots[spot] != null ? mean(own.map(g => g.got[f].spots[spot])) : null;
       if (at == null) continue;
       const width = sideAt(out.width, at, 8), t = sideAt(out.thickness, at, 2.5), est = t == null && width != null && out.ratio != null;
-      out[spot] = {at, width, thickness: est ? width * Math.max(ratioAt(at), spot === 'base' ? hidden : 0) : t, est};
+      out[spot] = {at, width, thickness: est ? width * sideRatio(out, at, spot) : t, est};
     }
     fingers[f] = out;
   }
@@ -736,6 +736,11 @@ function summarizeSide(frames) {
   const back = all.find(g => g.pose === 'back' && g.ok);
   return {v: 2, app: VERSION, at: SIDE_AT, poses, fingers, measured: Object.keys(fingers).filter(f => fingers[f].thickness), ...(back ? {back: back.used.back} : {})};
 }
+// Thickness over width at a spot the side view does not reach, s mm from the tip
+function sideRatio(f, s, spot) {
+  const r = f.trend ? Math.max(f.ratio, Math.min(1.1, f.trend[0] + f.trend[1] * s)) : f.ratio;
+  return spot === 'base' ? Math.max(r, f.hidden || 0) : r;
+}
 // Puts the thickness measured from the side into a scan's summary, in place of the one estimated from the width, with the
 // circumference of the ellipse the two make. side: summarizeSide's result for the same hand, or null (nothing changes).
 function applySide(sum, side, shape) {
@@ -745,12 +750,12 @@ function applySide(sum, side, shape) {
     // a scan's thumb lies on its side, so its width there is really the thickness: only the side recording has both
     if (f === 'thumb' && s.base && s.base.width != null) put('thumb_width', s.base.width, 'วัดจากภาพที่เห็นเล็บนิ้วโป้ง');
     for (const [spot, wide, key] of [['base', '_width', '_thickness'], ['mid', '_width2', '_thickness2']]) {
-      const w = sum[f + wide], own = shape && shape[f] && shape[f].middle;
+      const w = sum[f + wide], own = shape && shape[f] && (spot === 'mid' ? shape[f].middle : shape[f].base);
       let at = s[spot];
-      // the middle segment at the same place as its width (middleSpots); both count from the end of the flesh
-      if (spot === 'mid' && at && own) { const t = sideAt(s.thickness, own, 2.5); at = {at: own, width: w && w.median, thickness: t, est: t == null}; }
+      // at the same place as the scan's width (middleSpots, baseShare); both count from the end of the flesh
+      if (at && own) { const t = sideAt(s.thickness, own, 2.5); at = {at: own, width: w && w.median, thickness: t, est: t == null}; }
       if (at && at.thickness != null && !at.est) put(f + key, at.thickness, 'วัดจากภาพด้านข้าง');
-      else if (at && s.ratio != null && w) put(f + key, (at.est && at.thickness != null ? at.thickness / at.width : s.ratio) * w.median, 'ภาพด้านข้างมองไม่ถึงจุดนี้: คิดจากสัดส่วนหนาต่อกว้างที่วัดได้ของนิ้วนี้', {est: true});
+      else if (at && s.ratio != null && w) put(f + key, (at.est && at.thickness != null ? at.thickness / at.width : spot === 'base' ? sideRatio(s, at.at, spot) : s.ratio) * w.median, 'ภาพด้านข้างมองไม่ถึงจุดนี้: คิดจากสัดส่วนหนาต่อกว้างที่วัดได้ของนิ้วนี้', {est: true});
     }
     const w = f === 'thumb' && !(s.base && s.base.width != null) ? null : sum[f + '_width'], t = sum[f + '_thickness'];
     if (w && t && t.how) { const round = x => ramanujan(w.median / 2, x / 2);

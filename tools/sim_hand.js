@@ -53,7 +53,12 @@ const SIM = (() => {
       truth.hand_length_flat = Math.hypot(q[0][0] - Math.sin(a) * (along + m.R[3]), q[0][1] + Math.cos(a) * (along + m.R[3])); } // finger straightened
     const A = J[5], B = J[17], ab = Math.hypot(A[0] - B[0], A[1] - B[1]), u = [(A[0] - B[0]) / ab, (A[1] - B[1]) / ab];
     truth.hand_width = ab + reach(A[0], A[1], ...u) + reach(B[0], B[1], -u[0], -u[1]);
-    for (const [f, k] of [['index', 5], ['middle', 9], ['ring', 13], ['little', 17]]) for (const [tag, a, b, fr] of [['_width', k, k + 1, 0.55], ['_width2', k + 1, k + 2, 0.5]]) {
+    // the base of a finger: 10 mm above the nearer web beside it, as measureFrame takes it. base: how far that is from the tip along the finger
+    const dir = (a, b) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]); return [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; }, webs = [[5, 9], [9, 13], [13, 17]].map(([i, j]) => { const a = dir(J[i + 1], J[i]), b = dir(J[j + 1], J[j]), l = Math.hypot(a[0] + b[0], a[1] + b[1]), d = [(a[0] + b[0]) / l, (a[1] + b[1]) / l]; let best = null, far = -1e9;
+      for (let t = 0.1; t <= 0.9; t += 0.02) { let p = [J[i + 1][0] + (J[j + 1][0] - J[i + 1][0]) * t, J[i + 1][1] + (J[j + 1][1] - J[i + 1][1]) * t]; if (inside(...p)) continue; for (let n = 0; n < 1200 && !inside(...p); n++) p = [p[0] + d[0] * 0.05, p[1] + d[1] * 0.05]; const k = p[0] * d[0] + p[1] * d[1]; if (k > far) { far = k; best = p; } } return best; });
+    const share = {}; hand.base = {}; [['index', 5, [0]], ['middle', 9, [0, 1]], ['ring', 13, [1, 2]], ['little', 17, [2]]].forEach(([f, k, near]) => { const u = dir(J[k], J[k + 1]), l = Math.hypot(J[k + 1][0] - J[k][0], J[k + 1][1] - J[k][1]), up = Math.max(...near.map(n => webs[n]).filter(Boolean).map(p => (p[0] - J[k][0]) * u[0] + (p[1] - J[k][1]) * u[1])) + 10, g = tips[f];
+      share[f] = up / l; hand.base[f] = (g.pts[3][0] - J[k][0]) * u[0] + (g.pts[3][1] - J[k][1]) * u[1] + g.R[3] - up; });
+    for (const [f, k] of [['index', 5], ['middle', 9], ['ring', 13], ['little', 17]]) for (const [tag, a, b, fr] of [['_width', k, k + 1, share[f]], ['_width2', k + 1, k + 2, 0.5]]) {
       const P = J[a], Q = J[b], l = Math.hypot(Q[0] - P[0], Q[1] - P[1]), n = [-(Q[1] - P[1]) / l, (Q[0] - P[0]) / l], c = [P[0] + (Q[0] - P[0]) * fr, P[1] + (Q[1] - P[1]) * fr];
       truth[f + tag] = reach(c[0], c[1], ...n) + reach(c[0], c[1], -n[0], -n[1]);
     }

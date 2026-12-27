@@ -567,6 +567,11 @@ def simulated():
         check('thumb pose left out: no circumference from its thickness alone', 'thumb_circ' not in r and r['thumb_width']['median'] == 17)
         r = pg.evaluate("""() => [true, false].map(est => { const v = x => ({median: x, p25: x, p75: x, n: 9});
           return applySide({index_width: v(17), index_thickness: v(17)}, {fingers: {index: {ratio: .85, sets: 2, spread: 2, base: {width: 17, thickness: 14, est}}}}).index_circ; })""")
+        # the thickness at the base is taken where the scan took its width: seen there, or worked out for that very place, without a jump where the flat hand of the recording ends
+        q = pg.evaluate("""() => { const v = x => ({median: x, p25: x, p75: x, n: 9}), line = SIDE_AT.map(d => d <= 50 ? 10 + 0.1 * d : null), s = {ratio: .9, trend: [.6, .006], sets: 1, thickness: line, base: {at: 58, width: 17, thickness: 14, est: true}};
+          const at = base => applySide({index_width: v(17), index_thickness: v(17)}, {fingers: {index: s}}, {index: {base}}).index_thickness; return {seen: at(40), out: [56, 56.01].map(at), wide: applySide({index_width: v(17), index_thickness: v(17)}, {fingers: {index: {...s, base: {at: 60.51, width: null, thickness: null, est: false}}}}).index_thickness}; }""")
+        check('the base at the place of the scan\'s width: seen there, else from the ratio at that very place', abs(q['seen']['median'] - 14) < 1e-6 and not q['seen'].get('est') and abs(q['out'][0]['median'] - 17 * (.6 + .006 * 56)) < 1e-6 and q['out'][0].get('est')
+              and abs(q['out'][0]['median'] - q['out'][1]['median']) < .01 and abs(q['wide']['median'] - 17 * (.6 + .006 * 60.51)) < 1e-6, q)
         check('a thickness worked out, not seen: the circumference says so; its range is the one the thickness makes', r[0].get('est') and 'ประมาณ' in r[0]['how'] and not r[1].get('est') and 'ประมาณ' not in r[1]['how']
               and all(2.7 < x['p75'] - x['p25'] < 3.2 for x in r), r)
         pg.close()

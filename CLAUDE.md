@@ -129,6 +129,14 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
 
 ## State (2026-12-15)
 
+- The base of a finger is measured 1 cm above the web (2026-12-28, branch `mos/finger-base-spot`, from 9f577ba; differences in mm). Where the owner's tape went round both hands, by his word. No version number yet, not on the iPhone.
+  - Before, it was 55% of the way between the tracked knuckle and joint: 1-6 above the web, already in the widening into the hand and hidden from the side by the neighbours. Now `measureFrame` looks for the webs in every frame's outline
+    (`webBetween`, found in 96-99% of 724 real frames; `BASE_SHARE` where fingers touch), measures `WEB_UP` above the nearer one, and `shape[f].base` tells the side view (`applySide`) and the 3D hand where. Thickness not seen there comes from `sideRatio` at that very place.
+  - Circumference at the base against the tape, as the app shows it, 23 -> now: second hand (2 recordings) 5.4 -> 3.2 mean size (index 4.5 -> 3.6, middle 7.0 -> 7.0, ring 2.5 -> 0.1, little 7.7 -> 1.9); **first hand (10) 2.0 -> 2.2, not better** (index 3.6 -> 3.0, middle
+    2.0 -> 2.9). From the width alone 1.9 -> 1.3 and 4.3 -> 2.8. Nothing was fitted; the place was not chosen by the errors. The thickness is really seen at 36 of 48 bases (21 before) and repeats of the first hand scatter less (ring 2.3 -> 1.4).
+  - 94 real scans: hand length and width, finger lengths, middle segments and thumb exactly as before (the hand width keeps the finger's width where it meets the hand, `atHand`); base widths move by 0.1-0.4 on average, much more only in scans on a skin-coloured table.
+    3D hands of 97 results: at most 1.4 different, sizes read back within 0.4. Simulated hands: the spot within 0.5, its width within 0.1.
+  - Left: nearly all bases still come out too large, the middle finger most, also where everything is seen. Width, thickness or a tight tape: only a caliper on both axes at that spot can tell. `CIRC_K` was fitted at the old spot and left alone.
 - Version 23 (2026-12-28, branch `mos/v22.1-review-fixes`, from 7631fd0; differences in mm): faults from an outside review of 22.1 (GPT-6.3 Astra's report, every point checked against the code). Not tried on the iPhone.
   Each has a check that fails on 22.1. **94 real scans, 22.1 -> fixes: no hand length moved (88), one hand width by 0.08 (87), no finger width; 17 base circumferences by up to 2.1.** So this makes nothing more accurate, it takes faults away:
   - Hand length: depth points without a value counted as height 0, a dent the tape would have to follow (3 x 3 points in the palm: up to 9.6 longer). Now bridged (`alongSkin`). A precaution only: not one such

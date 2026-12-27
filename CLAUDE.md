@@ -40,6 +40,7 @@ Plan and task status: `docs/PLAN-TH.md` (Thai). Tick its boxes when a task is do
 | `tools/measure_photos.py` | Measures a hand from ordinary photos of it on an A4 sheet (any phone's camera app, JPEG): MediaPipe for the hand points, `web/paper.js` for the scale, `summarize` over the photos of each phone; writes pictures to check to `<folder>/_checked/`. Photos go to `scans/a4/` (git-ignored). |
 | `tools/test_webcam.py` | webcam.html end to end in headless Chrome with a fake camera playing such frames (`scans/_fake_webcam.y4m`); needs the internet (MediaPipe CDN). |
 | `tools/test_manual.py` | Checks `manualHand` (good and bad values, same result twice) and the web page's form, headless, offline. |
+| `tools/test_crease.py` | Which line across the wrist counts as the first crease (`summarize`, `averagedCrease`, `foldsTwice`, `combineRounds`), on made-up frames: two folds of a bent wrist, fine wrinkles, a palm line, a crease that shows in one round of three. A few seconds, offline. |
 | `tools/test_shape.py` | Checks `fingerShape` headless, offline: a drawn hand with known creases and widths (tracked joints put wrong on purpose), the same hand with long nails, and that whatever is not measured is marked as estimated. |
 | `tools/test_hand3d.py` | Checks the 3D hand headless: every size within 2 mm on made-up and typed-in hands, one changed value moves only itself, no holes, bending keeps the sizes; the knuckles sit where `shape.back` puts them (all, half or none of it given, impossible values), every joint stands out and has its folds, straight and bent, the palm has no hollow; with a `.json` of a real hand the same (prints differences only); `--page` also hand3d.html and the app's copy of it (run `make_engine.py` first). About a minute; `--only made-up`, `typed`, `back` or `page` runs one part, so that the parts can run at once. |
 | `tools/make_sim_scan.py` | Simulated app scan of the mat (flat hand, 15 frames from the 5 guidance directions, true camera positions in `truth.json`) in `scans/sim-mat/`, to check the mat code. Needs numpy and pillow. |
@@ -136,7 +137,14 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
   every photo fitted a sheet 211.4-211.8 wide, and with 211.6 instead of 210 it is -1.3 and -1.2. `PAPER_RMS_MM` (1) lets that pass (misfit 0.7-0.8), the result page's note names it. Sheets drawn under the hand in real scans (`tools/test_paper.py`): on ten scans not used while writing it, found in 35 of 36 pictures, camera height within 0.1,
   hand length 0.6 off LiDAR's on average (largest 1.9), width 0.3 (0.6). The same pictures with the true plane give the same, so what is left is the hand's height, which is
   assumed (`CREASE_H_NO_DEPTH`), not the paper. A white table is refused (7 of 7). No photo of the iPhone 6 yet.
-  Version 20.2 has it in the app; written without a Mac and **not yet tried on a phone** when this was written. LiDAR scans give the values of 20.1 (4 scans, `--seed`).
+  Version 20.2 has it in the app. LiDAR scans give the values of 20.1 (4 scans, `--seed`).
+  - First two scans with the app on the iPhone XR (2026-12-27, one hand, floor tiles, torch on): sheet found in 72 of 72 frames, three rounds each started by themselves, no frame refused,
+    result about 30 s after the scan. Width -0.1 and -0.8 (rounds within 0.7). Length +4.3 and -11.4, both from the wrist crease, none of it from the sheet.
+  - Version 20.3 (only `summarize`, `averagedCrease` and `combineRounds` changed): the bent wrist folded twice, 4-5 apart, and the second fold was the darker one; the first one now
+    counts when it is `PAIR_SHARE` (0.55) as dark over all rounds together (`foldsTwice`): +4.3 -> -0.4. This scan has 0.62, the closest of 61 old scans 0.44 (fine wrinkles of the
+    second hand, whose taken line agrees with the tape), so **the bar rests on one scan of one hand**. In the other scan the crease had all but gone (wrist stretched, probably):
+    no length now when fewer than half of the rounds show one, nor from an averaged line under `AVERAGED_DARK`. The old scans' rounds with a length (170) all keep it, within 0.1.
+    The scan screen does not warn yet (owner: later).
 - Version 20 (2026-12-26, branch `mos/v20-hand-pictures`): pictures only. The flat hand and its back are the owner's drawings too, and the scan screen shows the one for the
   chosen side until the outline is taken (`ScanView`). The measuring code is that of 19.
 - Version 19 (2026-12-26, branch `mos/v19-pose-pictures`): the pictures of the five finger poses are the owner's own drawings (`Poses/pose-left-*.png`, `pose-print.png`;

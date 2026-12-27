@@ -22,7 +22,7 @@ targets:
         # An app of its own while the A4 way is being tried (the owner, 2026-12-27): name, bundle id and HandMatchPaper differ from main's
         CFBundleDisplayName: Hand Match NonLiDAR
         HandMatchPaper: true
-        CFBundleShortVersionString: "20.2"
+        CFBundleShortVersionString: "20.3"
         CFBundleVersion: "1"
         NSCameraUsageDescription: แอปใช้กล้องเพื่อวัดขนาดมือที่วางบนกระดาษ A4 ภาพเก็บไว้ในเครื่องนี้เท่านั้น
         UILaunchScreen: {}

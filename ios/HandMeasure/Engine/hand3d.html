@@ -114,7 +114,7 @@ td input{width:86px;font:16px 'IBM Plex Mono',monospace;padding:6px;border:1px s
 // The version the owner sees in the app and next to every result, and the only place it is set (tools/make_engine.py
 // copies it into the app). The first number goes up when measured values change, the second when only the rest of the
 // app does. Every app file handed out gets a new one and a row in docs/VERSIONS-TH.md, with its errors on real scans.
-const VERSION = '20.2';
+const VERSION = '20.3';
 const $ = id => document.getElementById(id);
 const statusEl = $('status'), progEl = $('prog');
 const say = (t, p) => { statusEl.textContent = t; if (p != null) progEl.style.width = Math.round(p * 100) + '%'; };
@@ -708,13 +708,29 @@ const CIRC_K = 0.99;
 // In 150 rounds of 53 scans of two hands the first crease was the darkest line, no palm line reached 0.7 and no line farther up the arm was over
 // 0.8 of it: with 0.8 the four wrong rounds come right and the other 145 with a crease do not move at all.
 const CREASE_SHARE = 0.8;
+// A bent wrist folds twice, and the second fold, 4-5 mm up the arm, can be the darker one: 4.3 mm too long on the first scan with a sheet of paper
+// (2026-12-27), where the first fold was 0.46, 0.68 and 0.68 as dark in the three rounds. Another hand has fine wrinkles in the same place,
+// 0.38-0.48 as dark and no crease, so one round cannot tell the two apart. The frames of all rounds together can: it is one wrist, and only when
+// the line PAIR_GAP mm nearer the palm has PAIR_SHARE of the darkest one's darkness in the middle frame does it count, then in every round.
+const PAIR_GAP = [2.5, 7], PAIR_SHARE = 0.55, inPair = gap => gap > PAIR_GAP[0] && gap < PAIR_GAP[1];
+const darkest = cands => cands.reduce((a, b) => b.rel > a.rel ? b : a), firstFold = (cands, L) => { const near = cands.filter(c => inPair(L - c.L)); return near.length ? darkest(near) : null; };
+function foldsTwice(results) {
+  const share = results.map(r => r.m._crease_cands).filter(c => c && c.length).map(cands => {
+    const first = firstFold(cands, darkest(cands).L);
+    return first ? first.rel : 0;
+  });
+  return share.length >= 3 && median(share) >= PAIR_SHARE;
+}
 // The first wrist crease from all frames together, for light too dim to show it in one: the frames' profiles, lined up by
 // their distance from the middle fingertip (the tracker's wrist point drifts by cm in dim light), are averaged, so the
 // noise goes down and the crease stays. The valley nearest the palm at least CREASE_SHARE as deep as the deepest, as in the vote,
 // and only if it is 5 times as deep as its own uncertainty (the frames' disagreement there); otherwise no answer.
 // On 14 real scans dimmed to 25-45% (2026-12-22) it found the crease in 37 of 39 cases, all within 1 mm of the bright
 // scan, and gave an answer to 3 of 1560 profiles made of those frames' noise alone.
-function averagedCrease(profiles) {
+// It must also be AVERAGED_DARK dark (share of the light): on four dimmed copies the crease found this way was 0.015-0.018, and on a wrist whose crease
+// had all but gone (first evening with a sheet of paper, 2026-12-27) a line of the palm passed for it with 0.008, 11 mm short.
+const AVERAGED_DARK = 0.01;
+function averagedCrease(profiles, twice) {
   if (profiles.length < 5) return null;
   const STEP = 0.25, mean = v => v.reduce((a, b) => a + b, 0) / v.length, line = [];
   const frames = profiles.map(profile => { const at = new Map(); for (const [L, d] of profile) { const k = Math.round(L / STEP); at.set(k, (at.get(k) || []).concat(d)); } return at; });
@@ -728,10 +744,12 @@ function averagedCrease(profiles) {
   if (line.length < 60) return null;
   const bar = Math.max(0.004, 2.5 * 1.4826 * median(line.map(p => Math.abs(p.d))));
   const valleys = line.filter((p, i) => i >= 8 && i < line.length - 8 && p.d >= bar && line.slice(i - 6, i + 7).every(q => q.d <= p.d));
-  const deepest = Math.max(...valleys.map(p => p.d)), first = valleys.find(p => p.d >= CREASE_SHARE * deepest);
-  return first && first.clear ? first.L : null;
+  const deepest = Math.max(...valleys.map(p => p.d)), dark = valleys.find(p => p.d >= CREASE_SHARE * deepest);
+  const first = dark && twice && valleys.find(p => p.d >= PAIR_SHARE * dark.d && inPair(dark.L - p.L) && p.clear) || dark;
+  return first && first.clear && first.d >= AVERAGED_DARK ? first.L : null;
 }
-function summarize(results, up) {
+// twice: whether the wrist shows two folds (foldsTwice), from all rounds when results is only one of them.
+function summarize(results, up, twice = foldsTwice(results)) {
   const out = {};
   // Hand length and hand width, the two values that matter most, come only from frames looking nearly straight down
   // when there are 5 or more: on the owner's scans, frames tilted over 20° gave a crease length about 2.6 mm shorter
@@ -751,21 +769,27 @@ function summarize(results, up) {
   // least 3, share within 2 mm is the first crease. On the owner's 15 scans against tape: mean error 0.6 mm, at most
   // 1.2 mm, where one median per frame had been 5.8 mm long on a scan whose frames split between two creases.
   const offers = lwFrames.map(r => (r.m._crease_cands || []).filter(c => c.rel >= CREASE_SHARE)).filter(o => o.length);
-  const need = Math.max(3, 0.4 * offers.length);
-  let crease = null, averaged = null;
-  for (const first of offers.flat().map(c => c.L).sort((a, b) => a - b)) {
-    let v = first, mem = [];
-    for (let it = 0; it < 3; it++) {                          // settle the cluster on its own median
-      mem = [];
-      for (const o of offers) {
-        let best = null;
-        for (const c of o) if (Math.abs(c.L - v) <= 2 && (!best || Math.abs(c.L - v) < Math.abs(best.L - v))) best = c;
-        if (best) mem.push(best);
+  const vote = (offers, need) => {
+    for (const first of offers.flat().map(c => c.L).sort((a, b) => a - b)) {
+      let v = first, mem = [];
+      for (let it = 0; it < 3; it++) {                        // settle the cluster on its own median
+        mem = [];
+        for (const o of offers) {
+          let best = null;
+          for (const c of o) if (Math.abs(c.L - v) <= 2 && (!best || Math.abs(c.L - v) < Math.abs(best.L - v))) best = c;
+          if (best) mem.push(best);
+        }
+        if (mem.length < need) break;
+        v = median(mem.map(c => c.L));
       }
-      if (mem.length < need) break;
-      v = median(mem.map(c => c.L));
+      if (mem.length >= need) return mem;
     }
-    if (mem.length >= need) { crease = mem; break; }
+    return null;
+  };
+  let crease = vote(offers, Math.max(3, 0.4 * offers.length)), averaged = null;
+  if (crease && twice) {                                       // the fold nearer the palm, where at least half of the frames show it
+    const L = median(crease.map(c => c.L)), pair = lwFrames.map(r => firstFold(r.m._crease_cands || [], L)).filter(Boolean).map(c => [c]);
+    crease = vote(pair, Math.max(3, 0.5 * offers.length)) || crease;
   }
   const hc = lwFrames.map(r => r.m._hl_crease).filter(x => x != null && isFinite(x));
   out._crease = {found: hc.length, of: lwFrames.length};
@@ -773,7 +797,7 @@ function summarize(results, up) {
     const v = crease.map(c => c.L);
     out.hand_length = {median: median(v), p25: pct(v, 25), p75: pct(v, 75), n: v.length};
     out._crease.used = true;
-  } else if ((averaged = averagedCrease(lwFrames.map(r => r.m._crease_profile).filter(Boolean))) != null) {
+  } else if ((averaged = averagedCrease(lwFrames.map(r => r.m._crease_profile).filter(Boolean), twice)) != null) {
     out.hand_length = {median: averaged, p25: averaged, p75: averaged, n: lwFrames.length};
     out._crease.used = out._crease.averaged = true;
   } else {
@@ -818,7 +842,8 @@ function combineRounds(sums) {
   const out = {};
   for (const [k] of METRICS) {
     const v = sums.map((s, i) => s[k] && {x: s[k], i}).filter(Boolean);
-    if (!v.length) { out[k] = null; continue; }
+    // a crease that most placements do not show was hardly there in the others either: a line of the palm then passed for it (11 mm short, 2026-12-27)
+    if (!v.length || k === 'hand_length' && v.length < sums.length / 2) { out[k] = null; continue; }
     const vals = v.map(o => o.x.median), md = median(vals);
     const ok = x => vals.length < 3 || Math.abs(x - md) <= Math.max(2, 0.02 * md);
     const keep = vals.filter(ok);
@@ -828,7 +853,7 @@ function combineRounds(sums) {
   }
   const used = sums.filter(s => s._crease.used);
   out._crease = {found: sums.reduce((a, s) => a + s._crease.found, 0), of: sums.reduce((a, s) => a + s._crease.of, 0)};
-  if (used.length) { out._crease.used = true; out._crease.averaged = used.some(s => s._crease.averaged); }
+  if (used.length && out.hand_length) { out._crease.used = true; out._crease.averaged = used.some(s => s._crease.averaged); }
   const flats = sums.map(s => s._hl_flat).filter((x, i) => x != null && out.hand_length && !out.hand_length.dropped.includes(i));
   if (flats.length) out._hl_flat = flats.reduce((a, b) => a + b, 0) / flats.length;
   if (!out.hand_length) out._hl_vision = (sums.find(s => s._hl_vision) || {})._hl_vision || null;
@@ -920,7 +945,7 @@ function renderTable(sum) {
   METRICS.forEach(([k, label, how], i) => {
     while (g < GROUPS.length && GROUPS[g][1] === i) { html += `<tr class="grp"><td colspan="6">${esc(GROUPS[g][0])}</td></tr>`; g++; }
     const s = sum[k];
-    if (!s && k === 'hand_length' && sum._hl_vision) how = sum._down ? 'คว่ำมือแล้วไม่เห็นรอยพับข้อมือ จึงไม่แสดงค่า: สแกนแบบหงายมือ' : 'หารอยพับข้อมือไม่เจอ จึงยังไม่แสดงค่า: สแกนใหม่ในที่สว่าง ให้เห็นข้อมือชัด';
+    if (!s && k === 'hand_length' && sum._hl_vision) how = sum._down ? 'คว่ำมือแล้วไม่เห็นรอยพับข้อมือ จึงไม่แสดงค่า: สแกนแบบหงายมือ' : 'เห็นรอยพับข้อมือไม่ชัด จึงไม่แสดงค่า: งอข้อมือเข้าหาฝ่ามือเล็กน้อยให้เห็นรอย ในที่สว่าง แล้วสแกนใหม่';
     if (s && s.how) how = s.how;
     if (!s && /_(thickness|circ)$/.test(k) && k !== 'palm_thickness') how =k.startsWith('thumb') ? 'ยังวัดนิ้วโป้งไม่ได้ เพราะนิ้วโป้งวางตะแคง' : 'วัดความกว้างนิ้วนี้ไม่ได้ เลยประมาณไม่ได้';
     // the row stays in the table when hidden: whoever fills the boxes counts the rows

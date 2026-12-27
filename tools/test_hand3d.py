@@ -9,7 +9,7 @@ What must hold (E4-01): every size within 2 mm of the value put in; a changed va
 nothing else; the finger proportions follow the values. Also: the surface has no holes, bending keeps a finger's sizes, and
 hands from small to large can be built. The joints: the knuckles sit where a photo of the back shows them (shape.back; wholly,
 partly or not known), every joint stands out on the back and has its folds and creases, also when the fingers bend.
-The palm: full from the finger roots to the heel of the hand, no hollow (owner, 2026-12-26). Needs playwright, as tools/test_engine.py does. Exit code 1 on a failure.
+The palm: full from the finger roots to the heel of the hand, no hollow (owner, 2026-12-26), and the back without a dent behind the knuckles (owner, 2026-12-27). Needs playwright, as tools/test_engine.py does. Exit code 1 on a failure.
 """
 import json, os, sys
 
@@ -111,7 +111,8 @@ JOINTS = """v => {
 
 # The palm side under the index, middle and ring finger, from the finger's root to the heel: how far the skin lies inside a straight
 # line between the two at most (hollow), how much thicker the heel is than the root (rise, seven real scans: 17-24 mm), the steepest place (mm per mm), and which of
-# palm lines and nails no point of the surface carries.
+# palm lines and nails no point of the surface carries. dent and across: how far the skin lies under straight lines over the points around it, on the back from the
+# knuckles (and between them) to the wrist and on the palm from side to side; a hand with such dips looks wasted (owner, 2026-12-27).
 PALM = """v => {
   const h = Hand3D.build(v), mesh = Hand3D.surface(h), p = mesh.pose, out = {hollow: 0, rise: [], steep: 0, lost: []}, W = mesh.folds;
   for (const f of ['index', 'middle', 'ring']) {
@@ -119,6 +120,11 @@ PALM = """v => {
     out.rise.push(y0 - y1); let last = y0;
     for (let z = z0 - 1; z > z1; z -= 1) { const y = low(z); out.hollow = Math.max(out.hollow, y - (y0 + (y1 - y0) * (z0 - z) / (z0 - z1))); out.steep = Math.max(out.steep, Math.abs(y - last)); last = y; }
   }
+  const dip = q => { const h = []; for (const r of q) { while (h.length > 1) { const [b, c] = h.slice(-2); if ((c[0] - b[0]) * (r[1] - b[1]) - (c[1] - b[1]) * (r[0] - b[0]) >= 0) h.pop(); else break; } h.push(r); }
+    let m = 0, i = 1; for (const [x, y] of q) { while (i < h.length - 1 && h[i][0] < x) i++; const [b, c] = [h[i - 1], h[i]]; m = Math.max(m, b[1] + (c[1] - b[1]) * (x - b[0]) / (c[0] - b[0]) - y); } return m; };
+  const skin = (x, z, s) => { let y = 0; if (Hand3D.distance(p, [x, 0, z]) > 0) return null; while (y < 60 && Hand3D.distance(p, [x, s * y, z]) < 0) y += 0.05; return y; }, B = p.base, all = r => r.filter(q => q[1] != null);
+  for (const [a, b] of [['index', 'index'], ['index', 'middle'], ['middle', 'middle'], ['middle', 'ring'], ['ring', 'ring']]) { const x = (B[a][0] + B[b][0]) / 2, z = (B[a][2] + B[b][2]) / 2, r = []; for (let t = 0; t <= z; t += 2) r.push([t, skin(x * (0.5 + 0.5 * t / z), t, 1)]); out.dent = Math.max(out.dent || 0, dip(all(r))); }
+  for (const v of [0.3, 0.45, 0.6, 0.75]) { const r = []; for (let u = -0.4; u <= 0.4; u += 0.02) r.push([u * h.width, skin(u * h.width, v * B.middle[2], -1)]); out.across = Math.max(out.across || 0, dip(all(r))); }
   const has = k => { for (let i = 0; i < W.length; i += 4) if (W[i + 2] === k && W[i + 3] > 0.8) return true; return false; };
   Hand3D.FINGERS.forEach((f, n) => { if (!has(8 * n + 7)) out.lost.push('nail ' + f); }); if (!has(46)) out.lost.push('palm lines');
   return out;
@@ -164,6 +170,7 @@ def main():
     def palm(pg, name, v):
         r = pg.evaluate(PALM, v)
         check(r['hollow'] < 3 and min(r['rise']) > 8 and r['steep'] < 1.8, f'{name}: a full palm, at most {r["hollow"]:.1f} mm inside a straight line from finger root to heel, the heel {min(r["rise"]):.0f}-{max(r["rise"]):.0f} mm thicker, steepest {r["steep"]:.1f}')
+        check(r['dent'] < 2.2 and r['across'] < 2.5, f'{name}: no dent behind the knuckles ({r["dent"]:.1f} mm at most) nor a hollow across the palm ({r["across"]:.1f})')
         check(not r['lost'], f'{name}: palm lines and nails {r["lost"] or ""}')
 
     def joints(pg, name, v, seen):

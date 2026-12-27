@@ -129,7 +129,7 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
 
 ## State (2026-12-15)
 
-- Fixes from an outside review of 22.1 (2026-12-28, branch `mos/v22.1-review-fixes`, from 7631fd0; GPT-6.3 Astra's report, every point checked against the code; differences in mm). No version number yet, not on the iPhone.
+- Version 23 (2026-12-28, branch `mos/v22.1-review-fixes`, from 7631fd0; differences in mm): faults from an outside review of 22.1 (GPT-6.3 Astra's report, every point checked against the code). Not tried on the iPhone.
   Each has a check that fails on 22.1. **94 real scans, 22.1 -> fixes: no hand length moved (88), one hand width by 0.08 (87), no finger width; 17 base circumferences by up to 2.1.** So this makes nothing more accurate, it takes faults away:
   - Hand length: depth points without a value counted as height 0, a dent the tape would have to follow (3 x 3 points in the palm: up to 9.6 longer). Now bridged (`alongSkin`). A precaution only: not one such
     point in 145 million of 2,952 real frames, and 99.96% of those on the way over the palm have the highest confidence.

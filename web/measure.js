@@ -5,7 +5,7 @@
 // The version the owner sees in the app and next to every result, and the only place it is set (tools/make_engine.py
 // copies it into the app). The first number goes up when measured values change, the second when only the rest of the
 // app does. Every app file handed out gets a new one and a row in docs/VERSIONS-TH.md, with its errors on real scans.
-const VERSION = '20.1';
+const VERSION = '21.1';
 const $ = id => document.getElementById(id);
 const statusEl = $('status'), progEl = $('prog');
 const say = (t, p) => { statusEl.textContent = t; if (p != null) progEl.style.width = Math.round(p * 100) + '%'; };
@@ -142,6 +142,40 @@ function colourFit(c, groups, shade) {
   return best;
 }
 
+// Where the bare skin ends up the arm: a sleeve, a watch or a hair tie changes the colour of the wrist at once, skin only slowly. tone: the
+// mean Lab of a strip across the wrist every 0.5 mm, from the fingers' side up the arm, and its height above the table (a strip that has left
+// the arm sees the table, which is no sleeve). The first place where the next 3 mm are of another colour than
+// the 10 mm before them: the index into tone where the jump is half done, or -1. Size of the jump, as here (over 1 = cover): at most 0.9 in 658 frames of all 93 real scans (bare
+// wrists), 1.4 and more in painted copies with cuffs, straps and hair ties of eight colours. A sleeve of the skin's own colour is not seen.
+const COVER_L = 17, COVER_AB = 21;
+function coverStart(tone) {
+  const mid = (a, b) => [0, 1, 2].map(i => median(tone.slice(a, b).filter(Boolean).map(c => c[i])));
+  for (let i = 20; i <= tone.length - 6; i++) {
+    const skin = mid(i - 20, i), d = sub(mid(i, i + 6), skin);
+    if ((d[0] / COVER_L) ** 2 + (d[1] * d[1] + d[2] * d[2]) / COVER_AB ** 2 <= 1) continue;
+    const to = [0, 1, 2, 3, 4, 5].map(k => tone[i + k] ? dot(sub(tone[i + k].slice(0, 3), skin), d) / dot(d, d) : 1), k = to.findIndex(x => x >= 0.5);
+    return median(tone.slice(i + 4, i + 9).filter(Boolean).map(c => c[3])) > 10 ? i + Math.max(0, k) : -1;
+  }
+  return -1;
+}
+// The tracked wrist point lies within a few mm of the crease in good light (-6.5 to +1.2 mm, 1 to 95% of 636 real frames, + = the crease is nearer
+// the fingers). So where something covers the wrist up to COVER_HIDES mm past that point, the crease is probably under it, and the dark
+// lines still in view are lines of the palm.
+const GLARE_L = 96;                                              // a wrist this light is bleached: no crease left to see (real scans: up to L 94)
+const COVER_HIDES = 5, COVER_RIM = 2;                            // rim: its shadow on the skin beside it, not searched
+
+// Painted nails: polish is much redder than the finger's own pad, or as red and far less yellow (pink). Over 1 = polish. On 936 fingertips of all 93 real
+// scans skin reached 0.77, red and pink polish painted on copies 1.2 and more. Polish of the skin's own colour is not told apart.
+// In glaring light the pad is bleached and the flesh at the very tip is redder than it, but of the same hue (3 mm too short on a painted copy), so
+// polish has to be redder than any skin, or, where the pad still has the colour of skin, of a hue 14 degrees or more towards blue, or much darker.
+const polish = (c, pad) => {
+  const hue = q => Math.atan2(q[2], q[1]) * 180 / Math.PI;
+  return c[1] > 45 || pad[1] > 12 && (hue(pad) - hue(c) > 14 || c[0] < pad[0] - 25) ? Math.max(c[1] - pad[1], (c[1] - pad[1] - c[2] + pad[2]) / 1.2) / 12.5 : 0;
+};
+// A ring: less red than the finger and of another colour, or very much lighter or darker. Over 1 = ring; the creases and shadows at the base
+// of the same 936 fingers reached 0.83, painted gold, silver and black rings 1.3 and more.
+const ringLike = (c, skin) => Math.max(Math.min((skin[1] - c[1]) / 8, Math.hypot(c[1] - skin[1], c[2] - skin[2]) / 16), Math.abs(c[0] - skin[0]) / 33);
+
 // ------------------------------------------------------------------ per frame measurement
 const FH = {index: 8, middle: 8, ring: 7.5, little: 6.5, thumb: 9};   // height of each finger's centre line above the table (mm)
 // The shape of a finger (alongFinger, fingerShape): a width every SHAPE_STEP mm from the tip, and where the creases of
@@ -247,6 +281,31 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     if (ex && inPoly([X, Y], ex)) onCard[o] = 1;
     mask[o] = d > 0 && !(onCard && onCard[o]) ? 1 : 0;
   }
+  const labAt = (X, Y) => {                                    // bilinear Lab sample at full resolution
+    const x = Math.min(W - 2, Math.max(0, X)), y = Math.min(H - 2, Math.max(0, Y)), xi = x | 0, yi = y | 0, fx = x - xi, fy = y - yi;
+    const a = px(xi, yi), b = px(xi + 1, yi), c = px(xi, yi + 1), d = px(xi + 1, yi + 1);
+    const m = [0, 1, 2].map(k => a[k] * (1 - fx) * (1 - fy) + b[k] * fx * (1 - fy) + c[k] * (1 - fx) * fy + d[k] * fx * fy);
+    return rgb2lab(m[0], m[1], m[2]);
+  };
+  // Where a ring sits on a finger's first segment a-b, as shares of it with 2.5 mm of skin on both sides left out (the ring presses it in and shades it), or null.
+  function ringOn(a, b, hm) {
+    const u = unit2(v2(a, b)), N = 40, line = [], mm = dist3(to3d(a, hm, K, pl), to3d(b, hm, K, pl));
+    for (let i = 0; i < N; i++) { const c = lerp2(a, b, i / N), five = [-0.15, -0.07, 0, 0.07, 0.15].map(o => labAt(c[0] - u[1] * o * fw, c[1] + u[0] * o * fw)); line.push([0, 1, 2].map(k => median(five.map(x => x[k])))); }
+    const skin = [0, 1, 2].map(k => median(line.map(c => c[k]))), on = line.map((c, i) => i > 2 && i < N - 3 && ringLike(c, skin) > 1);
+    const spots = on.map((v, i) => v && on[i + 1] ? i : -1).filter(i => i >= 0);
+    return spots.length ? [spots[0] / N - 2.5 / mm, (spots[spots.length - 1] + 2) / N + 2.5 / mm] : null;
+  }
+  // A ring can look like the table and cut its finger off from the palm: the middle of the finger is hand all the same
+  const rings = {};
+  for (const f of ['index', 'middle', 'ring', 'little']) {
+    const [a, b] = FINGERS[f].map(i => lm[i]), r = ringOn(a, b, FH[f]), u = unit2(v2(a, b));
+    if (!r) continue;
+    rings[f] = r;
+    for (let t = r[0]; t <= r[1]; t += 0.5 / (s * len2(v2(a, b)))) for (let o = -0.3 * fw; o <= 0.3 * fw; o += 0.5 / s) {
+      const c = lerp2(a, b, t), x = Math.floor((c[0] - u[1] * o - X0) * s), y = Math.floor((c[1] + u[0] * o - Y0) * s);
+      if (x >= 0 && y >= 0 && x < mw && y < mh) mask[y * mw + x] = 1;
+    }
+  }
   // keep the component that holds the palm, close tiny gaps
   // (a card across the palm would cut the wrist off the fingers: the search walks across it)
   const keep = new Uint8Array(mw * mh), seen = onCard ? new Uint8Array(mw * mh) : keep, st = [];
@@ -259,12 +318,6 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
   if (st.length === 0 && keep.reduce((a, b) => a + b, 0) > 50) mask = keep;
   const inMask = (X, Y) => { const x = Math.floor((X - X0) * s), y = Math.floor((Y - Y0) * s); return x >= 0 && y >= 0 && x < mw && y < mh ? mask[y * mw + x] : -1; };
 
-  const labAt = (X, Y) => {                                    // bilinear Lab sample at full resolution
-    const x = Math.min(W - 2, Math.max(0, X)), y = Math.min(H - 2, Math.max(0, Y)), xi = x | 0, yi = y | 0, fx = x - xi, fy = y - yi;
-    const a = px(xi, yi), b = px(xi + 1, yi), c = px(xi, yi + 1), d = px(xi + 1, yi + 1);
-    const m = [0, 1, 2].map(k => a[k] * (1 - fx) * (1 - fy) + b[k] * fx * (1 - fy) + c[k] * (1 - fx) * fy + d[k] * fx * fy);
-    return rgb2lab(m[0], m[1], m[2]);
-  };
   function edge(p, dir, maxLen) {
     const u = unit2(dir);
     let t = 0, seen = false, last = 0, outRun = 0, dEst = null;
@@ -297,34 +350,49 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
   // along the hand axis, remove the slow trend, and take the most distal clear valley near the wrist landmark.
   // In dim light the tracker puts its wrist point up in the heel of the palm, 2-3 cm past the crease, so the
   // search reaches 40 mm back toward the forearm; it stops early where the forearm leaves the image or the mask.
-  // Returns {crease, profile, placeAt}: the crease (null when no valley is clear), the whole lightness profile for
-  // averagedCrease, and the image point on that line so many mm from the fingertip.
+  // Returns {crease, profile, placeAt, cover}: the crease (null when no valley is clear), the whole lightness profile for
+  // averagedCrease, the image point on that line so many mm from the fingertip, and where a sleeve or strap begins (coverStart; mm up the arm from
+  // the tracked wrist point, null when the wrist is bare). Only the skin before it is searched: its edge is darker than any crease.
   function findCrease(tip) {
     const ax = unit2(v2(lm[0], lm[9])), pr = [-ax[1], ax[0]];
     const hw = [];
     for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) { const v = hAt(lm[0][0] + dx * sx, lm[0][1] + dy * sy); if (v > 5) hw.push(v); }
     const hW = hw.length > 10 ? Math.min(60, Math.max(15, median(hw))) : hasDepth ? 35 : CREASE_H_NO_DEPTH;
     const mmpx = dist3(to3d(lm[0], hW, K, pl), to3d([lm[0][0] + ax[0] * 20, lm[0][1] + ax[1] * 20], hW, K, pl)) / 20;
-    const T1 = 12, dt = 0.25, all = [];
-    for (let t = -40; t <= T1 + 1e-9; t += dt) {
+    const T1 = 12, TP = 24, dt = 0.25, all = [], tone = [];     // TP: how far into the palm the colour is compared, for a cuff that covers the crease
+    for (let t = -40; t <= TP + 1e-9; t += dt) {
+      if (t > T1 && Math.round(t / dt) % 2) continue;
       const c = [lm[0][0] + ax[0] * t / mmpx, lm[0][1] + ax[1] * t / mmpx];
-      let sum = 0, n = 0;
+      let sum = 0, n = 0, all3 = [0, 0, 0], seen = 0;
       for (let q = -6; q <= 6; q += 0.5) {
         const X = c[0] + pr[0] * q / mmpx, Y = c[1] + pr[1] * q / mmpx;
-        if (X < 0 || Y < 0 || X >= W || Y >= H || inMask(X, Y) !== 1) continue;
-        sum += labAt(X, Y)[0]; n++;
+        if (X < 0 || Y < 0 || X >= W || Y >= H) continue;
+        const col = labAt(X, Y);
+        for (let i = 0; i < 3; i++) all3[i] += col[i];         // cloth is often not in the mask: its colour counts all the same
+        seen++;
+        if (t > T1 || inMask(X, Y) !== 1) continue;
+        sum += col[0]; n++;
       }
-      all.push(n >= 12 ? sum / n : NaN);
+      if (t <= T1) all.push(n >= 12 ? sum / n : NaN);
+      if (Math.round(t / dt) % 2 === 0) tone.push(seen >= 12 ? [...all3.map(v => v / seen), hasDepth ? hAt(c[0], c[1]) : hW] : null);
     }
     // keep the part that runs back from the fingers' side until the strip leaves the hand for 2 mm
     let lo = all.length - 1, gap = 0;
     for (let i = all.length - 1; i >= 0; i--) { if (isNaN(all[i])) { if (++gap >= 8) break; } else { gap = 0; lo = i; } }
+    const at0 = coverStart(tone.reverse()), cover = at0 < 0 ? null : at0 / 2 - TP;
+    if (cover != null) {
+      if (cover < COVER_HIDES) return {cover};
+      lo = Math.max(lo, Math.ceil((40 - cover + COVER_RIM) / dt));
+    }
     const T0 = -40 + lo * dt, prof = all.slice(lo);
-    if (T0 > -16 || prof.filter(isNaN).length > prof.length * 0.1) return {};
+    if (T0 > (cover == null ? -16 : COVER_RIM - COVER_HIDES) || prof.filter(isNaN).length > prof.length * 0.1) return {cover};
+    if (median(prof.filter(v => !isNaN(v))) > GLARE_L) return {cover, glare: true};
     const fill = prof.map((v, i) => isNaN(v) ? prof.find(x => !isNaN(x)) : v);
     const box = (a, r) => a.map((_, i) => { let s = 0, n = 0; for (let k = Math.max(0, i - r); k <= Math.min(a.length - 1, i + r); k++) { s += a[k]; n++; } return s / n; });
     const trend = box(fill, 14), res = box(fill.map((v, i) => v - trend[i]), 2);
-    const noise = median(res.map(Math.abs)) * 1.4826 + 1e-6, cand = [], weak = [];
+    // beside a sleeve little skin is left, and the crease itself would pass for the skin's usual unevenness: leave it out of that
+    const deep = res.reduce((b, v, i) => i >= 6 && i < res.length - 6 && v < res[b] ? i : b, 6), calm = cover == null ? res : res.filter((_, i) => Math.abs(i - deep) > 14);
+    const noise = median((calm.length < 12 ? res : calm).map(Math.abs)) * 1.4826 + 1e-6, cand = [], weak = [];
     for (let i = 6; i < res.length - 6; i++) {
       let isMin = true; for (let k = 1; k <= 6; k++) if (res[i] > res[i - k] || res[i] > res[i + k]) { isMin = false; break; }
       if (!isMin) continue;
@@ -339,11 +407,11 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     // [mm from the middle fingertip, darkness against the skin around it]: a share of the light, so the same in dim light
     const spots = res.map((_, i) => spot(i)), profile = res.map((v, i) => [flat(spots[i].P, tip), -v / (trend[i] + 16)]);
     const placeAt = L => spots[profile.reduce((b, p, i) => Math.abs(p[0] - L) < Math.abs(profile[b][0] - L) ? i : b, 0)].pt;
-    if (!cand.length) return {profile, placeAt};
+    if (!cand.length) return {profile, placeAt, cover};
     const dmax = Math.max(...cand.map(c => c.d)), pick = cand.filter(c => c.d >= 0.5 * dmax).reduce((a, b) => b.i > a.i ? b : a);
     const at = c => ({...spot(c.i), rel: c.d / dmax});
     const best = at(pick), pt = best.pt;
-    return {profile, placeAt, crease: {...best, cands: cand.concat(weak).map(at), e1: [pt[0] + pr[0] * 9 / mmpx, pt[1] + pr[1] * 9 / mmpx], e2: [pt[0] - pr[0] * 9 / mmpx, pt[1] - pr[1] * 9 / mmpx]}};
+    return {profile, placeAt, cover, crease: {...best, cands: cand.concat(weak).map(at), e1: [pt[0] + pr[0] * 9 / mmpx, pt[1] + pr[1] * 9 / mmpx], e2: [pt[0] - pr[0] * 9 / mmpx, pt[1] - pr[1] * 9 / mmpx]}};
   }
 
   // The fingertip: the farthest point of the finger's outline along its axis (knuckle → tracked tip). The tracked tip
@@ -354,36 +422,48 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
   // finger widths past the tracked tip on 1468 frames with the fingers apart, so a ray over 0.6 is left out.
   function fingertip(chain, hm) {
     const tip = chain[chain.length - 1], u = unit2(v2(chain[0], tip)), pr = [-u[1], u[0]], back = 0.5 * fw;
-    let best = null;
+    let best = null, far = false;
     for (let s = -0.45; s <= 0.45 + 1e-9; s += 0.15) {
       const q = [tip[0] + pr[0] * s * fw - u[0] * back, tip[1] + pr[1] * s * fw - u[1] * back];
       if (inMask(q[0], q[1]) !== 1) continue;                  // that ray starts outside this finger
       const t = edge(q, u, 2 * fw);
-      if (t == null || t - back > 0.6 * fw) continue;
+      if (t == null) continue;
+      if (t - back > 0.6 * fw) { far = true; continue; }
       if (!best || t > best.t) best = {t, s};
     }
     if (!best) return null;
     const at = (s, e) => [tip[0] + pr[0] * s * fw + u[0] * e, tip[1] + pr[1] * s * fw + u[1] * e];
     const ext = best.t - back;                                 // beyond the tracked tip, along the axis
     const flesh = up ? fleshEnd(at, ext, hm) : null;
+    // the rays left out may have run along a very long nail and not into another finger: then flesh begins farther out than the rays that are left reach
+    const under = far && up ? fleshEnd(at, 0.6 * fw, hm) : null;
+    if (under && under.nail >= NAIL_MIN && under.ext > ext) return {u, ext: under.ext, pt: at(under.s, under.ext), nail: under.nail};
     if (flesh && flesh.nail >= NAIL_MIN) return {u, ext: flesh.ext, pt: at(flesh.s, flesh.ext), nail: flesh.nail};
     return {u, ext, pt: at(best.s, ext), nail: flesh && flesh.nail};
   }
   // A long nail is not finger: with the palm up it sticks out past the flesh and the outline ends at the nail. Nails and
   // tables are pale where skin is red (a* of Lab), so the flesh ends where the redness has come a third of the way from
   // the table's to the finger pad's (glare bleaches skin, and a third is still reached there), on the ray along the
-  // finger where that is farthest out. nail = how far the outline reaches past it (mm). A nail painted red or pink
-  // still counts as finger.
+  // finger where that is farthest out. nail = how far the outline reaches past it (mm). Red and pink polish is as red as
+  // flesh, so it is told apart from the finger pad's own colour (polish).
   function fleshEnd(at, ext, hm) {
     const A = at(0, ext), B = at(0, ext - 20), mmpx = dist3(to3d(A, hm, K, pl), to3d(B, hm, K, pl)) / 20, rays = [];
-    for (let s = -0.6; s <= 0.61; s += 0.15) rays.push({s, red: Array.from({length: 33}, (_, k) => labAt(...at(s, ext - (k / 2 - 2) / mmpx))[1])});   // 2 mm outside to 14 mm inside
-    const pad = pct(rays.flatMap(r => r.red.slice(16)), 85), out = median(rays.flatMap(r => r.red.slice(0, 3))), lim = out + (pad - out) / 3;
+    for (let s = -0.6; s <= 0.61; s += 0.15) rays.push({s, lab: Array.from({length: 33}, (_, k) => labAt(...at(s, ext - (k / 2 - 2) / mmpx)))});   // 2 mm outside to 14 mm inside
+    const own = rays.filter(r => Math.abs(r.s) < 0.35).flatMap(r => r.lab.slice(24)), tone = [0, 1, 2].map(i => median(own.map(c => c[i])));
+    // polish covers a good part of what lies outside the flesh, or there is none; its edge is where it is less than half as strong. "Polish" deep in
+    // the finger is flesh beside a lamp's reflection, which bleaches the pad's colour (a real scan came out 4 mm too long before this was asked)
+    for (const r of rays) { r.red = r.lab.map(c => c[1]); r.paint = r.lab.map(c => polish(c, tone)); }
+    const strong = pct(rays.flatMap(r => r.paint.slice(0, 28)), 95), most = Math.min(1, 0.4 * strong), deep = rays.filter(r => Math.abs(r.s) < 0.2).flatMap(r => r.paint.slice(25));
+    // (12-14 red and a third of it "polish" there; painted copies 24-35 and at most a quarter, so a pale pad has to be clean)
+    const bar = strong > 0.9 && deep.filter(v => v > most).length < (tone[1] > 18 || strong > 1.5 ? 0.3 : 0.1) * deep.length ? most : Infinity;
+    for (const r of rays) r.painted = r.paint.map(v => v > bar);
+    const pad = pct(rays.flatMap(r => r.red.filter((_, i) => i >= 16 && !r.painted[i])), 85), beside = rays.flatMap(r => r.red.slice(0, 3).filter((_, i) => !r.painted[i])), out = beside.length ? median(beside) : 0, lim = out + (pad - out) / 3;
     if (pad - out < 8) return null;                            // a reddish table, or light too poor to tell
     let best = null;
-    for (const {s, red} of rays) {
-      const k = red.findIndex((v, i) => i + 3 < red.length && [0, 1, 2, 3].every(j => red[i + j] >= lim));
+    for (const {s, red, painted} of rays) {
+      const k = red.findIndex((v, i) => i + 3 < red.length && [0, 1, 2, 3].every(j => red[i + j] >= lim && !painted[i + j]));
       if (k < 1) continue;                                     // no flesh on this ray, or another finger beyond the tip
-      const nail = (k - (red[k] - lim) / (red[k] - red[k - 1])) / 2 - 2;
+      const nail = (k - (painted[k - 1] ? 0.5 : (red[k] - lim) / (red[k] - red[k - 1]))) / 2 - 2;
       if (!best || nail < best.nail) best = {s, nail, ext: ext - nail / mmpx};
     }
     return best;
@@ -404,11 +484,12 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
   // One finger along its own middle, for its shape (fingerShape below): the width every SHAPE_STEP mm from the tip and,
   // palm up, how far from the tip the creases of its two joints are. The tracked points are not used for the joints:
   // on 7 real scans they lie 4-5 mm nearer the palm than the creases (1 to 11), and up to 6 mm to one side of the finger.
-  function alongFinger(base, end, hm) {
+  function alongFinger(base, end, hm, ring) {
     const u = unit2(v2(base, end)), pr = [-u[1], u[0]], mm = dist3(to3d(base, hm, K, pl), to3d(end, hm, K, pl)), mmpx = mm / len2(v2(base, end));
     const on = (d, o) => [end[0] - u[0] * d / mmpx + pr[0] * o, end[1] - u[1] * d / mmpx + pr[1] * o];   // d mm from the tip, o px to the side
     const cuts = [];
-    for (let d = SHAPE_STEP; d < 0.8 * mm; d += SHAPE_STEP) for (const o of [0, 0.25, -0.25, 0.45, -0.45]) {
+    const hides = ring ? ring.map(p => dot([...v2(p, end), 0], [...u, 0]) * mmpx).sort((a, b) => a - b) : null;       // a ring: no width is taken there
+    for (let d = SHAPE_STEP; d < 0.8 * mm; d += SHAPE_STEP) for (const o of hides && d > hides[0] && d < hides[1] ? [] : [0, 0.25, -0.25, 0.45, -0.45]) {
       const q = on(d, o * fw);
       if (inMask(q[0], q[1]) !== 1) continue;                  // beside the finger: start from another point across it
       const a = edge(q, pr, fw * 1.6), b = edge(q, [-pr[0], -pr[1]], fw * 1.6);
@@ -481,13 +562,24 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     const [ta, tb] = f === 'thumb' ? [null, null] : [j1, j2];
     const centre = []; for (let k = 0; k < 7; k++) centre.push(lerp2(sa, sb, 0.3 + 0.45 * k / 6));
     const hm = FH[f];
+    const ring = rings[f];
+    if (ring) (m._ring = m._ring || {})[f] = true;
     for (const [tag, a, b, fr] of [['width', sa, sb, 0.55], ['width2', ta, tb, 0.5]]) {
       if (!a) continue;
-      const q = lerp2(a, b, fr), ax = v2(a, b), perp = unit2([-ax[1], ax[0]]);
-      const d1 = edge(q, perp, fw * 1.6), d2 = edge(q, [-perp[0], -perp[1]], fw * 1.6);
-      if (d1 == null || d2 == null || d1 + d2 > 1.9 * fw) { m[f + '_' + tag] = null; continue; }
-      const e1 = [q[0] + perp[0] * d1, q[1] + perp[1] * d1], e2 = [q[0] - perp[0] * d2, q[1] - perp[1] * d2];
-      const w = dist3(to3d(e1, hm, K, pl), to3d(e2, hm, K, pl)) * obliqueCos(lerp2(e1, e2, 0.5), ax, hm, K, pl);
+      const ax = v2(a, b), perp = unit2([-ax[1], ax[0]]);
+      const across = fr => {
+        const q = lerp2(a, b, fr), d1 = edge(q, perp, fw * 1.6), d2 = edge(q, [-perp[0], -perp[1]], fw * 1.6);
+        if (d1 == null || d2 == null || d1 + d2 > 1.9 * fw) return null;
+        const e1 = [q[0] + perp[0] * d1, q[1] + perp[1] * d1], e2 = [q[0] - perp[0] * d2, q[1] - perp[1] * d2];
+        return {fr, e1, e2, w: dist3(to3d(e1, hm, K, pl), to3d(e2, hm, K, pl)) * obliqueCos(lerp2(e1, e2, 0.5), ax, hm, K, pl)};
+      };
+      let cut;
+      if (tag === 'width' && ring && ring[0] < fr && ring[1] > fr) {       // a ring where the width is taken: from the finger on both sides of it
+        const [x, y] = [ring[0] > 0.2 ? across(ring[0]) : null, ring[1] < 0.95 ? across(ring[1]) : null];
+        cut = x && y ? {...x, w: x.w + (y.w - x.w) * (fr - x.fr) / (y.fr - x.fr)} : x || y;
+      } else cut = across(fr);
+      if (!cut) { m[f + '_' + tag] = null; continue; }
+      const {e1, e2, w} = cut;
       m[f + '_' + tag] = w;
       if (tag === 'width') raw[f] = {e1, e2, ax};
       if (tag === 'width') lines.push([e1, e2, SHORT[f] + ' ' + w.toFixed(1)]);
@@ -503,7 +595,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
       const last = chain[chain.length - 1], a = [last[0] + ft.u[0] * ft.ext, last[1] + ft.u[1] * ft.ext];
       m[f + '_length'] = L + Math.sign(ft.ext) * dist3(to3d(a, hm, K, pl), P[P.length - 1]);
       if (f === 'middle') midTip = ft.pt;
-      if (f !== 'thumb') (m._along = m._along || {})[f] = alongFinger(b0, ft.pt, hm);
+      if (f !== 'thumb') (m._along = m._along || {})[f] = alongFinger(b0, ft.pt, hm, ring && ring.map(t => lerp2(sa, sb, t)));
     }
   }
   if (midTip) {
@@ -511,7 +603,9 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     m.hand_length = flat(to3d(lm[0], 12, K, pl), Bp);
     let start = lm[0];
     if (up) {
-      const {crease: cr, profile, placeAt} = findCrease(Bp);
+      const {crease: cr, profile, placeAt, cover, glare} = findCrease(Bp);
+      if (cover !== undefined) m._cover = cover;
+      if (glare) m._glare = true;
       m._crease_profile = profile;
       if (hasDepth && placeAt) m._skin_extra = L => alongSkin(placeAt(L), midTip, L) - L;       // for a crease L from the tip
       if (cr) {
@@ -660,6 +754,8 @@ function summarize(results, up) {
   }
   const hc = lwFrames.map(r => r.m._hl_crease).filter(x => x != null && isFinite(x));
   out._crease = {found: hc.length, of: lwFrames.length};
+  const covers = lwFrames.map(r => r.m._cover).filter(x => x != null);
+  out._cover = covers.length >= Math.max(2, 0.4 * lwFrames.length) ? median(covers) : null;      // a sleeve or strap begins so many mm up the arm
   if (hc.length >= Math.max(3, 0.4 * lwFrames.length) && crease) {
     const v = crease.map(c => c.L);
     out.hand_length = {median: median(v), p25: pct(v, 25), p75: pct(v, 75), n: v.length};
@@ -726,6 +822,44 @@ function combineRounds(sums) {
   out._short = Math.max(...sums.map(s => s._short || 0));
   out._mv = sums[0]._mv;
   out._down = sums[0]._down;
+  const covers = sums.map(s => s._cover).filter(x => x != null);
+  out._cover = covers.length > sums.length / 2 ? median(covers) : null;
+  return out;
+}
+// What the owner of the scan should know before trusting it, the most important first: [text]. frames: the measured frames used; rounds: the
+// summaries of the rounds (or null); before: this person's other scans, [{key: mm}] (the app keeps them; empty elsewhere).
+// The limits come from the 93 real scans of two hands (2026-12-27): a base width over the median of the four fingers lay in ODD_SHARE on all
+// but three scans, whose widths were wrong by 5 mm and more; the rounds of a lifted scan differed by 1.9 mm at most; and against the
+// median of the same hand's other scans palm thickness lay within THIN_PALM on all but three, whose length was 1.8-4.9 mm short (two on a leather
+// seat, which gives way and curves). How flat LiDAR sees the ground was tried first: it does not tell the seat from a table.
+const ODD_SHARE = {index: [0.88, 1.18], middle: [0.88, 1.18], ring: [0.88, 1.18], little: [0.7, 1.05]}, THIN_PALM = 3.5, ROUNDS_APART = 3, UNLIKE = {hand_length: 3, hand_width: 2.5};
+function warnings(sum, frames, rounds, before) {
+  const out = [], up = !sum._down, mm = x => x.toFixed(1);
+  if (up && !sum.hand_length) out.push(sum._cover != null && sum._cover < 25
+    ? 'ไม่ได้ความยาวมือ เพราะแขนเสื้อ นาฬิกา หรือสายรัดอยู่ชิดหรือบังรอยพับข้อมือ · ถอดหรือถลกขึ้นไปอย่างน้อย 5 ซม. จากรอยพับ แล้วสแกนใหม่'
+    : frames.filter(r => r.m._glare).length > frames.length / 2 ? 'ไม่ได้ความยาวมือ เพราะแสงจ้าจนมองไม่เห็นรอยพับข้อมือ · หลบแดดหรือไฟที่ส่องตรง ปิดไฟฉาย แล้วสแกนใหม่'
+    : 'ไม่ได้ความยาวมือ เพราะเห็นรอยพับข้อมือไม่ชัด · ให้ข้อมือตรงและอยู่ในภาพ เพิ่มแสงหรือเปิดไฟฉาย แล้วสแกนใหม่');
+  if (!sum.hand_width) out.push('ไม่ได้ความกว้างมือ · กางนิ้วออกเล็กน้อย ให้นิ้วโป้งห่างจากฝ่ามือ แล้วสแกนใหม่');
+  const gaps = frames.map(r => r.gap).filter(x => x != null);
+  if (gaps.length && median(gaps) < NEAR_SKIN) out.push(`พื้นสีใกล้สีมือ ความกว้างมืออาจเกินจริง 1–2 มม. และจะวัดความอ้วนนิ้วบนพื้นนี้ไม่ได้ · ${NEAR_SKIN_TIP}`);
+  const usual = k => { const v = (before || []).map(b => b[k]).filter(x => x > 0); return v.length >= 2 ? median(v) : null; };
+  const palm = usual('palm_thickness'), thin = sum.palm_thickness && palm != null ? palm - sum.palm_thickness.median : 0;
+  if (thin > THIN_PALM) out.push(`ฝ่ามือดูบางกว่าสแกนก่อน ๆ ของคนนี้ ${mm(thin)} มม. พื้นน่าจะนุ่มหรือโค้ง เช่น เบาะ ความยาวมืออาจสั้นไปหลาย มม. · วางมือบนโต๊ะแข็งเรียบ แล้วสแกนใหม่`);
+  for (const [k, what] of [['hand_length', 'ความยาวมือ'], ['hand_width', 'ความกว้างมือ']]) {
+    if (!sum[k]) continue;
+    const v = (rounds || []).map(r => r[k] && r[k].median).filter(x => x > 0), apart = v.length > 1 ? Math.max(...v) - Math.min(...v) : 0;
+    if (apart > ROUNDS_APART) out.push(`${what}แต่ละรอบต่างกันถึง ${mm(apart)} มม. (ปกติไม่เกิน 2) · สแกนใหม่อีกครั้งจะแน่ใจกว่า`);
+    const u = usual(k), off = u == null ? 0 : sum[k].median - u;
+    if (Math.abs(off) > UNLIKE[k] && thin <= THIN_PALM) out.push(`${what}${off > 0 ? 'มากกว่า' : 'น้อยกว่า'}สแกนก่อน ๆ ของคนนี้ ${mm(Math.abs(off))} มม. · เช็กว่าใส่ชื่อเจ้าของมือถูกคน แล้วสแกนซ้ำ`);
+  }
+  const four = Object.keys(ODD_SHARE), w = four.map(f => sum[f + '_width'] && sum[f + '_width'].median), seen = w.filter(x => x > 0);
+  if (seen.length < 4) out.push(`ไม่ได้ความกว้างของนิ้ว${four.filter((f, i) => !w[i]).map(f => TH[f].replace(/^นิ้ว/, '')).join(' ')} · กางนิ้วออกเล็กน้อยให้เห็นพื้นระหว่างนิ้ว`);
+  const ringed = four.filter(f => frames.filter(r => r.m._ring && r.m._ring[f]).length >= Math.max(2, 0.4 * frames.length));
+  if (ringed.length) out.push(`เห็นแหวนที่นิ้ว${ringed.map(f => TH[f].replace(/^นิ้ว/, '')).join(' ')} จึงวัดความกว้างนิ้วจากข้าง ๆ แหวนแทน · ถอดแหวนก่อนวัดความอ้วนนิ้ว`);
+  if (seen.length >= 3) {
+    const md = median(seen), odd = four.filter((f, i) => w[i] && !ringed.includes(f) && (w[i] / md < ODD_SHARE[f][0] || w[i] / md > ODD_SHARE[f][1]));
+    if (odd.length) out.push(`ความกว้างของนิ้ว${odd.map(f => TH[f].replace(/^นิ้ว/, '')).join(' ')}ดูผิดปกติเมื่อเทียบกับนิ้วอื่น มักเพราะเงาหรือลายของพื้น · เปลี่ยนเป็นพื้นสีเดียวที่ต่างจากสีมือ แล้วสแกนใหม่`);
+  }
   return out;
 }
 // The shape of the four fingers for the 3D hand (backlog E4-05), next to the summary as window.__result.shape: per

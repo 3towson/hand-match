@@ -4,7 +4,8 @@
 
 It draws a palm-up hand whose finger widths and creases are known, with the tracked joints put 7 mm too near the palm
 and 4 mm to one side (what the tracker does on real scans), and measures it with measureFrame and fingerShape
-(web/measure.js). The same hand with long nails (pale, sticking out past the flesh) must give the same lengths. Then:
+(web/measure.js). The same hand with long nails (pale, or painted red or pink, sticking out past the flesh) must give the same
+lengths, and with a ring on every finger the same widths. Then:
 no creases drawn, back of the hand, and typed-in values must give segments marked as estimated.
 Needs no scan and no internet. Exit code 1 on a failure. tools/test_manual.py covers the typed-in form itself.
 """
@@ -32,13 +33,16 @@ JS = '''([hand, opt]) => {
   [[1, 24, -22], [2, 40, -39], [3, 56, -55], [4, 70, -70]].forEach(p => put(...p)); put(0, 0, 0);
   for (const [n, [x, y, deg, L, w, end, mid]] of Object.entries(hand)) {
     if (opt.nail) {                                             // drawn first, so the flesh lies over its root
-      const a = deg * Math.PI / 180, u = [Math.sin(a), -Math.cos(a)]; g.strokeStyle = 'rgb(222,214,190)'; g.lineWidth = opt.nailWidth * w * s; g.lineCap = 'butt';
+      const a = deg * Math.PI / 180, u = [Math.sin(a), -Math.cos(a)]; g.strokeStyle = opt.polish || 'rgb(222,214,190)'; g.lineWidth = opt.nailWidth * w * s; g.lineCap = 'butt';
       g.beginPath(); g.moveTo(X(x + u[0] * (L - 6)), Y(y + u[1] * (L - 6))); g.lineTo(X(x + u[0] * (L + opt.nail)), Y(y + u[1] * (L + opt.nail))); g.stroke();
     }
     const a = deg * Math.PI / 180, u = [Math.sin(a), -Math.cos(a)], r = [-u[1], u[0]], at = (t, o = 0) => [x + u[0] * (L - t) + r[0] * o, y + u[1] * (L - t) + r[1] * o];
     both(c => { c.lineWidth = w * s; c.beginPath(); c.moveTo(X(x), Y(y)); const q = at(w / 2); c.lineTo(X(q[0]), Y(q[1])); c.stroke(); }, 16);
     if (opt.creases) for (const t of [end, mid - 2.2, mid + 2.2]) {
       const p = at(t, -0.47 * w), q = at(t, 0.47 * w); g.strokeStyle = 'rgb(160,112,95)'; g.lineCap = 'butt'; g.lineWidth = 1.2 * s; g.beginPath(); g.moveTo(X(p[0]), Y(p[1])); g.lineTo(X(q[0]), Y(q[1])); g.stroke();
+    }
+    if (opt.ring) {                                              // half way along the first segment, a little wider than the finger
+      const t = L - 0.55 * (L - mid - 7), p = at(t, -0.55 * w), q = at(t, 0.55 * w); g.strokeStyle = opt.ring; g.lineCap = 'butt'; g.lineWidth = 4 * s; g.beginPath(); g.moveTo(X(p[0]), Y(p[1])); g.lineTo(X(q[0]), Y(q[1])); g.stroke();
     }
     const id = FINGERS[n]; put(id[0], x, y); put(id[1], ...at(mid + 7, 4)); put(id[2], ...at(end + 7, 4)); put(id[3], ...at(6, 4));
   }
@@ -51,7 +55,7 @@ JS = '''([hand, opt]) => {
   if (frames[0].reject) return {reject: frames[0].reject};
   const sum = summarize(frames, opt.up);
   return {shape: fingerShape(frames, sum), length: Object.fromEntries(Object.keys(hand).map(n => [n, sum[n + '_length'] && sum[n + '_length'].median])), past: JOINT_PAST_CREASE,
-    hand: median(frames.map(r => r.m.hand_length)), nail: Object.fromEntries(Object.keys(hand).map(n => [n, median(frames.map(r => r.m._nail[n]))]))};
+    hand: median(frames.map(r => r.m.hand_length)), base: Object.fromEntries(Object.keys(hand).map(n => [n, median(frames.map(r => r.m[n + '_width']))])), ring: Object.keys(frames[0].m._ring || {}), nail: Object.fromEntries(Object.keys(hand).map(n => [n, median(frames.map(r => r.m._nail[n]))]))};
 }'''
 
 
@@ -86,11 +90,19 @@ def main():
             inside = [x for d, x in s['widths'] if w * 0.6 < d < mid]
             check(len(inside) >= 4 and all(abs(x - w) < 0.5 for x in inside), f'{f}: {len(inside)} widths, {min(inside):.1f}-{max(inside):.1f} mm, drawn {w}')
 
-        for nail, width in ((5, 0.45), (2.5, 0.7)):
-            q = pg.evaluate(JS, [HAND, {'creases': True, 'up': True, 'nail': nail, 'nailWidth': width}])
+        check(r['ring'] == [], 'no ring seen on bare fingers')
+        for name, colour in (('gold', 'rgb(190,152,70)'), ('silver', 'rgb(196,198,204)'), ('black', 'rgb(34,34,38)')):
+            q = pg.evaluate(JS, [HAND, {'creases': True, 'up': True, 'ring': colour}])
+            off = {f: (q['base'][f] or 0) - r['base'][f] for f in HAND}
+            check(sorted(q['ring']) == sorted(HAND) and all(abs(x) < 0.7 for x in off.values()), f'{name} rings seen, base widths ' + ', '.join(f'{x:+.2f}' for x in off.values()) + ' mm')
+
+        for nail, width, colour in ((5, 0.45, None), (2.5, 0.7, None), (5, 0.6, 'rgb(178,28,44)'), (5, 0.6, 'rgb(226,138,152)'), (9, 0.6, None), (9, 0.6, 'rgb(178,28,44)')):
+            q = pg.evaluate(JS, [HAND, {'creases': True, 'up': True, 'nail': nail, 'nailWidth': width, 'polish': colour}])
             off = {f: [q['length'][f] - r['length'][f], q['shape'][f]['seg'][2] - r['shape'][f]['seg'][2]] for f in HAND}
-            check(all(abs(x) < 0.4 for v in off.values() for x in v) and abs(q['hand'] - r['hand']) < 0.4,
-                  f'nails {nail} mm long: hand length {q["hand"] - r["hand"]:+.2f} mm, fingers ' + ', '.join(f'{v[0]:+.2f}' for v in off.values()))
+            check(all(abs(x) < (0.4 if nail < 6 else 0.6) for v in off.values() for x in v) and abs(q['hand'] - r['hand']) < 0.4,
+                  f'nails {nail} mm long{" " + colour if colour else ""}: hand length {q["hand"] - r["hand"]:+.2f} mm, fingers ' + ', '.join(f'{v[0]:+.2f}' for v in off.values()))
+            if nail > 6:                                     # past the rays' reach: the flesh is found all the same, the nail's own length is not
+                continue
             check(all(abs(x - nail) < 0.5 for x in q['nail'].values()), 'nails found: ' + ', '.join(f'{x:.1f}' for x in q['nail'].values()) + ' mm')
 
         for name, opt in (('no creases', {'creases': False, 'up': True}), ('back of the hand', {'creases': False, 'up': False})):

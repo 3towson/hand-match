@@ -61,10 +61,9 @@ const HandScan = (() => {
     let m = F[0].pts; for (let i = 0; i < 3; i++) { F.forEach(f => { f.t = turn(PALM.map(i => f.pts[i]), PALM.map(i => m[i])); }); m = avg(); }
     const set = (O, z) => { const x = [z[1], -z[0]], to = p => { const q = [p[0] - O[0], p[1] - O[1]]; return [q[0] * x[0] + q[1] * x[1], q[0] * z[0] + q[1] * z[1]]; }, from = p => [O[0] + p[0] * x[0] + p[1] * z[0], O[1] + p[0] * x[1] + p[1] * z[1]];
       for (const f of F) { f.on = P => to(f.t.on(f.to(P))); f.find = (p, h) => f.at(f.t.back(from(p)), h); } return to; };
-    // first by the tracked points: the crease that the hand length starts from, in the frames that saw that one
+    // first by the tracked points: the crease that the hand length starts from, at its place in every frame, also where only the frames together showed it
     let to = set([0, 0], [0, 1]);
-    for (const f of F) f.crease = f.r.m._hl_crease && Math.abs(f.r.m._hl_crease - sum._hl_flat) < 3;
-    const near = F.map(f => { const l = f.r.lines.find(q => /^Len/.test(q[2])); return l && f.crease ? f.on(to3d(l[0], f.hAt(l[0]), f.r.K, f.r.plane)) : null; }).filter(Boolean);
+    const near = F.map(f => { const q = f.r.m._place && f.r.m._place(sum._hl_flat); return q ? f.on(to3d(q, f.hAt(q), f.r.K, f.r.plane)) : null; }).filter(Boolean);
     if (near.length < 3) return null;
     const crease = [0, 1].map(k => median(near.map(p => p[k]))), z0 = unit2(v2(crease, m[9]));
     to = set(crease, z0);

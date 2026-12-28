@@ -135,15 +135,16 @@ def thickness(f, s, hand):
 
 class Scene:
     """A picture and a depth map: a table (dark, or `desk`) seen from above and tubes with an elliptic cross-section."""
-    desk = [22., 24, 28]
+    desk, flesh = [22., 24, 28], [196., 148, 122]
+    lamp = None                                               # ([x from, to], colour): a strip of the table lit by a lamp
 
     def __init__(self, dist, tilt, rng):
         x, y = np.meshgrid((np.arange(W) - K[2]) / K[0], (np.arange(H) - K[3]) / K[1])
         self.x, self.y, self.rng = x, y, rng
         self.table = dist / (1 + np.tan(np.radians(tilt)) * x)            # the table's depth at every pixel
-        self.z, self.skin = self.table.copy(), np.zeros((H, W))
+        self.z, self.skin, self.white = self.table.copy(), np.zeros((H, W)), np.zeros((H, W))
 
-    def tube(self, tip, direction, length, across, high, roll=0.0, lost=False):
+    def tube(self, tip, direction, length, across, high, roll=0.0, lost=False, nail=False):
         """across(s), high(s): full sizes sideways and towards the camera, s mm from the tip; roll turns it (degrees)."""
         d = np.array(direction, float) / np.linalg.norm(direction)
         e1 = np.cross([0, 0, 1], d); e1 /= np.linalg.norm(e1); e2 = np.cross(d, e1)
@@ -165,6 +166,7 @@ class Scene:
         hit = np.where((disc > 0) & (s > 0) & (s < length), z, np.inf)
         new = hit < self.z[i0:i1, j0:j1]
         self.skin[i0:i1, j0:j1][new] = 1
+        self.white[i0:i1, j0:j1][new] = nail
         if not lost:
             self.z[i0:i1, j0:j1][new] = hit[new]
 
@@ -173,7 +175,11 @@ class Scene:
         soft = np.asarray(Image.fromarray((self.skin * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.2))).astype(float)[..., None] / 255
         noise = self.rng.normal(0, 3, (H, W, 1))
         light, back = (lambda c: ((np.array(c) / 255 + .055) / 1.055) ** 2.4), (lambda x: 255 * (1.055 * x ** (1 / 2.4) - .055))     # a lens blurs light, not the stored numbers
-        rgb = np.clip(back(soft * light([196., 148, 122]) + (1 - soft) * light(Scene.desk)) + noise, 0, 255).astype(np.uint8)
+        table = np.broadcast_to(light(Scene.desk), (H, W, 3)).copy()
+        if self.lamp:
+            (a, b), colour = self.lamp; table[:, a:b] = light(colour)
+        flesh = np.where(self.white[..., None] > 0, light([246., 244, 234]), light(self.flesh))
+        rgb = np.clip(back(soft * flesh + (1 - soft) * table) + noise, 0, 255).astype(np.uint8)
         b = io.BytesIO(); Image.fromarray(rgb).save(b, 'JPEG', quality=92)
         z = np.asarray(Image.fromarray(self.z.astype(np.float32)).resize((DW, DH), Image.BILINEAR))
         z = z * (1 + self.rng.normal(0, 0.003)) + self.rng.normal(0, 1.0, z.shape)          # one distance error per frame, and speckle
@@ -189,12 +195,14 @@ FLAT_BOX, BOX = [[460, 1100], [460, 340], [1536, 340], [1536, 1100]], [[420, 900
 TOP = {'index': 60, 'middle': 47, 'ring': 25, 'little': 10, 'thumb': 78}                  # height of a finger's centre, hand on its edge
 
 
-def flat_frame(hand, rng, k, files, dist):
+def flat_frame(hand, rng, k, files, dist, nails=0):
     sc, lm, up = Scene(dist, rng.uniform(-3, 3), rng), [[0, 0, 0.9]] * 21, {'index': 8, 'middle': 8, 'ring': 7.5, 'little': 6.5}
     for i, (f, y, x) in enumerate((('index', -36, -62), ('middle', -11, -72), ('ring', 13, -64), ('little', 36, -44))):
         tip = np.array([x, y * hand['index'] / 19, dist - up[f]]); d = np.array([1, -0.06 * (i - 1.5), 0])
         sc.tube(tip, d, 100, lambda s, f=f: width(f, s, hand), lambda s, f=f: thickness(f, s, hand))
         d = d / np.linalg.norm(d)
+        if nails:
+            sc.tube(tip - d * nails, d, nails + 3, lambda s: 0 * s + 11, lambda s: 0 * s + 2, nail=True)
         for j, s in enumerate((88, 46, 24, 2)):
             lm[5 + 4 * i + j] = px(tip + d * s)
     tip = np.array([-2., -73 - 19 * hand['index'] / 19, dist - 26]); d = np.array([1, 0.75, 0]) / 1.25
@@ -220,7 +228,9 @@ def fan_frame(hand, rng, k, files, dist, roll, name='fan', ring=38):
 
 def left_frame(hand, f, rng, k, files, dist, roll, fault=None):
     """Hand on its edge, finger f bent at its knuckle to the left of the screen, the others up. fault: 'two' (a neighbour points left too),
-    'up' (none does), 'thumb' (so does the thumb, on top), 'half' (it is bent half way only), 'hangs' (the finger below it hangs down a little)."""
+    'up' (none does), 'thumb' (so does the thumb, on top), 'half' (it is bent half way only), 'hangs' (the finger below it hangs down a little),
+    'little' (it comes only 27 degrees, well away from the others), 'rest' (as far, but the next one hangs just behind it),
+    'lamp' (a lamp's reflection beside it, in a colour the old rule took for skin, and the finger has a long nail)."""
     sc, big = Scene(dist, rng.uniform(-3, 3), rng), hand['index'] / 19
     ways = {'index': (0, 0, 58, 82), 'middle': (5, 2, 46, 90), 'ring': (12, 5, 35, 84), 'little': (15, 12, 18, 66)}                      # turned, set back, height, length
     for g, (turn, back, up, length) in ways.items():
@@ -228,9 +238,18 @@ def left_frame(hand, f, rng, k, files, dist, roll, fault=None):
             turn = 34 if fault == 'half' else 66 if g == f else 48
         elif fault == 'hangs' and g == 'little':
             turn = 34
-        a = np.radians(turn + rng.uniform(-3, 3)); out = np.array([-np.cos(a), np.sin(a), 0])
+        few = fault in ('little', 'rest')
+        if few:
+            if g == 'little' and f != 'little':
+                continue                                      # tucked away under the hand
+            turn = 27 if g == f else 13 if fault == 'rest' else -10
+        a = np.radians(turn + rng.uniform(-3, 3) * (0.3 if few else 1)); out = np.array([-np.cos(a), np.sin(a), 0])
         tip = np.array([(20 + back) * big, -15 * big, dist - up * big + rng.uniform(-4, 4)]) + out * length * big
         sc.tube(tip, -out, length * big, lambda s, g=g: thickness(g, s, hand), lambda s, g=g: width(g, s, hand), roll)
+        if fault == 'lamp' and g == f:
+            sc.flesh, u = [246., 214, 190], int(px(tip)[0])
+            sc.lamp = [u - 150, u + 260], [160., 144, 131]
+            sc.tube(tip + out * 6 + np.array([-out[1], out[0], 0]) * 3, -out, 9, lambda s: 0 * s + 3, lambda s: 0 * s + 10, nail=True)
     sc.tube(np.array([24 * big, -15 * big, dist - 34 * big]), [1, 0, 0], 120, lambda s: 0 * s + 36 * big, lambda s: 0 * s + 68 * big)
     a = np.radians(75 if fault == 'thumb' else -25); out = np.array([-np.cos(a), np.sin(a), 0])                                          # the thumb, on top
     sc.tube(np.array([60 * big, -20 * big, dist - 84 * big]) + out * 60 * big, -out, 60 * big, lambda s: 0 * s + 18 * big, lambda s: 0 * s + 20 * big)
@@ -270,7 +289,7 @@ def recording(hand, seed, roll=0.0, wrong=None, dist=300, poses=POSES, desk=None
         for i in range(2):
             k, at = len(frames), dist * rng.uniform(.95, 1.05)
             if pose == 'flat':
-                frames.append(flat_frame(hand, rng, k, files, at + 20))
+                frames.append(flat_frame(hand, rng, k, files, at + 20, fault or 0))
             elif pose == 'print':
                 frames.append(print_frame(hand, rng, k, files, at, 0, 60) if fault == 'raised' else print_frame(hand, rng, k, files, at, fault or 0))
             else:
@@ -310,6 +329,9 @@ def simulated():
         left = {(name, roll): pool.submit(recording, hand, 60 + 10 * n + roll, roll, None, 300, POSES_18, desk) for n, (name, hand) in enumerate(HANDS.items()) for roll, desk in ((0, None), (15, LIGHT_DESK)) if roll == 0 or name == 'middle'}
         left_bad = pool.submit(recording, HANDS['middle'], 98, 0, {'left_index': 'two', 'left_middle': 'up', 'left_ring': 75, 'left_little': 'shaky'}, 300, POSES_18)
         left_half = pool.submit(recording, HANDS['middle'], 100, 0, {'left_ring': 'half', 'left_middle': 'hangs'}, 300, ['flat', 'left_ring', 'left_middle'])
+        left_few = pool.submit(recording, HANDS['middle'], 101, 0, {'left_index': 'little', 'left_middle': 'rest', 'left_ring': 'little', 'left_little': 'little'}, 300, ['flat', *LEFT])
+        left_rest = pool.submit(recording, HANDS['middle'], 102, 0, {'left_ring': 'rest'}, 300, ['flat', 'left_ring'])
+        left_lamp = pool.submit(recording, HANDS['middle'], 103, 0, {'flat': 5, **{p: 'lamp' for p in LEFT}}, 300, ['flat', *LEFT])
         left_thumb = pool.submit(recording, HANDS['middle'], 99, 0, {'left_middle': 'thumb', 'left_little': 'thumb'}, 300, ['flat', 'left_middle', 'left_little'])
         same = pool.submit(recording, HANDS['middle'], 97, 0, None, 300, ['flat'], SKIN_DESK)
         for (name, roll), job in made.items():
@@ -372,6 +394,17 @@ def simulated():
         pg = e.page(left_half.result()[0]); side = side_of(e.run(pg)); pg.close()
         most = furthest(side, HANDS['middle'])
         check('a ring finger bent half way, and a neighbour hanging down beside the pointing finger: measured', all(p['ok'] for p in side['poses']) and max(most[f, 'thickness'] for f in ('ring', 'middle')) < 0.6, [[p['why'] for p in side['poses']], most['ring', 'thickness'], most['middle', 'thickness']])
+        # from the first recordings of a second hand (2026-12-27): fingers that do not come far, and a lamp on a shiny mat beside long nails
+        pg = e.page(left_few.result()[0]); side = side_of(e.run(pg)); pg.close()
+        most = furthest(side, HANDS['middle'])
+        check('a ring or little finger that comes only 27 degrees, away from the others: measured', all(pose(side, p)['ok'] for p in ('left_ring', 'left_little')) and max(most[f, 'thickness'] for f in ('ring', 'little')) < 0.6, [[p['why'] for p in side['poses']], most.get(('ring', 'thickness'))])
+        check('   an index or middle finger only that far: refused', not any(pose(side, p)['ok'] for p in ('left_index', 'left_middle')), [p['why'] for p in side['poses']])
+        pg = e.page(left_rest.result()[0]); side = side_of(e.run(pg)); pg.close()
+        check('   fingers at rest, one just behind the other: refused', not pose(side, 'left_ring')['ok'] and 'ไม่เห็น' in pose(side, 'left_ring')['why'], pose(side, 'left_ring')['why'])
+        pg = e.page(left_lamp.result()[0]); side = side_of(e.run(pg)); pg.close()
+        most = furthest(side, HANDS['middle'])
+        check('a lamp on the mat and long nails: every pose taken, all counted from the end of the flesh', all(p['ok'] for p in side['poses']) and max(most[f, d] for f in FINGERS[:4] for d in ('thickness', 'width')) < 0.8,
+              [[p['why'] for p in side['poses']], {f'{f} {d}': round(most[f, d], 2) for f in FINGERS[:4] for d in ('thickness', 'width') if (f, d) in most}])
         files, _ = lying.result()
         pg = e.page(files); side = side_of(e.run(pg)); pg.close()
         check('the thumb laid on its side: refused at the first take', not pose(side, 'print')['ok'] and 'หันข้าง' in pose(side, 'print')['why'], pose(side, 'print')['why'])
@@ -525,13 +558,26 @@ def simulated():
               abs(v['index_thickness'] - t) < 1.5 and v['index_thickness2'] < 18 and np.pi * min(v['index_thickness'], 18.6) < v['index_circ'] < np.pi * max(v['index_thickness'], 18.6), v)
         shape = r['shape']['index']
         check('in the 3D hand\'s shape: thickness next to the widths, the rest kept', shape['length'] == 75 and shape['widths'] == [[5, 13]] and shape['thickness'][0][0] == 5 and .7 < shape['ratio'] < 1.2 and r['shape']['thumb']['widths'])
-        # the middle segment at the place the creases give: with the width there, and a long nail added to the way from the tip
+        # the middle segment at the place the creases give, with the width there; a long nail (left out on both sides) changes nothing
         r = pg.evaluate("""side => { const v = x => ({median: x, p25: x - .5, p75: x + .5, n: 9}), sum = {index_width2: v(18)}, shape = {index: {middle: 31, nail: 0, widths: [[25, 16], [30, 17], [35, 18]]}, ring: {middle: null, widths: []}};
           middleSpots(sum, shape); const w = sum.index_width2, a = applySide({...sum}, side, shape).index_thickness2.median, b = applySide({...sum}, side, {index: {...shape.index, nail: 4}}).index_thickness2.median;
-          return {w, a, b, at31: sideAt(side.fingers.index.thickness, 31, 0), at35: sideAt(side.fingers.index.thickness, 35, 0), ring: sum.ring_width2 === undefined}; }""", good)
-        check('the middle segment is measured between the creases, a long nail counted', abs(r['w']['median'] - 17.2) < 1e-6 and abs(r['w']['p75'] - 17.7) < 1e-6 and r['a'] == r['at31'] and r['b'] == r['at35'] and r['ring'], r)
+          return {w, a, b, at31: sideAt(side.fingers.index.thickness, 31, 0), ring: sum.ring_width2 === undefined}; }""", good)
+        check('the middle segment is measured between the creases, from the end of the flesh', abs(r['w']['median'] - 17.2) < 1e-6 and abs(r['w']['p75'] - 17.7) < 1e-6 and r['a'] == r['at31'] and r['b'] == r['at31'] and r['ring'], r)
         r = pg.evaluate(put, [good, False])['sum']
         check('thumb pose left out: no circumference from its thickness alone', 'thumb_circ' not in r and r['thumb_width']['median'] == 17)
+        r = pg.evaluate("""() => [true, false].map(est => { const v = x => ({median: x, p25: x, p75: x, n: 9});
+          return applySide({index_width: v(17), index_thickness: v(17)}, {fingers: {index: {ratio: .85, sets: 2, spread: 2, base: {width: 17, thickness: 14, est}}}}).index_circ; })""")
+        # the thickness at the base is taken where the scan took its width: seen there, or worked out for that very place, without a jump where the flat hand of the recording ends
+        q = pg.evaluate("""() => { const v = x => ({median: x, p25: x, p75: x, n: 9}), line = SIDE_AT.map(d => d <= 50 ? 10 + 0.1 * d : null), s = {ratio: .9, trend: [.6, .006], sets: 1, thickness: line, base: {at: 58, width: 17, thickness: 14, est: true}};
+          const at = base => applySide({index_width: v(17), index_thickness: v(17)}, {fingers: {index: s}}, {index: {base}}).index_thickness; return {seen: at(40), out: [56, 56.01].map(at), wide: applySide({index_width: v(17), index_thickness: v(17)}, {fingers: {index: {...s, base: {at: 60.51, width: null, thickness: null, est: false}}}}).index_thickness}; }""")
+        check('the base at the place of the scan\'s width: seen there, else from the ratio at that very place', abs(q['seen']['median'] - 14) < 1e-6 and not q['seen'].get('est') and abs(q['out'][0]['median'] - 17 * (.6 + .006 * 56)) < 1e-6 and q['out'][0].get('est')
+              and abs(q['out'][0]['median'] - q['out'][1]['median']) < .01 and abs(q['wide']['median'] - 17 * (.6 + .006 * 60.51)) < 1e-6, q)
+        # the thumb: at the place the scan found (sum._thumb_base), not at the recording's own guess, and never wider than there although the outline goes on into the hand
+        q = pg.evaluate("""() => { const v = x => ({median: x, p25: x, p75: x, n: 9}), w = SIDE_AT.map(d => d <= 55 ? 18 + Math.max(0, d - 40) * .3 : null), t = SIDE_AT.map(d => d <= 32.5 ? 18 : null), side = () => ({fingers: {thumb: {width: w, thickness: t, ratio: 1, sets: 1, base: {at: 54, width: 22.2, thickness: 22.2, est: true}}}}), s = side();
+          const a = applySide({thumb_width: v(17), _thumb_base: 41}, s, {}), b = applySide({thumb_width: v(17)}, side(), {}); return {w: [a, b].map(x => x.thumb_width.median), c: [a, b].map(x => x.thumb_circ.median), at: addSideShape({}, s).thumb.base}; }""")
+        check('the base of the thumb at the place the scan found', abs(q['w'][0] - 18.3) < 1e-6 and abs(q['c'][0] - np.pi * 18.3) < .01 and q['w'][1] == 22.2 and q['at'] == 41, q)
+        check('a thickness worked out, not seen: the circumference says so; its range is the one the thickness makes', r[0].get('est') and 'ประมาณ' in r[0]['how'] and not r[1].get('est') and 'ประมาณ' not in r[1]['how']
+              and all(2.7 < x['p75'] - x['p25'] < 3.2 for x in r), r)
         pg.close()
     print('all passed' if not fails else f'{len(fails)} failed')
     return bool(fails)

@@ -48,6 +48,18 @@ RESULT = r"""() => {
 }"""
 
 
+# What the wrist line and holes in the depth do. lines: how dark the lines are drawn; holes: [where on the way from the wrist to the middle knuckle, how many depth points wide]
+LINES = """([lines, frames, holes]) => {
+  const p = SIM.cases(1, {spread: 25, curl: 2, crease: 0.24, crease2: 0, ...lines}, 0)[0], h = SIM.build(p), R = SIM.rng(p.seed), sets = [null, ...holes].map(() => []);
+  for (let i = 0; i < frames; i++) { const f = SIM.render(h, SIM.camera(R), R), {w, h: tall, data} = f.depth;
+    [null, ...holes].forEach((hole, k) => { const d = data.slice(); if (hole) { const [t, n] = hole, q = lerp2(f.lm[0], f.lm[9], t), x = Math.floor(q[0] / f.W * w), y = Math.floor(q[1] / f.H * tall), a = n >> 1; for (let b = -a; b <= a; b++) for (let c = -a; c <= a; c++) d[(y + b) * w + x + c] = 0; }
+      const r = measureFrame(f.img, f.W, f.H, {w, h: tall, data: d}, null, f.K, f.lm, true); if (!r.reject) sets[k].push(Object.assign(r, {lm: f.lm, depthW: w, depthH: tall})); }); }
+  const sums = sets.map(rs => summarize(rs, true)), shape = fingerShape(sets[0], sums[0]); HandScan.add(shape, sums[0], sets[0]);
+  const four = ['index', 'middle', 'ring', 'little'], wide = four.map(f => sums[0][f + '_width'].median - h.truth[f + '_width']), spot = four.map(f => shape[f].base - h.base[f]);
+  return {wide, spot, thumb: sums[0]._thumb_base - h.base.thumb, off: sums[0]._hl_flat - h.truth.hand_length, own: sets[0].map(r => r.m._hl_crease).filter(x => x != null).map(x => x - sums[0]._hl_flat), averaged: !!sums[0]._crease.averaged, palm: !!shape.palm, drawn: [r => r, r => ({...r, m: {...r.m, _hl_crease: 6 + sums[0]._hl_flat}})].map(f => creaseLines(f(sets[0][0]), sums[0]).filter(l => /^Len/.test(l[2])).map(l => +l[2].slice(4) - sums[0]._hl_flat)), longer: sums.slice(1).map(s => s.hand_length.median - sums[0].hand_length.median)};
+}"""
+
+
 def one(n):
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
@@ -56,9 +68,13 @@ def one(n):
         port = serve(); pg.goto(f'http://127.0.0.1:{port}/index.html')
         for f in ('tools/sim_hand.js', 'web/hand3d.js'):
             pg.add_script_tag(url=f'/{f}')
-        for _ in range(FRAMES):
-            pg.evaluate(ONE_FRAME, n)
-        r = pg.evaluate(RESULT); b.close()
+        if isinstance(n, list):
+            r = pg.evaluate(LINES, n)
+        else:
+            for _ in range(FRAMES):
+                pg.evaluate(ONE_FRAME, n)
+            r = pg.evaluate(RESULT)
+        b.close()
         return n, r, errors
 
 
@@ -85,7 +101,7 @@ def main():
             fails.append(text)
     size = lambda v: sum(abs(x) for x in v) / len(v)
     with ThreadPoolExecutor(2) as ex:
-        made = []
+        made, lines = [], ex.map(one, ([{'palmLine': 0.16}, 6, []], [{'crease': 0.012}, 8, []], [{}, 6, [[0.34, 3], [0.34, 9], [0.02, 3]]]))
         for n, r, errors in ex.map(one, (0, 1, 3, 4)):
             who = f'simulated hand {n}'
             check(not errors, f'{who}: no page errors {errors or ""}')
@@ -103,6 +119,14 @@ def main():
             check(r['sleeve'][1][0] == 'scan' and abs(r['sleeve'][1][1]) < 6 and r['sleeve'][0][0] == 'estimate', f'{who}: with a sleeve the hand keeps its own form, the wrist {r["sleeve"][1][1]:+.1f} mm off (without knowing of it: usual palm)')
             check(r['wrong'] == ','.join(['estimate'] * 4), f'{who}: a palm that cannot be right is not used ({r["wrong"]})')
             made.append((n, r['value']))
+        (_, palm, e1), (_, faint, e2), (_, holes, e3) = lines
+        check(not e1 + e2 + e3, f'wrist lines and holes: no page errors {e1 + e2 + e3 or ""}')
+        check(abs(palm['off']) < 2 and palm['own'] and max(map(abs, palm['own'])) < 2 and palm['palm'], f'a line of the palm two thirds as dark: length {palm["off"]:+.1f} mm, the frames show the same line ({max(map(abs, palm["own"]), default=99):.1f} apart), own palm: {palm["palm"]}')
+        check(faint['averaged'] and abs(faint['off']) < 2 and faint['palm'], f'a crease only the frames together show: length {faint["off"]:+.1f} mm, own palm: {faint["palm"]}')
+        check(all(len(d) == 1 and abs(d[0]) < 1 for x in (palm, faint, holes) for d in x['drawn']), f'the picture shows the crease that the frames chose, also from a frame that saw another or none {[x["drawn"] for x in (palm, faint, holes)]}')
+        check(max(map(abs, holes['spot'])) < 2 and max(map(abs, holes['wide'])) < 0.8, f'base of the fingers, 10 mm above the web: found within {max(map(abs, holes["spot"])):.1f} mm, its width within {max(map(abs, holes["wide"])):.1f}')
+        check(abs(holes['thumb']) < 3, f'base of the thumb, 10 mm above the web beside it: {holes["thumb"]:+.1f} mm along the thumb')
+        check(max(map(abs, holes['longer'])) < 0.5, f'holes in the depth of the palm: the hand gets {", ".join(f"{x:+.1f}" for x in holes["longer"])} mm longer')
         if '--pictures' in sys.argv:
             pictures(sys.argv[sys.argv.index('--pictures') + 1], made)
     print('all passed' if not fails else f'{len(fails)} failed')

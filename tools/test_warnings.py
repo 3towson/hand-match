@@ -14,6 +14,12 @@ GOOD = {'hand_length': 180, 'hand_width': 80, 'palm_thickness': 28, 'index_width
 JS = '''([sum, opt]) => { const wrap = s => Object.assign(Object.fromEntries(Object.entries(s).map(([k, v]) => [k, v == null ? null : {median: v}])), {_cover: opt.cover ?? null, _down: false});
   const frames = Array.from({length: 12}, () => ({gap: opt.gap ?? 40, m: {_ring: opt.ring, _glare: opt.glare}}));
   return warnings(wrap(sum), frames, (opt.rounds || []).map(wrap), opt.before || []); }'''
+# whole scans of 12 frames a round, summarized as the app does: a hand width seen in few of them, and rounds whose index finger differs
+SCANS = '''() => { const frame = (w, i = 17) => ({tilt: 0, gap: 40, m: {hand_length: 174, _hl_crease: 168, _crease_cands: [{L: 168, rel: 1}], hand_width: w, index_width: i, middle_width: 18, ring_width: 17, little_width: 15}});
+  const round = (w, n, i) => Array.from({length: 12}, (_, k) => frame(k < n ? w : null, i)), sum = (...a) => summarize(round(...a), true), warn = n => warnings(sum(88, n), round(88, n), null, []);
+  const c = combineRounds([16, 16, 18].map(i => sum(88, 12, i)));
+  return {few: [1, 4].map(warn), enough: [5, 12].flatMap(warn), rounds: combineRounds([sum(88, 12), sum(91, 1)]).hand_width.median, thin: warnings(combineRounds([sum(88, 1), sum(88.4, 2)]), [], null, []), most: warnings(combineRounds([sum(88, 7), sum(88, 1), sum(null, 0)]), [], null, []), two: warnings(combineRounds([sum(88, 12), sum(88, 1)]), [], null, []),
+    circ: c.index_circ.median / c.index_width.median / Math.PI - CIRC_K}; }'''
 # a wrist from the fingers' side up the arm, one colour every 0.5 mm; from `at` mm on another colour, `high` above the table
 WRIST = '''([skin, other, at, high]) => coverStart(Array.from({length: 129}, (_, i) => i / 2 < at ? [...rgb2lab(...skin.map(v => v * (1 - 0.0006 * i))), 40] : [...rgb2lab(...other), high]))'''
 SKIN = [205, 160, 135]
@@ -55,6 +61,10 @@ def main():
                 ('two finger widths missing', 'กลาง นาง', warn({'middle_width': None, 'ring_width': None}))):
             check(len(got) == 1 and word in got[0], f'{name}: {got}')
         check(warn({'palm_thickness': 23}, before=near[:1]) == [], 'one scan before is too few to compare with')
+        r = pg.evaluate(SCANS)
+        check(all(len(x) == 1 and 'เฟรม' in x[0] for x in [*r['few'], r['thin'], r['most']]) and not r['enough'] + r['two'], f'hand width missing in most frames is said, also when one round of three has enough: {r["few"]}, {r["thin"]}, {r["most"]}; else not: {r["enough"]}, {r["two"]}')
+        check(r['rounds'] == 88, f'a round with the hand width in one frame does not count beside a full one: {r["rounds"]}')
+        check(abs(r['circ']) < 1e-9, f'rounds that differ: circumference and width come from the same ones ({r["circ"]:+.3f})')
 
         for name, other, at, high, want in (('bare', SKIN, 99, 40, -1), ('black cuff', [36, 38, 46], 30, 45, 60), ('white cuff', [206, 204, 200], 30, 45, 60), ('khaki cuff', [128, 118, 84], 30, 45, 60), ('a cuff of the skin\'s own colour, which cannot be told', [196, 154, 130], 30, 45, -1),
                                             ('the strip leaves the arm', [58, 60, 66], 30, 0, -1), ('a soft shadow', [178, 139, 117], 30, 40, -1)):

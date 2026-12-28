@@ -46,12 +46,20 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     /// "skipped". The zone is where the phone was in the last frame with the table found (for "no hand" too).
     private var skipped: [String: Int] = [:]
     private var lastZone: Zone = .center
-    /// Palm brightness (0-255, camera luminance around the palm centre) below which the wrist crease is lost: on the
-    /// owner's scans the crease was found in 4 of 23 frames at 138 and in most frames from 154 up.
-    static let minBrightness = 150.0
+    /// Palm brightness (0-255, the camera's own luminance around the palm centre) below which no frame is kept, for the wrist crease.
+    /// `SteadyLight` brightens the picture towards 140 first; this is for where it cannot. 12 scans made darker, on their own table and
+    /// on a white one: hand length in all that had it down to 110 (on white to 104), one lost at 95. It was 150 until version 24.1, set on 2026-12-17 from
+    /// numbers read off the saved JPEGs, which say about 10 more, and before the crease was looked for in all frames together.
+    static let minBrightness = 110.0
     /// Over this the skin is bleached and the crease is gone too (sun, or the torch close by). The brightest of 93 real scans had 229.
     static let maxBrightness = 243.0
     private var brightness: Double? = nil
+    private var brightnessTime: TimeInterval = 0   // of the picture it was read from
+    /// Too dark for the wrist crease, and the camera cannot make up for it (or not yet tried: then `light.brightening` says to wait).
+    private var tooDark: Bool { !light.brightening && brightness.map { $0 < ScanModel.minBrightness } ?? false }
+    private var darkHint: String {
+        torchOn ? "ฝ่ามือยังมืดไป ขยับให้พ้นเงาตัวเองและเงามือถือ หรือปูแผ่นสีเข้มรองมือ" : "มืดไป รอยพับข้อมือจะไม่ชัด กดปุ่ม ไฟฉาย หรือเปิดไฟห้อง"
+    }
     /// The table has nearly the hand's own colour: hand width comes out 1-1.6 mm too large and the fingers cannot be measured from the
     /// side (2026-12-25). A warning only: hand length holds up.
     @Published private(set) var tableLikeSkin = false
@@ -133,7 +141,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     func start() {
         guard !scanning, template != nil else { return }
         do { writer = try ScanWriter() } catch { message = "บันทึกไฟล์ไม่ได้: \(error.localizedDescription)"; return }
-        if let b = brightness, b < ScanModel.minBrightness, !torchOn { setTorch(true) }   // too dark for the crease
+        if tooDark, !torchOn { setTorch(true) }   // too dark for the crease
         saved = 0
         round = 1
         roundSaved = 0
@@ -195,7 +203,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         guard !busy, t - lastTime >= 0.12, viewportSize.width > 0 else { return }
         busy = true
         lastTime = t
-        light.look(at: t, saving: scanning && !betweenRounds)
+        light.look(at: t, palm: brightness.map { (light: $0, at: brightnessTime) }, saving: scanning && !betweenRounds)
         let image = frame.capturedImage
         let W = CGFloat(CVPixelBufferGetWidth(image)), H = CGFloat(CVPixelBufferGetHeight(image))
         let display = frame.displayTransform(for: .portrait, viewportSize: viewportSize)
@@ -208,6 +216,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 self.brightness = shine
+                self.brightnessTime = t
                 self.note(gap)
                 self.handle(frame: frame, hand: hand, edge: edge, triedEdge: wantEdge && hand != nil, W: W, H: H, display: display)
                 self.busy = false
@@ -601,7 +610,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         else if !rightSide { problem = sideHint }
         else if !spreadOK { problem = spreadHint }
         else if guide == nil { problem = "ส่ายมือถือช้า ๆ ให้ระบบเห็นพื้นโต๊ะ" }
-        else if let b = brightness, b < ScanModel.minBrightness, !torchOn { problem = "มืดไป รอยพับข้อมือจะไม่ชัด กดปุ่ม ไฟฉาย หรือเปิดไฟห้อง" }
+        else if tooDark { problem = darkHint }
         else if let b = brightness, b > ScanModel.maxBrightness { problem = "แสงจ้าไป รอยพับข้อมือจะไม่เห็น หลบแดด หรือปิดไฟฉาย" }
         else { problem = nil }
 
@@ -630,7 +639,8 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         guard straight else { skip("fingers bent"); message = "เหยียดนิ้วให้ตรง และให้มือนิ่ง"; return }
         guard rightSide else { skip("wrong side up"); message = sideHint; return }
         guard spreadOK else { skip("fingers spread"); message = spreadHint; return }
-        if let b = brightness, b < ScanModel.minBrightness { skip("too dark"); message = "มืดไป เปิดไฟฉายหรือไฟห้องให้สว่างขึ้น"; return }
+        if light.brightening { skip("light settling"); message = "กำลังปรับแสงให้ฝ่ามือ ถือนิ่ง ๆ"; return }
+        if tooDark { skip("too dark"); message = darkHint; return }
         guard case .normal = frame.camera.trackingState else { skip("phone moving fast"); message = "ขยับมือถือช้าลง"; return }
         guard let g = guide else { skip("no table"); message = "ส่ายมือถือช้า ๆ ให้ระบบเห็นพื้นโต๊ะ"; return }
         if let lift = palmHeight(frame: frame, hand: hand, W: W, H: H), lift > 0.06 {
@@ -645,7 +655,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
             message = String(format: "ถือมือถือให้ตรงเหนือมือ ตอนนี้เอียง %.0f°", g.tilt)
             return
         }
-        if let w = writer, w.inFlight < 2, frame.timestamp - lastSaveTime > 0.25, w.add(frame: frame, hand: hand, round: round) {
+        if let w = writer, w.inFlight < 2, frame.timestamp - lastSaveTime > 0.25, w.add(frame: frame, hand: hand, round: round, extra: seenLight) {
             saved += 1
             roundSaved += 1
             lastSaveTime = frame.timestamp
@@ -664,6 +674,13 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
             return
         }
         message = outlineHint ?? "รอบ \(round)/\(ScanModel.rounds): ถือนิ่ง ๆ ไว้ ตรงเหนือมือ"
+    }
+
+    /// For a frame's entry in manifest.json: what the palm read when it was kept, and how much the picture was brightened for it (EV).
+    private var seenLight: [String: Any] {
+        var out: [String: Any] = ["lift": Double(light.lift)]
+        if let b = brightness { out["palm"] = b }
+        return out
     }
 
     private func skip(_ reason: String) {

@@ -20,9 +20,15 @@ const SIDE_LEFT = {left_index: 'index', left_middle: 'middle', left_ring: 'ring'
 // Degrees from the top of the screen from which on a finger points to the left, and how far behind it one is that only hangs down beside it. In three
 // rounds the finger asked for pointed 57-71, once a ring finger 33: measured all the same (within 0.7 mm of the next take at 61). The others up to 19, a ring
 // finger to 25. A thumb is only refused from SIDE_THUMB_LEFT on: right ones lean up to 15, the wrong ones 71-87.
-const SIDE_LEFTWARDS = 30, SIDE_HANGS = 25, SIDE_THUMB_LEFT = 40;
+// A second hand's ring finger comes no farther than 25-29 (2026-12-27, 8 takes; the same thickness as at 85, within 0.6 mm), but stands 33 away from the next
+// finger. Fingers at rest hang down one little behind the other, so for the ring and little finger one counts from SIDE_LEAST on when it stands SIDE_HANGS away from the others, and when
+// nothing of the hand reaches farther left: beside a finger that does point left, but was not found, the next one hangs down as far.
+const SIDE_LEFTWARDS = 30, SIDE_LEAST = 24, SIDE_HANGS = 25, SIDE_THUMB_LEFT = 40;
 // Sizes are taken at fixed distances from the fingertip (mm), so that width and thickness belong to the same spot.
 const SIDE_AT = Array.from({length: 31}, (_, i) => 5 + 2.5 * i);
+// Every size counts from the end of the flesh. Seen from the side a long nail is a thin strip beyond it, 2-4 mm; a fingertip has SIDE_FLESH of the finger's
+// own thickness within 1.5 mm of its end, on a small, thin hand too.
+const SIDE_FLESH = 0.4, SIDE_NAIL_MIN = 1.5;                          // mm of nail that are left out; a rounded tip alone can come to 1
 const SIDE_JUMP = 1.5;        // mm between two neighbouring spots; a finger itself changes by up to 1.2 (the thumb's pad)
 // Whether the outline has left the finger at a spot: no size before it, a jump, or (past the pad) a sudden narrowing, which is
 // the narrow gap beside the next finger, not this one.
@@ -47,10 +53,10 @@ const SIDE_PRINT = 9.5;                                               // mm: the
 // both are the same size. One hand so far: right poses 0.85-0.89 (little finger 0.92-0.97), wrong ones 0.92-1.02 (1.08-1.17).
 // Between SIDE_MAYBE and SIDE_NAIL the fist decides: standing on its edge it was 59-72 mm high, lying 49-53. The thumb is
 // nearly as thick as it is wide and lies on the fist, where LiDAR is good. A second hand (2026-12-26) has round thumbs, 1.05-1.10 beside a long
-// nail and 1.0 behind it, and had 17 right takes refused: a round thumb and one seen from its side cannot be told apart by size. So up to
+// nail and 1.0 behind it, and had 17 right takes refused (1.12 on 2026-12-27): a round thumb and one seen from its side cannot be told apart by size. So up to
 // SIDE_ROUND the first take is refused with a request to look at the nail, and the next one is believed.
 const SIDE_NAIL = {index: 0.95, middle: 0.95, ring: 0.95, little: 0.985, thumb: 0.97}, SIDE_MAYBE = 0.91;
-const SIDE_ROUND = 1.12;
+const SIDE_ROUND = 1.15;
 // On the flat hand the thumb's thickness is seen free of the web up to about here (mm from its tip); behind it a thumb goes on as thick for its
 // width as at the last three spots before.
 const SIDE_WEB = 32.5;
@@ -89,7 +95,9 @@ function sideEdge(img, W, H, p, d, reach) {
   let c = Math.max(0, k - 16);
   while (c < v.length && v[c] >= half) c++;
   if (c === v.length) return null;
-  return c === 0 ? 0 : 0.5 * (c - 1 + (v[c - 1] - half) / Math.max(1e-6, v[c - 1] - v[c]));
+  if (c === 0) return 0;
+  const part = (v[c - 1] - half) / Math.max(1e-6, v[c - 1] - v[c]);
+  return part < -16 ? null : 0.5 * (c - 1 + part);                 // darker than half way before that, and level: no edge here (the line through two points ran off by thousands)
 }
 // How a picture is read: {skin(x, y): is this pixel skin?, edge(p, d, reach): as sideEdge}.
 // On a dark table by the red channel alone, as before version 14. On any other (the owner's light desk refused 19 of 19 flat hands,
@@ -98,10 +106,7 @@ function sideEdge(img, W, H, p, d, reach) {
 // `lies`: the finger measured touches the table.
 // null when the two cannot be told apart.
 function sideColours(img, W, H, depth, K, pl, box, flat, lies) {
-  const lab = (x, y) => {                                              // the mean of 2 x 2 pixels
-    const j = Math.min(W - 2, Math.max(0, x | 0)), i = Math.min(H - 2, Math.max(0, y | 0)), o = (i * W + j) * 4, q = o + W * 4;
-    return rgb2lab((img[o] + img[o + 4] + img[q] + img[q + 4]) / 4, (img[o + 1] + img[o + 5] + img[q + 1] + img[q + 5]) / 4, (img[o + 2] + img[o + 6] + img[q + 2] + img[q + 6]) / 4);
-  };
+  const lab = sideLab(img, W, H);
   const high = (x, y) => { const j = Math.floor(x / W * depth.w), i = Math.floor(y / H * depth.h), Z = depth.data[i * depth.w + j]; return Z > 100 && Z < 900 ? dot(pl.n, ray(x, y, K)) * Z + pl.d : null; };
   const xs = box.map(q => q[0]), ys = box.map(q => q[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
   const skin = [], table = [], bones = [];
@@ -174,9 +179,52 @@ function sideColours(img, W, H, depth, K, pl, box, flat, lies) {
     }
     return last + 0.5;
   };
-  return {skin: isSkin, edge, gap};
+  return {lab, skin: isSkin, edge, gap};
 }
-const sideDark = (img, W, H) => ({skin: (x, y) => { const o = (y * W + x) * 4; return img[o] > 95 && img[o] - img[o + 2] > 25; }, edge: (p, d, reach) => sideEdge(img, W, H, p, d, reach)});
+const sideLab = (img, W, H) => (x, y) => {                              // the mean of 2 x 2 pixels
+  const j = Math.min(W - 2, Math.max(0, x | 0)), i = Math.min(H - 2, Math.max(0, y | 0)), o = (i * W + j) * 4, q = o + W * 4;
+  return rgb2lab((img[o] + img[o + 4] + img[q] + img[q + 4]) / 4, (img[o + 1] + img[o + 5] + img[q + 1] + img[q + 5]) / 4, (img[o + 2] + img[o + 6] + img[q + 2] + img[q + 6]) / 4);
+};
+// In a picture where the lamp makes the hand very bright (its red over SIDE_BRIGHT) two more things hold, both from 2026-12-27: skin washed out to white is
+// skin still, and a shiny mat beside the hand is lit up in the hand's colour. There a pixel darker than the hand has to be as red as skin in the shade: over 0.16 of
+// its light (skin 0.17-0.28 on nine such recordings, the lit mat 0.08-0.16). In darker pictures the two are not told apart that way, and need not be.
+const SIDE_BRIGHT = 210, SIDE_WASHED = 230;
+function sideRed(img, W, H, box) {
+  const plain = (r, g, b) => r > 95 && r - b > 25;
+  if (!box) return {is: plain};
+  const xs = box.map(q => q[0]), ys = box.map(q => q[1]), v = [];
+  const x0 = Math.max(0, (Math.min(...xs) + Math.max(...xs)) / 2) | 0, x1 = Math.min(W - 1, Math.max(...xs)), y1 = Math.min(H - 1, Math.max(...ys));
+  for (let y = Math.max(0, Math.min(...ys)) | 0; y < y1; y += 9) for (let x = x0; x < x1; x += 9) { const o = (y * W + x) * 4; if (plain(img[o], img[o + 1], img[o + 2])) v.push(img[o]); }
+  const level = v.length > 50 ? median(v) : 0;
+  return level <= SIDE_BRIGHT ? {is: plain} : {bright: true, is: (r, g, b) => r > SIDE_WASHED || (plain(r, g, b) && (r > 0.85 * level || r - g > 0.16 * r))};
+}
+// sideEdge in such a bright picture. It looks for the dark beside the finger, and a lit mat is none: there the finger ends where the colours stop being skin.
+function sideEdgeLit(img, W, H, is, p, d, reach) {
+  const dark = sideEdge(img, W, H, p, d, reach), c = [], on = [];
+  for (let t = 0; t < reach; t += 0.5) {
+    const m = [0, 0, 0];
+    for (const side of [-2.5, 0, 2.5]) {                              // a mean along the edge: less of the mat's grain
+      const x = Math.min(W - 1.001, Math.max(0, p[0] + d[0] * t - d[1] * side)), y = Math.min(H - 1.001, Math.max(0, p[1] + d[1] * t + d[0] * side));
+      const j = x | 0, i = y | 0, fx = x - j, fy = y - i, o = (i * W + j) * 4, q = o + W * 4;
+      for (let k = 0; k < 3; k++) m[k] += (img[o + k] * (1 - fx) * (1 - fy) + img[o + 4 + k] * fx * (1 - fy) + img[q + k] * (1 - fx) * fy + img[q + 4 + k] * fx * fy) / 3;
+    }
+    c.push(m[0]); on.push(is(...m));
+  }
+  const k = on.findIndex((x, i) => !x && i + 8 <= on.length && on.slice(i, i + 8).filter(y => !y).length >= 7);
+  if (dark != null && (k < 0 || dark <= 0.5 * k + 2)) return dark;     // dark beside it, or its own shadow: as in any other picture
+  if (k < 8) return null;
+  const table = median(c.slice(k + 4, k + 28)), half = fromLight((toLight(median(c.slice(Math.max(0, k - 28), Math.max(1, k - 12)))) + toLight(table)) / 2);
+  let e = Math.max(0, k - 16);
+  while (e > 0 && c[e] < half) e--;                                 // the side of a finger turns dark before it ends
+  while (e < c.length && c[e] >= half) e++;
+  return e === c.length || e > k + 8 ? 0.5 * k : e === 0 ? 0 : 0.5 * (e - 1 + (c[e - 1] - half) / Math.max(1e-6, c[e - 1] - c[e]));
+}
+// box: the frame on the screen for a finger seen from the side, null for a hand or thumb that shows its nails from above or below, where white is nail.
+const sideDark = (img, W, H, box) => {
+  const {is, bright} = sideRed(img, W, H, box);
+  return {lit: !!bright, lab: sideLab(img, W, H), skin: (x, y) => { const o = (y * W + x) * 4; return is(img[o], img[o + 1], img[o + 2]); },
+    edge: bright ? (p, d, reach) => sideEdgeLit(img, W, H, is, p, d, reach) : (p, d, reach) => sideEdge(img, W, H, p, d, reach)};
+};
 // From a rough tip, direction u (towards the tip) and half width (px): the finger's axis and tip from its own outline.
 function sideOutline(edge, tip, u, half0) {
   u = unit2(u);
@@ -204,6 +252,27 @@ function sideOutline(edge, tip, u, half0) {
   }
   return {tip, u};
 }
+// The tip moved back to where the flesh ends, for a finger seen from the side (flat: false) or on the flat hand, palm up. o: from sideOutline, which ends with
+// a long nail, on a bright mat even beyond it; in other pictures of the same finger it left the nail out. depth(q): distance of the finger's middle.
+function sideFlesh(look, skin, K, o, half, depth, flat) {
+  if (!o || !skin) return o;
+  const {tip, u} = o, n = [-u[1], u[0]], px = K[0] / depth(tip), at = (mm, k) => [tip[0] - u[0] * mm * px + n[0] * k * half, tip[1] - u[1] * mm * px + n[1] * k * half];
+  const back = mm => ({tip: at(mm, 0), u});
+  if (flat) { const r = fleshEnd((s, e) => at(-e / px, 2 * s), 0, flat.high, look.lab, K, flat.pl); return r && r.nail >= NAIL_MIN ? back(r.nail) : o; }
+  const thick = mm => Math.max(...[0, 0.4, -0.4, 0.8, -0.8].map(k => {
+    const q = at(mm, k); if (!skin.is(q[1] / skin.S | 0, q[0] / skin.S | 0)) return 0;
+    const a = look.edge(q, n, 2.2 * half), c = look.edge(q, [-n[0], -n[1]], 2.2 * half); return a == null || c == null ? 0 : (a + c) / px; }));
+  for (let mm = 0.5, run = 0; mm <= 30; mm += 0.5) {
+    run = thick(mm) >= SIDE_FLESH * 2 * half / px ? run + 1 : 0;
+    if (run === 4) return mm - 2.5 >= SIDE_NAIL_MIN ? back(mm - 2.5) : o;     // four in a row: thick enough from mm - 1.5 on, the flesh begins 1 mm before that
+  }
+  return o;
+}
+// A finger seen from the side: its axis and the end of its flesh. The nail goes first, it would turn the axis.
+function sideStart(look, skin, K, start, depth) {
+  const flesh = sideFlesh(look, skin, K, start, start.half, depth);
+  return sideFlesh(look, skin, K, sideOutline(look.edge, flesh.tip, flesh.u, start.half), start.half, depth);
+}
 // Finger poses: the hand tracker is no help with a hand seen from the side, so the fingers are found in the skin itself.
 // Skin is told from the table by its colour: on the first real recording the striped desk beyond the mouse pad was as
 // bright as skin, and 8 right poses were refused because its edge was taken for the fingertip.
@@ -225,7 +294,11 @@ function sideSkin(look, W, H, box) {
     if (n > 600 && (!best || n > best.n)) best = {n, id};             // 600 cells: about a fingertip and a half
     if (id > 250) return null;
   }
-  return best && {S, w, h, x0, x1, is: (i, j) => i >= 0 && i < h && j >= 0 && j < w && seen[i * w + j] === best.id};
+  const is = (i, j) => i >= 0 && i < h && j >= 0 && j < w && seen[i * w + j] === best.id;
+  // whether more than a speck of the hand lies farther left on the screen than y (image pixels)
+  // (the wrist's end of the frame is left out: there a wooden desk can join the hand)
+  const beyond = y => { let n = 0; for (let i = Math.ceil(y / S); i <= y1; i++) for (let j = x0; j <= x1 - (x1 - x0) / 4; j++) if (is(i, j)) n++; return n > 20; };
+  return best && {S, w, h, x0, x1, is, beyond};
 }
 // One straight finger, the others curled: the hand's end nearest the top of the screen (small image x).
 function sideRoughTip(s) {
@@ -265,17 +338,21 @@ function sideTips(s) {
     let top = true;
     for (let i = Math.max(0, a - R); top && i <= Math.min(h - 1, a + R); i++) for (let j = Math.max(0, b - R); j <= Math.min(w - 1, b + R); j++) if (is(i, j) && far[i * w + j] > far[o]) { top = false; break; }
     if (!top) continue;
-    // the skin within 27 cells of the tip, in slices across: its middle and size 11 and 25 cells down
-    const near = new Set([o]), todo = [o], slice = {11: [0, 0, 0], 25: [0, 0, 0]};
-    while (todo.length) {
-      const q = todo.pop(), c = q / w | 0, d = q - c * w, back = (far[o] - far[q]) / 5;
-      for (const [k, v] of Object.entries(slice)) if (Math.abs(back - k) <= 2) { v[0]++; v[1] += c; v[2] += d; }
-      for (const [e, g] of around.slice(0, 4)) { const n = (c + e) * w + d + g; if (is(c + e, d + g) && !near.has(n) && far[n] >= far[o] - 135) { near.add(n); todo.push(n); } }
-    }
-    const [p, q] = [slice[11], slice[25]].map(v => ({size: v[0] / 4.6, at: [(v[2] / v[0] + 0.5) * S, (v[1] / v[0] + 0.5) * S]}));      // a slice 2 cells to either side
+    // the skin near the tip, in slices across: its middle and size k cells down
+    const slices = (...ks) => {
+      const near = new Set([o]), todo = [o], sum = ks.map(() => [0, 0, 0]), deep = 5 * (ks[1] + 2);
+      while (todo.length) {
+        const q = todo.pop(), c = q / w | 0, d = q - c * w, back = (far[o] - far[q]) / 5;
+        ks.forEach((k, i) => { if (Math.abs(back - k) <= 2) { const v = sum[i]; v[0]++; v[1] += c; v[2] += d; } });
+        for (const [e, g] of around.slice(0, 4)) { const n = (c + e) * w + d + g; if (is(c + e, d + g) && !near.has(n) && far[n] >= far[o] - deep) { near.add(n); todo.push(n); } }
+      }
+      return sum.map(v => ({size: v[0] / 4.6, at: [(v[2] / v[0] + 0.5) * S, (v[1] / v[0] + 0.5) * S]}));      // a slice 2 cells to either side
+    };
+    let k = 11, [p, q] = slices(11, 25);
+    if (p.size <= 7 || (p.size < 9 && p.size < 0.7 * q.size)) [k, p, q] = [19, ...slices(19, 33)];      // a long nail seen from the side: the finger begins farther down
     if (!(p.size > 7 && p.size < 28 && q.size > 7 && q.size < 32)) continue;                                                      // not a finger: too thick, or an edge of the palm
     const u = unit2(v2(q.at, p.at));
-    tips.push({a, b, tip: [p.at[0] + u[0] * 11 * S, p.at[1] + u[1] * 11 * S], u, half: p.size * S / 2, turn: Math.atan2(u[1], -u[0]) * 180 / Math.PI, at: p.at});
+    tips.push({a, b, tip: [p.at[0] + u[0] * k * S, p.at[1] + u[1] * k * S], u, half: p.size * S / 2, turn: Math.atan2(u[1], -u[0]) * 180 / Math.PI, at: p.at});
   }
   return tips;
 }
@@ -288,8 +365,9 @@ function sideFan(tips, W, H, depth, K, pl, span) {
   return {...(bent[0] && bent[0].turn > 60 ? {little: bent[0]} : {}), ...(bent[1] && bent[0].turn - bent[1].turn > 25 && bent[1].turn > SIDE_BENT + 4 ? {ring: bent[1]} : {})};
 }
 // The fingers that point to the left of the screen. The thumb, highest of all, may point there too: it is left out when a lower finger does.
-function sideLeftwards(tips, from, W, H, depth, K, pl, span) {
-  const left = tips.filter(t => t.turn > from && t.turn < 150), low = left.filter(t => sideHigh(t.at, W, H, depth, K, pl) < 1.15 * (span || SIDE_SPAN)), all = low.length ? low : left;
+function sideLeftwards(tips, from, least, W, H, depth, K, pl, span, skin) {
+  const apart = t => { const next = tips.filter(q => q.turn < t.turn).map(q => t.turn - q.turn); return next.length > 0 && Math.min(...next) > SIDE_HANGS && !skin.beyond(t.tip[1] + t.half); };
+  const left = tips.filter(t => (t.turn > from || (t.turn > least && apart(t))) && t.turn < 150), low = left.filter(t => sideHigh(t.at, W, H, depth, K, pl) < 1.15 * (span || SIDE_SPAN)), all = low.length ? low : left;
   return all.filter(t => t.turn > Math.max(...all.map(q => q.turn)) - SIDE_HANGS);
 }
 function fitLine(x, y) {                                         // y = a + b x, least squares
@@ -377,32 +455,38 @@ function measureSideFrame(img, W, H, depth, K, fr, span) {
   // how many of the fingers this pose is for have sizes enough
   const asked = flat ? ['index', 'middle', 'ring', 'little'] : fr.pose === 'fan' ? ['ring', 'little'] : [fr.pose === 'print' ? 'thumb' : SIDE_LEFT[fr.pose] || fr.pose];
   const found = r => asked.filter(f => r.views[f] && r.views[f].w.filter(x => x != null).length >= (f === 'thumb' ? 6 : 8)).length;
-  const first = table.dark ? sideMeasure(sideDark(img, W, H), W, H, depth, K, table.plane, fr, span) : null;
-  if (first && found(first) === asked.length) return first;
+  const first = table.dark ? sideMeasure(sideDark(img, W, H, flat || fr.pose === 'print' ? null : fr.box), W, H, depth, K, table.plane, fr, span) : null;
+  // a thumb seen only near its tip: perhaps the other way of telling skin from table follows it to its base
+  const whole = r => fr.pose !== 'print' || (r.views.thumb && r.views.thumb.w.some((x, k) => x != null && SIDE_AT[k] >= SIDE_THUMB_SEEN));
+  if (first && found(first) === asked.length && whole(first)) return first;
   // no dark table, or one that is dark only in places (a pattern, a mat's edge)
   const look = sideColours(img, W, H, depth, K, table.plane, fr.box, flat ? lm : null, flat || fr.pose === 'print');
   if (look && look.gap < NEAR_SKIN && (!first || !found(first))) return {error: SIDE_NEAR, gap: look.gap};
   const second = look && sideMeasure(look, W, H, depth, K, table.plane, fr, span);
   if (!first && !second) return {error: 'แยกมือจากโต๊ะไม่ได้'};
-  return second && (!first || found(second) > found(first)) ? {...second, colours: true, gap: look.gap} : first;
+  return second && (!first || found(second) > found(first) || (found(second) === found(first) && !whole(first) && whole(second))) ? {...second, colours: true, gap: look.gap} : first;
 }
 function sideMeasure(look, W, H, depth, K, pl, fr, span) {
   const flat = fr.pose === 'flat', lm = fr.lmc || [], out = {};
-  const {edge} = look, skin = sideSkin(look, W, H, fr.box), tips = skin ? sideTips(skin) : [], one = SIDE_LEFT[fr.pose], left = one || fr.pose === 'print' ? sideLeftwards(tips, one ? SIDE_LEFTWARDS : SIDE_THUMB_LEFT, W, H, depth, K, pl, span) : [];
+  const {edge} = look, skin = sideSkin(look, W, H, fr.box), tips = skin ? sideTips(skin) : [], one = SIDE_LEFT[fr.pose], left = one || fr.pose === 'print' ? sideLeftwards(tips, one ? SIDE_LEFTWARDS : SIDE_THUMB_LEFT, one === 'ring' || one === 'little' ? SIDE_LEAST : 999, W, H, depth, K, pl, span, skin) : [];
   if (one && left.length === 1) {
-    const [start] = left, o = sideOutline(edge, start.tip, start.u, start.half), high = (SIDE_FAN[one] || SIDE_HEIGHT[one]) * (span || SIDE_SPAN);
-    if (o) out[one] = sideAlong(edge, K, o.tip, o.u, start.half, q => to3d(q, high, K, pl)[2], SIDE_LEFT_REACH, SIDE_LEFT_JUMP);
+    const [start] = left, high = (SIDE_FAN[one] || SIDE_HEIGHT[one]) * (span || SIDE_SPAN), far = q => to3d(q, high, K, pl)[2];
+    const o = sideStart(look, skin, K, start, far);
+    if (o) out[one] = sideAlong(edge, K, o.tip, o.u, start.half, far, SIDE_LEFT_REACH, SIDE_LEFT_JUMP);
   }
   if (fr.pose === 'fan') for (const [f, start] of Object.entries(sideFan(tips, W, H, depth, K, pl, span))) {
-    const o = sideOutline(edge, start.tip, start.u, start.half);
-    if (o) out[f] = sideAlong(edge, K, o.tip, o.u, start.half, q => to3d(q, SIDE_FAN[f] * (span || SIDE_SPAN), K, pl)[2]);
+    const far = q => to3d(q, SIDE_FAN[f] * (span || SIDE_SPAN), K, pl)[2], o = sideStart(look, skin, K, start, far);
+    if (o) out[f] = sideAlong(edge, K, o.tip, o.u, start.half, far);
   }
   for (const f of flat ? Object.keys(SIDE_VIEWS) : fr.pose === 'fan' || one ? [] : [fr.pose === 'print' ? 'thumb' : fr.pose]) {
     const id = FINGERS[f];
     // the flat hand: the fingertip in the skin nearest to the tracked one, which can lie well beside the finger's middle
     const near = flat && tips.reduce((a, b) => !a || len2(v2(b.tip, lm[id[3]])) < len2(v2(a.tip, lm[id[3]])) ? b : a, null);
     const start = !flat ? sideRoughTip(skin) : near && len2(v2(near.tip, lm[id[3]])) < 90 ? near : {tip: lm[id[3]], u: v2(lm[id[2]], lm[id[3]]), half: 0.15 * len2(v2(lm[5], lm[17]))};
-    const o = start && sideOutline(edge, start.tip, start.u, start.half), reach = 2.2 * (flat ? 0.15 * len2(v2(lm[5], lm[17])) : start ? start.half : 0);
+    const far = q => to3d(q, flat ? FH[f] : SIDE_HEIGHT[f] * (span || SIDE_SPAN), K, pl)[2];
+    let o = start && (flat || f === 'thumb' ? sideOutline(edge, start.tip, start.u, start.half) : sideStart(look, skin, K, start, far));
+    if (flat && f !== 'thumb') o = sideFlesh(look, skin, K, o, start.half, far, {high: FH[f], pl});
+    const reach = 2.2 * (flat ? 0.15 * len2(v2(lm[5], lm[17])) : start ? start.half : 0);
     if (!o) continue;
     if (fr.pose === 'print') {
       const perMm = K[0] / to3d(o.tip, SIDE_PRINT, K, pl)[2], line = thumbLine(o.tip, o.u, W, H, depth, perMm);
@@ -438,17 +522,17 @@ function sideMeasure(look, W, H, depth, K, pl, fr, span) {
     out[f] = {w, lines};
     if (flat) {                                                    // mm from the tip to the spots measureFrame measures
       const [b0, j1, j2] = id.map(i => lm[i]), z = centre(tip, 0, null), from = q => ((tip[0] - q[0]) * u[0] + (tip[1] - q[1]) * u[1]) * z / K[0];
-      out[f].spots = f === 'thumb' ? {base: from(lerp2(j1, j2, 0.55))} : {base: from(lerp2(b0, j1, 0.55)), mid: from(lerp2(j1, j2, 0.5))};
+      out[f].spots = f === 'thumb' ? {base: from(lerp2(j1, j2, BASE_SHARE.thumb))} : {base: from(lerp2(b0, j1, BASE_SHARE[f])), mid: from(lerp2(j1, j2, 0.5))};
     }
   }
-  return {views: out, ...(flat ? {span: norm(sub(to3d(lm[5], 15, K, pl), to3d(lm[17], 15, K, pl)))} : {fist: sideFist(look, W, H, depth, K, pl, fr.box), seen: tips.length, left: left.length})};
+  return {views: out, ...(look.lit ? {lit: true} : {}), ...(flat ? {span: norm(sub(to3d(lm[5], 15, K, pl), to3d(lm[17], 15, K, pl)))} : {fist: sideFist(look, W, H, depth, K, pl, fr.box), seen: tips.length, left: left.length})};
 }
 // One recorded pose (its frames measured): {ok, why, got: {finger: its profile}, fine: [fingers it gives a size of]}. flatOf(f):
 // the finger's profile from the flat hand, which shows its other side. In the fan each finger is judged on its own, so one
 // of them can be used when the pose is refused for the other.
 function judgeSidePose(pose, frames, flatOf, span) {
   if (pose === 'back') return judgeBack(frames);
-  const still = frames.some(fr => fr.colours) ? SIDE_SHAKE_C : SIDE_SHAKE;
+  const still = frames.some(fr => fr.colours || fr.lit) ? SIDE_SHAKE_C : SIDE_SHAKE;
   const shows = (f, dim) => SIDE_VIEWS[f][dim].includes(pose), need = Object.keys(SIDE_VIEWS).filter(f => shows(f, 'thickness') || shows(f, 'width')), got = {};
   for (const f of need) {
     const v = frames.map(fr => fr.views && fr.views[f]).filter(Boolean), enough = Math.max(2, frames.length / 2);
@@ -636,12 +720,12 @@ function summarizeSide(frames) {
     const late = SIDE_AT.map((_, k) => k).filter(k => both.length === 3 && SIDE_AT[k] >= SIDE_AT[both[2]] - 20 && k <= both[2] && out.width[k] != null && out.thickness[k] != null);
     const trend = f !== 'thumb' && both.length === 3 && SIDE_AT[both[2]] >= 40 ? fitLine(late.map(k => SIDE_AT[k]), late.map(k => out.thickness[k] / out.width[k])) : null;
     const hidden = SIDE_BASE[f] && all.some(g => SIDE_LEFT[g.pose] === f && g.fine.includes(f)) && !all.some(g => g.pose === f && g.fine.includes(f)) ? SIDE_BASE[f] : 0;
-    const ratioAt = s => trend ? Math.max(out.ratio, Math.min(1.1, trend[0] + trend[1] * s)) : out.ratio;
+    if (trend) out.trend = trend; if (hidden) out.hidden = hidden;          // for the scan's own spot (applySide)
     for (const spot of ['base', 'mid']) {
       const own = withFinger(f), at = own.length && own[0].got[f].spots[spot] != null ? mean(own.map(g => g.got[f].spots[spot])) : null;
       if (at == null) continue;
       const width = sideAt(out.width, at, 8), t = sideAt(out.thickness, at, 2.5), est = t == null && width != null && out.ratio != null;
-      out[spot] = {at, width, thickness: est ? width * Math.max(ratioAt(at), spot === 'base' ? hidden : 0) : t, est};
+      out[spot] = {at, width, thickness: est ? width * sideRatio(out, at, spot) : t, est};
     }
     fingers[f] = out;
   }
@@ -652,24 +736,32 @@ function summarizeSide(frames) {
   const back = all.find(g => g.pose === 'back' && g.ok);
   return {v: 2, app: VERSION, at: SIDE_AT, poses, fingers, measured: Object.keys(fingers).filter(f => fingers[f].thickness), ...(back ? {back: back.used.back} : {})};
 }
+// Thickness over width at a spot the side view does not reach, s mm from the tip
+function sideRatio(f, s, spot) {
+  const r = f.trend ? Math.max(f.ratio, Math.min(1.1, f.trend[0] + f.trend[1] * s)) : f.ratio;
+  return spot === 'base' ? Math.max(r, f.hidden || 0) : r;
+}
 // Puts the thickness measured from the side into a scan's summary, in place of the one estimated from the width, with the
 // circumference of the ellipse the two make. side: summarizeSide's result for the same hand, or null (nothing changes).
 function applySide(sum, side, shape) {
   if (!side || !side.fingers) return sum;
   for (const [f, s] of Object.entries(side.fingers)) {
-    const put = (key, x, how) => { const d = (s.spread || 0) / 2; sum[key] = {median: x, p25: x - d, p75: x + d, n: s.sets, how}; };
+    const half = (s.spread || 0) / 2, put = (key, x, how, more) => { sum[key] = {median: x, p25: x - half, p75: x + half, n: s.sets, how, ...more}; };      // est: worked out, not seen there
     // a scan's thumb lies on its side, so its width there is really the thickness: only the side recording has both
+    // the scan saw the web beside the thumb, this recording only guesses where it is (BASE_SHARE): its base at the scan's place
+    if (f === 'thumb' && s.base && s.width && sum._thumb_base) { const at = sum._thumb_base, width = sideAt(s.width, at, 8), t = sideAt(s.thickness, at, 2.5), est = t == null && width != null && s.ratio != null; s.base = {at, width, thickness: est ? width * s.ratio : t, est}; }
     if (f === 'thumb' && s.base && s.base.width != null) put('thumb_width', s.base.width, 'วัดจากภาพที่เห็นเล็บนิ้วโป้ง');
     for (const [spot, wide, key] of [['base', '_width', '_thickness'], ['mid', '_width2', '_thickness2']]) {
-      const w = sum[f + wide], own = shape && shape[f] && shape[f].middle;
+      const w = sum[f + wide], own = shape && shape[f] && (spot === 'mid' ? shape[f].middle : shape[f].base);
       let at = s[spot];
-      // the middle segment at the same place as its width (middleSpots). The outline here ends with the nail, the shape's distances with the flesh
-      if (spot === 'mid' && at && own) { const d = own + (shape[f].nail || 0), t = sideAt(s.thickness, d, 2.5); at = {at: d, width: w && w.median, thickness: t, est: t == null}; }
+      // at the same place as the scan's width (middleSpots, baseShare); both count from the end of the flesh
+      if (at && own) { const t = sideAt(s.thickness, own, 2.5); at = {at: own, width: w && w.median, thickness: t, est: t == null}; }
       if (at && at.thickness != null && !at.est) put(f + key, at.thickness, 'วัดจากภาพด้านข้าง');
-      else if (at && s.ratio != null && w) put(f + key, (at.est && at.thickness != null ? at.thickness / at.width : s.ratio) * w.median, 'ภาพด้านข้างมองไม่ถึงจุดนี้: คิดจากสัดส่วนหนาต่อกว้างที่วัดได้ของนิ้วนี้');
+      else if (at && s.ratio != null && w) put(f + key, (at.est && at.thickness != null ? at.thickness / at.width : spot === 'base' ? sideRatio(s, at.at, spot) : s.ratio) * w.median, 'ภาพด้านข้างมองไม่ถึงจุดนี้: คิดจากสัดส่วนหนาต่อกว้างที่วัดได้ของนิ้วนี้', {est: true});
     }
     const w = f === 'thumb' && !(s.base && s.base.width != null) ? null : sum[f + '_width'], t = sum[f + '_thickness'];
-    if (w && t && t.how) put(f + '_circ', ramanujan(w.median / 2, t.median / 2), 'คิดจากความกว้างกับความหนาที่วัดจากด้านข้าง');
+    if (w && t && t.how) { const round = x => ramanujan(w.median / 2, x / 2);
+      put(f + '_circ', round(t.median), t.est ? 'คิดจากความกว้างที่วัดได้ กับความหนาที่ประมาณจากภาพด้านข้าง' : 'คิดจากความกว้างกับความหนาที่วัดจากด้านข้าง', {p25: round(t.p25), p75: round(t.p75), ...(t.est ? {est: true} : null)}); }
   }
   sum._side = side;
   return sum;
@@ -683,6 +775,7 @@ function addSideShape(shape, side) {
     if (!s.thickness) continue;
     const own = shape[f] || (shape[f] = {widths: pairs(s.width), from: {}});
     own.thickness = pairs(s.thickness); own.ratio = s.ratio; own.from.thickness = 'scan';
+    if (f === 'thumb' && s.base) own.base = s.base.at;       // where thumb_width was taken
   }
   // where the fingers bend. Seen from the back a long nail is part of the outline; the palm side knows how long it is
   if (side && side.back) {

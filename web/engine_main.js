@@ -152,7 +152,7 @@ async function scanFromFrames(man, file) {
   applySide(sum, side, shape);
   renderTable(sum);
   renderShape(shape);
-  drawBest(results[0], W, H);
+  drawBest(results[0], W, H, sum);
   if (up && !results.some(r => r.card)) HandScan.add(shape, sum, usedFrames);      // for the 3D hand only
   const dist = median(results.map(r => r.dist)), mm = s => s ? s.median.toFixed(1) : '—', byCard = results.some(r => r.card);
   // say how many rounds each value's mean took: combineRounds leaves out a round too far from the others, and a round

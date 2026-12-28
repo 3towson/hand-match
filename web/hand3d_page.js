@@ -99,17 +99,25 @@ function show(step) {
   skin.geometry.dispose(); skin.geometry = g; g.computeBoundingBox(); grid.position.y = g.boundingBox.min.y - 1; floor.position.y = grid.position.y - 0.2; draw();
 }
 const F = f => hand.fingers[f];
-const rows = () => [['hand_length', 'ความยาวมือ', hand.length, m => m.length], ['hand_width', 'ความกว้างมือ', hand.width, m => m.width], ['palm_thickness', 'ความหนาฝ่ามือ', hand.palm, m => m.palm, hand.from.palm],
-  ...['thumb', 'index', 'middle', 'ring', 'little'].flatMap(f => [[f, TH[f]], [f + '_length', 'ยาว', F(f).len, m => m.fingers[f].length, hand.from[f].length],
-    [f + '_width', 'กว้าง', Hand3D.read(F(f).w, F(f).mid), m => m.fingers[f].mid.width, hand.from[f].width], [f + '_thickness', 'หนา', Hand3D.read(F(f).t, F(f).mid), m => m.fingers[f].mid.thickness, hand.from[f].thickness],
+const rows = () => [['hand_length', 'ความยาวมือ', hand.length, m => m.length], ['hand_width', 'ความกว้างมือ', hand.width, m => m.width], ['palm_thickness', 'ความหนาฝ่ามือ', hand.palm, m => m.palm, hand.from.palm, hand.palmTold],
+  ...['thumb', 'index', 'middle', 'ring', 'little'].flatMap(f => [[f, TH[f]], [f + '_length', 'ยาว', F(f).len, m => m.fingers[f].length, hand.from[f].length, F(f).told.length],
+    [f + '_width', 'กว้าง', Hand3D.read(F(f).w, F(f).mid), m => m.fingers[f].mid.width, hand.from[f].width, F(f).told.width], [f + '_thickness', 'หนา', Hand3D.read(F(f).t, F(f).mid), m => m.fingers[f].mid.thickness, hand.from[f].thickness, F(f).told.thickness],
     ...(hand.knuckles[f] && f !== 'middle' ? [[f + '_knuckle', 'โคนนิ้ว ห่างจากโคนนิ้วกลาง', Hand3D.knuckleGap(hand, f), m => m.fingers[f].knuckle, hand.from[f].knuckle]] : [])])];
+// a measured value that cannot belong to this hand (Hand3D's BELIEVE): the table keeps it, the form does not follow it
+const notFollowed = (used, told) => told != null && Math.abs(used - told) > 1;
+function odd() {
+  const name = {length: 'ความยาว', width: 'ความกว้าง', thickness: 'ความหนา'}, off = hand.eased.filter(e => Math.abs(e.used - e.measured) > 1).map(e => { const [f, what] = e.key.split('_'); return f === 'palm' ? 'ความหนาฝ่ามือ' : name[what] + TH[f]; });
+  $('odd').textContent = off.length ? `${off.join(' · ')}: ค่าที่วัดได้ไม่เข้ากับส่วนอื่นของมือนี้ มือ 3D จึงปั้นตามส่วนที่วัดได้ดีแทน ตารางยังเป็นค่าที่วัดได้ · สแกนใหม่โดยกางนิ้วบนพื้นที่สีต่างจากผิว จะได้ทรงของมือนี้เอง` : '';
+  $('odd').hidden = !off.length;
+}
 function table() {
   const sizes = Hand3D.measure(hand, Hand3D.surface(hand)), all = rows();
-  $('sizes').innerHTML = all.map(([k, label, v, on, from]) => {
+  $('sizes').innerHTML = all.map(([k, label, v, on, from, told]) => {
     if (v == null) return `<tr class="grp"><td colspan="4">${label}</td></tr>`;
-    const x = on(sizes), d = Math.round((x - v) * 10) / 10;
-    return `<tr data-key="${k}"><td>${label}${from === 'estimate' ? ' <span class="est">~</span>' : ''}</td><td><input type="number" inputmode="decimal" step="0.5" value="${v.toFixed(1)}" aria-label="${label}"></td><td class="v">${x.toFixed(1)}</td><td class="v ${Math.abs(d) <= 2 ? 'good' : 'bad'}">${d >= 0 ? '+' : '−'}${Math.abs(d).toFixed(1)}</td></tr>`;
+    const x = on(sizes), d = Math.round((x - v) * 10) / 10, given = notFollowed(v, told) ? told : v;
+    return `<tr data-key="${k}"><td>${label}${from === 'estimate' ? ' <span class="est">~</span>' : ''}</td><td><input type="number" inputmode="decimal" step="0.5" value="${given.toFixed(1)}" aria-label="${label}"></td><td class="v">${x.toFixed(1)}</td>${given !== v ? '<td class="v est">ไม่ตาม</td>' : `<td class="v ${Math.abs(d) <= 2 ? 'good' : 'bad'}">${d >= 0 ? '+' : '−'}${Math.abs(d).toFixed(1)}</td>`}</tr>`;
   }).join('');
+  odd();
   const guessed = ['index', 'middle', 'ring', 'little'].filter(f => hand.from[f].knuckle === 'estimate');
   const palmSeen = hand.from.outline === 'scan', where = !guessed.length ? (F('index').out == null ? 'โคนนิ้วอยู่ตามที่วัดจากภาพหลังมือ' : 'โคนนิ้วอยู่ตามที่เห็นในสแกนฝ่ามือ') : guessed.length < 4 ? `โคน${guessed.map(f => TH[f]).join(' ')}ไม่ได้วัด จึงวางตามสัดส่วนมือทั่วไป (~)`
     : 'โคนนิ้ววางตามสัดส่วนมือทั่วไป (~) เพราะค่านี้ไม่มีภาพหลังมือ';
@@ -127,7 +135,7 @@ function use(v, note) {
 function manual(sizes, note) { const r = manualHand(sizes); if (r.errors) { $('handErr').textContent = Object.values(r.errors)[0]; return false; } typed = sizes; return use(r, note); }
 
 $('sizes').addEventListener('change', e => {
-  const key = e.target.closest('tr').dataset.key, mm = parseFloat(e.target.value), old = rows().find(r => r[0] === key)[2];
+  const key = e.target.closest('tr').dataset.key, mm = parseFloat(e.target.value), row = rows().find(r => r[0] === key), old = notFollowed(row[2], row[5]) ? row[5] : row[2];
   if (!(mm > old * 0.5 && mm < old * 1.6)) { $('handErr').textContent = 'ค่านี้ต่างจากเดิมมากเกินไป ใส่เป็นมิลลิเมตร'; e.target.value = old.toFixed(1); return; }
   const ok = typed && key.startsWith('hand_') ? manual({...typed, [key]: mm}) : (typed = null, use(Hand3D.change(values, hand, key, mm)));
   if (ok) { const box = $('sizes').querySelector(`tr[data-key="${key}"] input`); if (box) box.focus(); }

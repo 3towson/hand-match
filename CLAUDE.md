@@ -129,17 +129,19 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
 
 ## State (2026-12-15)
 
-- Version 24.2 (2026-12-28, branch `mos/fix-dark-palm`, from 24): the scan did not start on a white table ("มืดไป", 0/12). Swift only, the measuring code is that of 24. **Not built and not tried on the iPhone when written.**
+- Version 24.2 (2026-12-28, branch `mos/fix-dark-palm`, from 24): the scan did not start on a white table ("มืดไป", 0/12). Swift only, the measuring code is that of 24. Built and on the iPhone 13 Pro since that evening; not tried on a white table yet.
   - Cause: the camera exposes for the whole picture. In the owner's screenshots a white table gives 4.8-6.4 times the light of the palm (which lies in the phone's own shadow: in his clips the palm is darker than the arm), so the palm read
     86-104 where the app wanted 150, with the camera at ISO 34-72 (`SteadyLight` goes up to 1600). On a small black mat 124; two mats, 150. His five scans of that day all began just as the palm passed the bar, after 0-200 frames thrown away as too dark.
   - The bar was also stricter than meant: the app reads the camera's own picture, the 150 came from saved JPEGs, which are sRGB and say about 10 more (app 150 = JPEG 160, 110 = 121, 95 = 105). Frames carry `palm` (the app's reading) and `lift` from now on.
   - Now `SteadyLight` brightens the picture by what the palm needs (goal 140, at most 2 EV, never darker than the camera would have it; ISO while it holds 1/100 s, else the camera's exposure bias), frames wait for it for 4 s at most ("light settling"
     in `skipped`), and the bar is 110. A palm that is still too dark is named before the scan and between rounds too, and with the torch on the message no longer says to turn it on.
-  - Goal and bar from 12 real scans (several hands) exposed anew in linear light and put on a table 5.5 times as light as the palm: hand length in every copy that had it untouched from 104 up, one lost at 95; length within 0.8 (mean 0.3). Width comes
+  - Goal and bar from 12 real scans (two hands) exposed anew in linear light and put on a table 5.5 times as light as the palm: hand length in every copy that had it untouched from 104 up, one lost at 95; length within 0.8 (mean 0.3). Width comes
     out narrower on the white copies, the more the brighter: -0.5 at 95, -0.64 at 140, -0.76 at 161, 2.3 in the worst scan (how much of it is the painting is not known). The light control itself was only run as a copy in Python on a made-up camera.
   - Version 24.1 (`mos/fix-palm-light`, f555a4b) is another chat's fix of the same fault, never pushed and not on the notebook: do not build it as well.
-  - Found on the way, **not fixed**: other people's wrist creases. Of four scans of testers that day two have no hand length (crease in 3 of 8 and 0 of 36 frames) and one has it from one round of three. Not the light: 0 of 12 at every
-    brightness. Their folds are faint and curved (seen on two of them), `findCrease` looks for a straight line (the chat about the app without LiDAR found the same).
+  - Found on the way, **not fixed here**: the wrist crease of the first hand itself. Of its five scans that day (four carry the name ทดสอบ; until 2026-12-29 this file took them for other people's, but the lines of the palm and the sizes are the first hand's)
+    one has no hand length (crease in 0 of 36 frames), one has it from one round of three, one from a single short round. Not the light: 0 of 12 at every brightness. The fold is there, but fainter than usual and bent, and `findCrease` looks for a
+    straight line (the chat about the app without LiDAR found the same).
+  - One of the five (10-12-48) lay on an iPad in its case, 8-9 above the desk by LiDAR, and the desk was taken for the ground: palm 9.2 and hand length 10.6 too much, without a warning (a new name has no older scans to compare with). Not fixed.
 - Version 24 (2026-12-28, branch `mos/finger-base-spot`, from 23; differences in mm): the base of a finger is measured 1 cm above the web, where the owner's tape went round both hands, by his word. Not tried on the iPhone.
   - Before, it was 55% of the way between the tracked knuckle and joint: 1-6 above the web, already in the widening into the hand and hidden from the side by the neighbours. Now `measureFrame` looks for the webs in every frame's outline
     (`webBetween`, found in 96-99% of 724 real frames; `BASE_SHARE` where fingers touch), measures `WEB_UP` above the nearer one, and `shape[f].base` tells the side view (`applySide`) and the 3D hand where. Thickness not seen there comes from `sideRatio` at that very place.

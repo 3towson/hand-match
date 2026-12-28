@@ -8,6 +8,8 @@ const SIM = (() => {
     return {u, n: () => Math.sqrt(-2 * Math.log(1 - u())) * Math.cos(2 * Math.PI * u()), r: (lo, hi) => lo + (hi - lo) * u()}; };
   // Hand p: s length scale, w width scale, t thickness scale, curl how far the fingertips rise off the table (mm),
   // spread index-little angle (deg), skin / table colours, crease darkness, crease2 a second crease 9 mm down the arm, palmLine a line 11 mm up in the palm.
+  // folds (optional) lines across the fingers on the palm side: {index: [{at: mm from the fingertip along the table, d: darkness, slant}], ...}. With it the skin round the bases is
+  // shaded as one smooth round finger: the step where these round cones meet the ball of the knuckle is as dark as a fold (10%), which no real hand has.
   function build(p) {
     const {s, w, t} = p, cones = [], J = [];
     const cone = (a, ra, b, rb) => cones.push({a, ra, b, rb});
@@ -107,6 +109,12 @@ const SIM = (() => {
           const face = Math.max(0, -(nx * dx + ny * dy + nz * dz) / (nl * l));          // light close to the camera (the torch) + room light
           let sh = 0.62 + 0.38 * face;
           for (const [y0, d, wd] of [[0, p.crease, 0.7], [-9, p.crease2, 0.7], [11, p.palmLine, 0.7]]) if (d && Math.abs(x) < 26 * p.w) sh *= 1 - d * Math.exp(-(((y - y0) / wd) ** 2) / 2);
+          for (const [n, list] of Object.entries(p.folds || {})) {
+            const g = hand.tips[n], ex = g.pts[3][0] + g.u[0] * g.R[3] - x, ey = g.pts[3][1] + g.u[1] * g.R[3] - y, side = ex * g.u[1] - ey * g.u[0], at = ex * g.u[0] + ey * g.u[1], knuckle = (g.pts[3][0] - g.pts[0][0]) * g.u[0] + (g.pts[3][1] - g.pts[0][1]) * g.u[1] + g.R[3];
+            if (Math.abs(side) > g.R[0] * 1.05 || z < g.R[0] || at < 0 || at > knuckle + 14) continue;
+            if (at > knuckle - 30) sh = 0.62 + 0.38 * Math.sqrt(1 - (side / (1.3 * g.R[0])) ** 2);
+            for (const q of list) sh *= 1 - q.d * Math.exp(-(((at - q.at - (q.slant || 0) * side) / 0.7) ** 2) / 2);
+          }
           const mot = 1 + 0.02 * Math.sin(x * 0.7 + 1.3 * Math.sin(y * 0.31)) * Math.sin(y * 0.53);
           r = sr * sh * mot; g = sg * sh * mot; bl = sb * sh * mot;
         } else {

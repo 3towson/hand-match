@@ -13,7 +13,7 @@ from test_engine import open_engine, serve  # noqa: E402
 APP = '''window.sent = []; window.webkit = {messageHandlers: {hm: {postMessage: m => window.sent.push(m)}}};'''
 BOX = '''([k, v]) => { const b = document.querySelectorAll('#tb tr[data-v]')[METRICS.findIndex(m => m[0] === k)].querySelector('input'); b.value = v; b.dispatchEvent(new Event('input', {bubbles: true})); }'''
 STATE = '''() => { const r = [...document.querySelectorAll('#tb tr[data-v]')], at = k => r[METRICS.findIndex(m => m[0] === k)], q = k => ({box: at(k).querySelector('input').value, off: at(k).querySelector('input').disabled, diff: at(k).querySelector('.diff').textContent});
-  return {len: q('hand_length'), wid: q('hand_width'), idx: q('index_width'), note: document.getElementById('realnote')?.textContent, last: window.sent.at(-1) || null, n: window.sent.length}; }'''
+  return {len: q('hand_length'), wid: q('hand_width'), idx: q('index_width'), fold: q('index_fold'), thumb: q('thumb_fold'), note: document.getElementById('realnote')?.textContent, last: window.sent.at(-1) || null, n: window.sent.length}; }'''
 
 
 def main():
@@ -33,7 +33,7 @@ def main():
         pg.route('**/real.json', lambda r: r.fulfill(body=json.dumps(people), content_type='application/json'))
         pg.route('**/engine.html', lambda r: r.fulfill(body=html, content_type='text/html; charset=utf-8'))
         pg.goto(f'http://127.0.0.1:{port}/ios/HandMeasure/Engine/engine.html')
-        pg.evaluate("() => { $('out').style.display = 'block'; const s = manualHand({hand_length: '185', hand_width: '85'}).summary; s.index_width = {median: 19, p25: 19, p75: 19, n: 12}; renderTable(s); }")
+        pg.evaluate("() => { $('out').style.display = 'block'; const s = manualHand({hand_length: '185', hand_width: '85'}).summary; s.index_width = {median: 19, p25: 19, p75: 19, n: 12}; s.index_fold = {median: 68, p25: 67.5, p75: 68.5, n: 12}; renderTable(s); }")
         pg.evaluate('() => window.loadReal()')
         s = pg.evaluate(STATE)
         check('the size known for this person is filled in, with its error', s['len']['box'] == '184' and s['len']['diff'].startswith('+1.0'), s)
@@ -52,6 +52,12 @@ def main():
         check('a finger is kept too', s['last']['values'] == {'hand_length': 184, 'hand_width': 86.5, 'index_width': 20}, s)
         pg.evaluate(BOX, ['index_width', ''])
         check('an emptied box is forgotten', 'index_width' not in pg.evaluate(STATE)['last']['values'])
+        pg.evaluate(BOX, ['index_fold', '66'])
+        s = pg.evaluate(STATE)
+        check('finger to the last fold: the error in mm and in %', s['fold']['diff'].startswith('+2.0') and '3.0%' in s['fold']['diff'] and s['last']['values'].get('index_fold') == 66, s)
+        pg.evaluate(BOX, ['thumb_fold', '55'])
+        s = pg.evaluate(STATE)
+        check('the thumb\'s real size is kept, though the app has none to compare', s['last']['values'].get('thumb_fold') == 55 and s['thumb']['diff'] == '' and not s['thumb']['off'], s)
         people = {'name': 'P02', 'real': {}}                         # the scan was given another name
         before = pg.evaluate(STATE)['n']
         pg.evaluate('() => window.loadReal()')

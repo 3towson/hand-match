@@ -8,19 +8,22 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
 targets:
+  # Hand Match Dev: the measuring app with names, history, errors against a tape and the trials (called Hand Match until version 25).
+  # Its bundle id is the old one, so it installs over it and keeps the scans.
   HandMeasure:
     type: application
     platform: iOS
     deploymentTarget: "17.0"
     sources:
       - path: HandMeasure
+      - path: DevIcon
       - path: ../web/vendor/three            # three.js for the 3D hand, served by the app itself (ResultView.swift)
         buildPhase: resources
     info:
       path: Support/Info.plist
       properties:
-        CFBundleDisplayName: Hand Match
-        CFBundleShortVersionString: "25"
+        CFBundleDisplayName: Hand Match Dev
+        CFBundleShortVersionString: "27"
         CFBundleVersion: "1"
         NSCameraUsageDescription: แอปใช้กล้องและ LiDAR เพื่อวัดขนาดมือ ภาพเก็บไว้ในเครื่องนี้เท่านั้น
         UILaunchScreen: {}
@@ -32,6 +35,46 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.threetowson.handmeasure
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: "NO"
+        CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGN_IDENTITY: ""
+    scheme: {}
+
+  # Hand Match: for everyone. The try-on of web/fit/ (fit.html), the hand measured with the same scanner and engine. An app of its own
+  # (the owner, 2026-12-29), installed next to the other one; neither sees the other's files.
+  HandMatch:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: HandMatch
+      - path: HandMeasure
+        excludes:
+          - HandMeasureApp.swift
+          - HomeView.swift
+          - ErrorsView.swift
+          - FrontDepthView.swift
+          - Engine/hand3d.html
+      - path: ../web/vendor/three
+        buildPhase: resources
+    info:
+      path: Support/HandMatch-Info.plist
+      properties:
+        CFBundleDisplayName: Hand Match
+        CFBundleShortVersionString: "27"
+        CFBundleVersion: "1"
+        NSCameraUsageDescription: ใช้กล้องและ LiDAR วัดขนาดมือของคุณ ภาพใช้คำนวณในเครื่องนี้แล้วลบทิ้ง
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIRequiredDeviceCapabilities: [arkit]
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.threetowson.handmatch
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: "NO"
         CODE_SIGNING_ALLOWED: "NO"

@@ -47,7 +47,7 @@ def main():
         errors = []
         pg.on('pageerror', lambda e: errors.append(str(e)[:300]))
         pg.route('**/cdn.jsdelivr.net/**', lambda r: r.abort())
-        pg.goto(f'http://127.0.0.1:{port}/index.html')
+        pg.goto(f'http://127.0.0.1:{port}/index.html#manual')
         pg.wait_for_function('() => typeof manualHand === "function"')
 
         for L, W, bad in CASES:

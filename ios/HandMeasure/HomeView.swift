@@ -88,7 +88,7 @@ struct HomeView: View {
                     }
                 }
             }
-            .navigationTitle("Hand Match")
+            .navigationTitle("Hand Match Dev")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Text("เวอร์ชัน \(AppVersion.now)").font(.footnote).foregroundStyle(.secondary)

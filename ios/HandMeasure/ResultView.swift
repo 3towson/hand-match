@@ -2,7 +2,7 @@ import SwiftUI
 import WebKit
 import UIKit
 
-/// Serves the bundled pages (engine.html, and hand3d.html with three.js), the files of one scan, whose hand it is (real.json) and that hand's finger thickness
+/// Serves the bundled pages (engine.html; hand3d.html, or in Hand Match fit.html, with three.js), the files of one scan, whose hand it is (real.json) and that hand's finger thickness
 /// from a side recording (thickness.json) and the values of that hand's other scans (history.json) under hm://local/.
 final class LocalSchemeHandler: NSObject, WKURLSchemeHandler {
     let scanDir: URL
@@ -26,7 +26,7 @@ final class LocalSchemeHandler: NSObject, WKURLSchemeHandler {
             return
         }
         var file: URL?
-        if ["/engine.html", "/hand3d.html", "/three.module.min.js", "/OrbitControls.js"].contains(path) {
+        if ["/engine.html", "/hand3d.html", "/fit.html", "/three.module.min.js", "/OrbitControls.js"].contains(path) {
             let name = url.deletingPathExtension().lastPathComponent
             file = Bundle.main.url(forResource: name, withExtension: url.pathExtension)
         } else if path.hasPrefix("/scan/") {
@@ -67,6 +67,7 @@ final class EngineBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate
     weak var web: WKWebView?
     var onStatus: (String) -> Void = { _ in }
     var onSide: (SideResult) -> Void = { _ in }
+    private(set) var notes: [String] = []        // what to check before trusting the result (warnings in web/measure.js)
     var live = false                    // out of sight (FingerSideView): only the message matters, no table is drawn
     init(scanDir: URL) { self.scanDir = scanDir }
 
@@ -80,6 +81,7 @@ final class EngineBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate
             try? text.write(to: scanDir.appendingPathComponent("result.txt"), atomically: true, encoding: .utf8)
             keepHand(body["hand"] as? String ?? "")
             People.writeCSV()
+            notes = body["warn"] as? [String] ?? []
             onStatus("done")
         case "side":                                    // finger thickness: a side recording, measured
             let data = Data(text.utf8)
@@ -93,6 +95,7 @@ final class EngineBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate
             try? "version\t\(AppVersion.now)".write(to: scanDir.appendingPathComponent("result.txt"), atomically: true, encoding: .utf8)
             keepHand("")
             People.writeCSV()
+            notes = text.isEmpty ? [] : [text]
             onStatus("error: " + text)
         default:
             break

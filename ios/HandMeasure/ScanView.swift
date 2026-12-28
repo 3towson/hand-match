@@ -111,9 +111,11 @@ struct HandGuide: View {
 struct ScanView: View {
     @StateObject private var model: ScanModel
     @Environment(\.dismiss) private var dismiss
+    private let onDone: ((URL) -> Void)?                // Hand Match goes its own way from here (MeasureView); without it the result opens
 
-    init(palmUp: Bool) {
+    init(palmUp: Bool, onDone: ((URL) -> Void)? = nil) {
         _model = StateObject(wrappedValue: ScanModel(palmUp: palmUp))
+        self.onDone = onDone
     }
 
     var body: some View {
@@ -142,8 +144,11 @@ struct ScanView: View {
         .toolbar(.hidden, for: .navigationBar)
         .onAppear { model.run() }
         .onDisappear { model.pause() }
-        .navigationDestination(item: $model.finishedURL) { url in
+        .navigationDestination(item: onDone == nil ? $model.finishedURL : Binding<URL?>.constant(nil)) { url in
             ResultView(scanURL: url)
+        }
+        .onChange(of: model.finishedURL) { _, url in
+            if let url = url { onDone?(url) }
         }
     }
 
@@ -160,13 +165,17 @@ struct ScanView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 6) {
-                Text(String(format: "เอียง %.0f°", model.tilt))
-                Text("·")
+                if onDone == nil {
+                    Text(String(format: "เอียง %.0f°", model.tilt))
+                    Text("·")
+                }
                 Text("รอบ \(model.round)/\(ScanModel.rounds)")
                 Text("·")
                 Text("\(model.roundSaved)/\(ScanModel.straightFrames) ภาพ")
-                Text("·")
-                Text(model.palmUp ? "หงายมือ" : "คว่ำมือ")
+                if onDone == nil {
+                    Text("·")
+                    Text(model.palmUp ? "หงายมือ" : "คว่ำมือ")
+                }
             }
             .font(.subheadline.monospacedDigit())
             .foregroundStyle(.white.opacity(0.85))

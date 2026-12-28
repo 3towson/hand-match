@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>มือ 3D จากค่าที่วัด</title>
+<title>มือ 3D · HandMatch</title>
 <link rel="stylesheet" href="web/style.css">
 <style>
 .view3d{width:100%;aspect-ratio:1/1;max-height:78vh;touch-action:none;cursor:grab}
@@ -13,35 +13,62 @@
 [data-app] .web{display:none}
 </style>
 <script type="importmap">{"imports": {"three": "./web/vendor/three/three.module.min.js", "three/addons/controls/OrbitControls.js": "./web/vendor/three/OrbitControls.js"}}</script>
+<!-- web-only -->
+<link rel="stylesheet" href="web/handmatch.css">
+<script src="web/handmatch.js" defer></script>
+<!-- /web-only -->
 </head>
 <body>
-<header class="web"><div class="wrap" style="padding:0">
-<h1>มือ 3D จากค่าที่วัด</h1>
-<p>มือขวาที่ปั้นจากตัวเลขของคุณเอง ไม่ใช่มือสำเร็จรูป เปลี่ยนค่าไหน มือเปลี่ยนตามทันที ทุกอย่างคำนวณในเครื่องนี้</p>
-<p><a href="index.html">กลับไปหน้าวัดมือ</a></p>
+<header class="mast web"><div class="inner">
+  <a class="brand" href="index.html" aria-label="HandMatch เริ่มวัดมือ"><svg viewBox="0 0 40 42"><g transform="rotate(-12 20 21)"><path fill="#7048ed" d="M10 19V8a3 3 0 016 0v9h1V4a3 3 0 016 0v13h1V7a3 3 0 016 0v12h1v-7a3 3 0 016 0v13a15 15 0 01-15 15Q13 40 8 32L2 21q-2-4 2-5 2-.7 4 2l2 3Z"/><path d="m15 27 5 5 10-10" stroke="white" stroke-width="3.6" fill="none" stroke-linejoin="round" stroke-linecap="round"/></g></svg><span>Hand<span>Match</span></span></a>
+  <nav aria-label="เมนูหลัก">
+    <a href="index.html#result">ลองจับเมาส์</a>
+    <a href="index.html#measure"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8V5q0-2 2-2h3m8 0h3q2 0 2 2v3M3 16v3q0 2 2 2h3m8 0h3q2 0 2-2v-3M2 12h20"/></svg> วัดมือ</a>
+    <a href="hand3d.html" aria-current="page"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5"/></svg> มือ 3D</a>
+  </nav>
+  <a class="help" aria-label="วิธีใช้งาน" href="index.html#guide"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9a3 3 0 1 1 4.6 2.5c-1 .6-1.6 1.2-1.6 2.3M12 17h.01 M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0"/></svg><span>วิธีใช้งาน</span></a>
 </div></header>
+<div class="wrap web">
+  <div class="page-heading">
+    <div><h1>มือ 3D</h1><p>หมุนดูมือ ลองงอนิ้ว หรือปรับขนาดในตารางเพื่อดูว่าโมเดลเปลี่ยนอย่างไร</p></div>
+    <a class="sample-link" href="index.html#measure"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H4m6 6-6-6 6-6"/></svg> กลับไปวัดมือ</a>
+  </div>
+</div>
 <main class="wrap">
 <section class="res" id="hand3d">
 <div class="shot">
 <canvas id="view" class="view3d" aria-label="มือ 3D ลากเพื่อหมุน"></canvas>
 <div class="views" id="views">
+<button class="btn ghost web" type="button" data-view="start" aria-pressed="true">มุมเริ่มต้น</button>
 <button class="btn ghost" type="button" data-view="back">หลังมือ</button>
 <button class="btn ghost" type="button" data-view="palm">ฝ่ามือ</button>
 <button class="btn ghost" type="button" data-view="thumb">ด้านนิ้วโป้ง</button>
 <button class="btn ghost" type="button" data-view="little">ด้านนิ้วก้อย</button>
-<label>งอนิ้ว <input type="range" id="bend" min="0" max="100" value="0"></label>
+<label>งอนิ้ว <input type="range" id="bend" min="0" max="100" value="0"><output class="web" id="angle" for="bend">0%</output></label>
 </div>
 <p class="cap" id="viewNote" role="status">ลากเพื่อหมุน เลื่อนล้อเมาส์หรือใช้สองนิ้วเพื่อซูม · ตาราง 1 ช่อง = 10 มม.</p>
 </div>
 <div>
 <div class="step" style="margin-top:0">
-<h2>ใช้ค่ามือของใคร</h2>
+<h2>ข้อมูลมือ</h2>
 <p class="note" id="whose" role="status"></p>
-<div class="pick web"><label class="btn" for="handFile" tabindex="0">เปิดไฟล์ค่ามือ (.json)</label><input type="file" id="handFile" accept=".json,application/json"></div>
+<div class="pick web"><label class="btn" for="handFile" tabindex="0">เปิดไฟล์ค่ามือ (.json)</label><input type="file" id="handFile" tabindex="-1" accept=".json,application/json"></div>
+<!-- web-only -->
+<button id="tryMouse" type="button" class="btn">ลองจับเมาส์ด้วยขนาดนี้ →</button>
+<!-- /web-only -->
 <p class="err" id="handErr" aria-live="polite"></p>
 <p class="note" id="odd" role="status" hidden></p>
 </div>
 <div class="step" style="padding:10px 14px">
+<div class="section-title web">
+  <h2>ขนาดมือ</h2>
+  <select id="filter" aria-label="ส่วนของมือ">
+    <option value="all">ทุกส่วน</option><option value="hand">ฝ่ามือ</option>
+    <option value="thumb">นิ้วโป้ง</option><option value="index">นิ้วชี้</option>
+    <option value="middle">นิ้วกลาง</option><option value="ring">นิ้วนาง</option>
+    <option value="little">นิ้วก้อย</option>
+  </select>
+</div>
 <table><thead><tr><th>มม.</th><th>ค่าที่ใส่</th><th class="v">บนมือ 3D</th><th class="v">ต่าง</th></tr></thead><tbody id="sizes"></tbody></table>
 <p class="note"><span class="est">~</span> = ค่าประมาณจากสัดส่วนมือทั่วไป ไม่ได้วัด · ความกว้างและความหนานิ้วเป็นค่าที่กลางท่อนกลางของนิ้ว (นิ้วโป้งที่กลางท่อนปลาย) · "บนมือ 3D" วัดจากผิวมือที่ปั้นเสร็จแล้ว</p>
 <p class="note" id="joints"></p>
@@ -51,6 +78,7 @@
 </main>
 <script src="web/measure.js"></script>
 <script src="web/hand3d.js"></script>
+<script src="web/hand-skin.js"></script>
 <script type="module" src="web/hand3d_page.js"></script>
 </body>
 </html>

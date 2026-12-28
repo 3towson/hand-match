@@ -1,6 +1,9 @@
 HandMeasure.xcodeproj/
 build/
+build-*/
 Payload/
 *.ipa
 build.log
+build-*.log
 Support/Info.plist
+Support/HandMatch-Info.plist

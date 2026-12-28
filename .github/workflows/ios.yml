@@ -24,28 +24,40 @@ jobs:
         working-directory: ios
         run: mkdir -p Support && xcodegen generate
 
+      # two apps from one project: HandMeasure is Hand Match Dev, HandMatch is Hand Match (ios/project.yml)
       - name: Build (unsigned)
         working-directory: ios
         run: |
           set -o pipefail
-          xcodebuild -project HandMeasure.xcodeproj -scheme HandMeasure -configuration Release \
-            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            build > build.log 2>&1 || { grep -E "error:|fatal" build.log | sort -u | head -80; tail -60 build.log; exit 1; }
-          grep -E "warning:" build.log | sort -u | head -40 || true
+          for APP in HandMeasure HandMatch; do
+            echo "== $APP"
+            xcodebuild -project HandMeasure.xcodeproj -scheme $APP -configuration Release \
+              -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build-$APP \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+              build > build-$APP.log 2>&1 || { grep -E "error:|fatal" build-$APP.log | sort -u | head -80; tail -60 build-$APP.log; exit 1; }
+            grep -E "warning:" build-$APP.log | sort -u | head -40 || true
+          done
 
-      - name: Package IPA
+      - name: Package IPAs
         working-directory: ios
         run: |
-          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
-          rm -rf Payload && mkdir Payload && cp -R "$APP" Payload/
-          zip -qry HandMeasure.ipa Payload
-          ls -la HandMeasure.ipa
-          unzip -l HandMeasure.ipa
-          plutil -p "$APP/Info.plist"
+          for APP in HandMeasure HandMatch; do
+            DIR=build-$APP/Build/Products/Release-iphoneos/$APP.app
+            rm -rf Payload && mkdir Payload && cp -R "$DIR" Payload/
+            zip -qry $APP.ipa Payload
+            ls -la $APP.ipa
+            unzip -l $APP.ipa
+            plutil -p "$DIR/Info.plist"
+          done
 
       - uses: actions/upload-artifact@v4
         with:
           name: HandMeasure-ipa
           path: ios/HandMeasure.ipa
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HandMatch-ipa
+          path: ios/HandMatch.ipa
           retention-days: 30

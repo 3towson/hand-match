@@ -130,7 +130,7 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
 
 ## State (2026-12-15)
 
-- Version 25 (2026-12-29, branch `mos/bent-crease`, from 24.2; differences in mm): hand length also where the wrist crease is faint and bent. **Not built and not tried on the iPhone when written.**
+- Version 25 (2026-12-29, branch `mos/bent-crease`, from 24.2; differences in mm): hand length also where the wrist crease is faint and bent. On the iPhone 13 Pro since that day, no scan with it seen yet when it went into `main`.
   - Why the first hand had none at 10:17 on 28 Dec (0 of 36 frames, good light): the crease is there from side to side (the round's twelve pictures averaged from above show it), but a third fainter than in its good scans (darkness 0.012 against 0.016-0.021) and
     3-5 lower towards the thumb, and the straight 12 mm strip of `findCrease` smears it. Why it was fainter that day is not known; a wrist laid out flatter would do it.
   - Now, only where the vote and `averagedCrease` find nothing: `bentCrease` follows the darkest line over 9 columns of the whole wrist, averaged over the round. Darkness alone is no proof (with the crease taken out of 224 real rounds it took another line 94 times,
@@ -140,7 +140,7 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
     gives the same one within 1 in 189, none in 40. Painted sleeves, watches, hair ties, sun, dark skin (72 copies): no offer at all.
   - Never used for the rules: five scans of the iPhone XR app (same hand, no LiDAR, tried in memory only). Two wrong offers (-5.4, -3.4) were stopped by the second round, one scan got a length 2.4 short, two still none. So it is weaker than on LiDAR scans.
   - The outline's distances (`WIDER`) are the first hand's; on the second they are about 7 off, so there it mostly stays silent, as before. More people are needed. Test: `tools/test_bent_crease.py`. The calculation takes 1% longer.
-- Version 24.2 (2026-12-28, branch `mos/fix-dark-palm`, from 24): the scan did not start on a white table ("มืดไป", 0/12). Swift only, the measuring code is that of 24. Built and on the iPhone 13 Pro since that evening; not tried on a white table yet.
+- Version 24.2 (2026-12-28, branch `mos/fix-dark-palm`, from 24): the scan did not start on a white table ("มืดไป", 0/12). Swift only, the measuring code is that of 24. On the iPhone 13 Pro since that evening: one scan on a dark mat, 36 of 36 frames kept, the palm bright enough without help. Not tried on a white table yet.
   - Cause: the camera exposes for the whole picture. In the owner's screenshots a white table gives 4.8-6.4 times the light of the palm (which lies in the phone's own shadow: in his clips the palm is darker than the arm), so the palm read
     86-104 where the app wanted 150, with the camera at ISO 34-72 (`SteadyLight` goes up to 1600). On a small black mat 124; two mats, 150. His five scans of that day all began just as the palm passed the bar, after 0-200 frames thrown away as too dark.
   - The bar was also stricter than meant: the app reads the camera's own picture, the 150 came from saved JPEGs, which are sRGB and say about 10 more (app 150 = JPEG 160, 110 = 121, 95 = 105). Frames carry `palm` (the app's reading) and `lift` from now on.

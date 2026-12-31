@@ -5,8 +5,8 @@
 
 Headless, offline, needs no scan. The hands are those of tools/sim_hand.js lying flat, with folds drawn across the fingers' bases, so the right answer is known:
   one    one fold on every finger, at a slant
-  two    two folds 4.5 mm apart, the one nearer the palm 0.65 to 2 times as dark as the other: that one counts
-  palm   one fold, and a line of the palm a third as dark 6 mm further on, which is not a fold of the finger
+  two    two folds 4.5 mm apart, the one nearer the palm 0.65 to 2 times as dark as the other (ring finger from 0.4 on): that one counts
+  palm   one fold, and a line of the palm a third as dark (index finger 0.6) 6 mm further on, which is not a fold of the finger
   none   no fold at all: no value, for a finder that always answers looks right until there is nothing to find
 Also: the back of the hand gives no value, and rounds are averaged. Flat, because a fingertip that hangs in the air is taken for one on the table: 13 mm up made a finger 4 mm too long. The simulated skin is a guess: run tools/compare_scans.py too. Exit code 1 on a failure.
 """
@@ -24,7 +24,7 @@ ONE = '''([n, what, frames]) => {
   for (const f of ['index', 'middle', 'ring', 'little']) {
     const g = h.tips[f], knuckle = (g.pts[3][0] - g.pts[0][0]) * g.u[0] + (g.pts[3][1] - g.pts[0][1]) * g.u[1] + g.R[3], d = R.r(0.08, 0.2), slant = R.r(-0.3, 0.3), at = knuckle - (f === 'little' ? R.r(8.5, 11) : R.r(12, 15));
     want[f] = what === 'none' ? null : at;
-    p.folds[f] = what === 'none' ? [] : what === 'one' ? [{at, d, slant}] : what === 'two' ? [{at, d, slant}, {at: at - 4.5, d: d * R.r(0.5, 1.6), slant}] : [{at, d, slant}, {at: at + 6, d: d / 3, slant}];
+    p.folds[f] = what === 'none' ? [] : what === 'one' ? [{at, d, slant}] : what === 'two' ? [{at, d, slant}, {at: at - 4.5, d: Math.min(0.25, d * R.r(0.5, f === 'ring' ? 2.5 : 1.6)), slant}] : [{at, d, slant}, {at: at + 6, d: d * (f === 'index' ? 0.6 : 1 / 3), slant}];
   }
   for (let k = 0; k < frames; k++) {
     const f = SIM.render(h, SIM.camera(R), R), r = measureFrame(f.img, f.W, f.H, f.depth, null, f.K, f.lm, true);

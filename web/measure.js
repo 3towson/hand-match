@@ -5,7 +5,7 @@
 // The version the owner sees in the app and next to every result, and the only place it is set (tools/make_engine.py
 // copies it into the app). The first number goes up when measured values change, the second when only the rest of the
 // app does. Every app file handed out gets a new one and a row in docs/VERSIONS-TH.md, with its errors on real scans.
-const VERSION = '28';
+const VERSION = '29';
 const $ = id => document.getElementById(id);
 const statusEl = $('status'), progEl = $('prog');
 const say = (t, p) => { statusEl.textContent = t; if (p != null) progEl.style.width = Math.round(p * 100) + '%'; };
@@ -198,12 +198,15 @@ const FH = {index: 8, middle: 8, ring: 7.5, little: 6.5, thumb: 9};   // height 
 // The shape of a finger (alongFinger, fingerShape): a width every SHAPE_STEP mm from the tip, and where the creases of
 // the end joint and the middle joint are looked for, as shares of the finger from the tip to the knuckle.
 const SHAPE_STEP = 5, CREASE_AT = [[0.17, 0.38], [0.42, 0.62]];
-// The last fold at a finger's base on the palm side, where a ruler on the finger ends (E1-13; <finger>_fold, from the end of the flesh). Looked for (baseFold) from before[0] to
-// before[1] mm before the tracked knuckle (little finger: little): on 105 real scans it lies 10-18 before it, the little finger's 6-14. The webs beside the finger tell nothing more (tried).
+// The last fold at a finger's base on the palm side, where a ruler on the finger ends (E1-13; <finger>_fold, from the end of the flesh). Looked for (baseFold) from before[f][0] to
+// before[f][1] mm before the tracked knuckle: on 110 real scans it lies 11-18 before it (ring finger 10-17, little finger 6-14). The webs beside the finger tell nothing more (tried).
 // cols: strips along the finger, as shares of its width from its middle, one place every step mm; the fold may cross them at a slant. dark: how much darker than the skin 4 mm around it.
-// Over dark are 98.7% of 917 folds (finger and round), and a line on the bare finger 23-33 mm before the knuckle, where no fold is, in 0.7% of 684. Middle and ring finger often have two folds, 3.5-4.5 mm apart: of those at least
-// share as dark as the darkest the one nearest the palm counts (owner, 2026-12-29). Nearer than apart to a darker one is no fold of its own but the same one, crossed at another slant.
-const FOLD = {cols: [-0.3, -0.2, -0.1, 0, 0.1, 0.2, 0.3], step: 0.5, before: [20, 7], little: [17, 5], slant: 0.6, dark: 0.012, share: 0.5, apart: 3};
+// Over dark are 98.7% of 917 folds (finger and round), and a line on the bare finger 23-33 mm before the knuckle, where no fold is, in 0.7% of 684. Middle and ring finger often have two folds,
+// 3.5-5 mm apart: of those at least share[f] as dark as the darkest the one nearest the palm counts (owner, 2026-12-29). The ring finger's was only 0.4 as dark as the other in one scan (4.8 mm short);
+// the index finger has one fold, but on one hand a line of the palm 5-6 mm past it, 0.6 as dark (5.9 mm long), so its window ends before that (both found in the scans of 2026-12-29).
+// Nearer than apart to a darker fold is no fold of its own but the same one, crossed at another slant.
+const FOLD = {cols: [-0.3, -0.2, -0.1, 0, 0.1, 0.2, 0.3], step: 0.5, reach: 20, before: {index: [20, 11], middle: [20, 10], ring: [20, 9.5], little: [17, 5]}, slant: 0.6, dark: 0.012,
+  share: {index: 0.5, middle: 0.5, ring: 0.3, little: 0.5}, apart: 3};
 // Without LiDAR: height of the palm-side wrist crease above the table (the back of the hand). LiDAR read 42 mm (median
 // of 69 frames, quartiles 41.5-42.9) on the owner's 14 latest scans; with LiDAR's 35 mm fallback a card frame came out
 // 1.3 mm long. From one hand: wrists of other sizes will be off by a few mm, about 0.2 mm of hand length per mm.
@@ -598,7 +601,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     // line(L, slant): the fold's two ends in this picture. Past the last cut the middle line goes straight on.
     function baseSkin() {
       const W0 = median(widths.map(w => w[1])), last = good[good.length - 1].d, lean = (c[1] + 2 * c[2] * last / mm) / mm, o = d => d <= last ? off(c, d) : off(c, last) + lean * (d - last), rows = [], ds = [];
-      for (let d = mm - FOLD.before[0] - 9; d <= mm + 4; d += FOLD.step) {
+      for (let d = mm - FOLD.reach - 9; d <= mm + 4; d += FOLD.step) {
         ds.push(d);
         rows.push([flatTo(on(d, o(d))), ...FOLD.cols.map(x => {
           let t = 0, n = 0;
@@ -890,9 +893,9 @@ function outlineCrease(frames) {                                  // frames: [[m
 }
 // How far the last fold at a finger's base is from the fingertip (FOLD), from the pictures of one placement together: the skin round the base (alongFinger's fold) lined up by the
 // distance from the tip and averaged, as averagedCrease does for the wrist. {median, p25, p75, n, slant} or null; the range and n are the single pictures that show it at that place.
-function baseFold(skins, of, [from, to]) {
+function baseFold(skins, of, f) {
   if (skins.length < Math.max(3, 0.4 * of)) return null;
-  const S = 0.25, knuckle = median(skins.map(k => k.knuckle)), width = median(skins.map(k => k.width)), lo = knuckle - from, hi = knuckle - to;
+  const S = 0.25, knuckle = median(skins.map(k => k.knuckle)), width = median(skins.map(k => k.width)), [lo, hi] = FOLD.before[f].map(x => knuckle - x);
   const x0 = lo - 8, n = Math.ceil((hi + 8 - x0) / S) + 1, C = FOLD.cols.length;
   const mean = v => { let t = 0, m = 0; for (const x of v) if (!isNaN(x)) { t += x; m++; } return m ? t / m : NaN; }, box = (a, r) => a.map((_, i) => mean(a.slice(Math.max(0, i - r), i + r + 1)));
   // darkness against the skin 4 mm around it, a share of the light: [column][place]
@@ -908,9 +911,10 @@ function baseFold(skins, of, [from, to]) {
   });
   const line = Array.from({length: n}, () => ({d: -1, slant: 0}));
   for (let k = -Math.round(FOLD.slant * 10); k <= FOLD.slant * 10; k++) along(all, k / 10).forEach((d, i) => { if (d > line[i].d) line[i] = {d, slant: k / 10}; });
-  const R = 1.5 / S, A = FOLD.apart / S, folds = line.map((p, i) => ({...p, i, L: x0 + i * S})).filter(p => p.L >= lo && p.L <= hi && p.d > FOLD.dark && line.slice(p.i - A, p.i + A + 1).every(q => q.d <= p.d));
+  const R = 1.5 / S, dips = line.map((p, i) => ({...p, i, L: x0 + i * S})).filter(p => p.L >= lo && p.L <= hi && p.d > FOLD.dark && line.slice(p.i - R, p.i + R + 1).every(q => q.d <= p.d));
+  const folds = dips.filter(p => !dips.some(q => q.d > p.d && Math.abs(q.L - p.L) <= FOLD.apart));
   if (!folds.length) return null;
-  const darkest = Math.max(...folds.map(p => p.d)), last = folds.filter(p => p.d >= FOLD.share * darkest).pop();
+  const darkest = Math.max(...folds.map(p => p.d)), last = folds.filter(p => p.d >= FOLD.share[f] * darkest).pop();
   const own = maps.map(m => { const v = along(m.map(c => box(c, 2)), last.slant).slice(last.i - R, last.i + R + 1), d = Math.max(...v.filter(x => !isNaN(x))); return d > FOLD.dark / 2 ? last.L + (v.indexOf(d) - R) * S : NaN; }).filter(x => !isNaN(x));
   return own.length < Math.max(3, 0.4 * of) ? null : {median: last.L, p25: Math.min(last.L, pct(own, 25)), p75: Math.max(last.L, pct(own, 75)), n: own.length, slant: last.slant};
 }
@@ -981,7 +985,7 @@ function summarize(results, up) {
     const flat = bentCrease(lwFrames.map(r => r.m));
     if (flat != null) out._bent = {flat, length: tape({median: flat, p25: flat, p75: flat, n: lwFrames.length})};
   }
-  for (const f of ['index', 'middle', 'ring', 'little']) out[f + '_fold'] = up ? baseFold(results.map(r => r.m._along && r.m._along[f] && r.m._along[f].fold).filter(Boolean), results.length, FOLD[f] || FOLD.before) : null;
+  for (const f of ['index', 'middle', 'ring', 'little']) out[f + '_fold'] = up ? baseFold(results.map(r => r.m._along && r.m._along[f] && r.m._along[f].fold).filter(Boolean), results.length, f) : null;
   const thumbs = results.map(r => r.m._thumb_base).filter(x => x > 0);
   out._thumb_base = thumbs.length >= Math.max(3, 0.4 * results.length) ? median(thumbs) : null;
   out._down = !up;

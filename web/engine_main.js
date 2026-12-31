@@ -153,7 +153,7 @@ async function scanFromFrames(man, file) {
       if (!r.reject) r.card = {corners: cc, d: cp.d, tilt: cp.tilt, rms: cp.rms};
     }
     if (r.reject) { bump(r.reject); continue; }
-    r.lm = ch.lm; r.k = ch.n; r.depthW = dw; r.depthH = dh;
+    r.lm = r.lm || ch.lm; r.k = ch.n; r.depthW = dw; r.depthH = dh;
     if (!results.length) { const keepCv = document.createElement('canvas'); keepCv.width = W; keepCv.height = H; keepCv.getContext('2d').drawImage(canvas, 0, 0); r.canvas = keepCv; }
     results.push(r);
     await new Promise(res => setTimeout(res, 0));
@@ -164,8 +164,8 @@ async function scanFromFrames(man, file) {
   const inRound = n => results.filter(r => roundOf(r.k) === n).length;
   let roundNos = [...new Set(results.map(r => roundOf(r.k)))].sort((a, b) => a - b);
   if (roundNos.some(n => inRound(n) >= 6)) roundNos = roundNos.filter(n => inRound(n) >= 6);
-  const usedFrames = results.filter(r => roundNos.includes(roundOf(r.k))), twice = foldsTwice(usedFrames);
-  const perRound = roundNos.length > 1 ? roundNos.map(n => ({round: n, sum: summarize(results.filter(r => roundOf(r.k) === n), up, twice)})) : null;
+  const usedFrames = results.filter(r => roundNos.includes(roundOf(r.k)));
+  const perRound = roundNos.length > 1 ? roundNos.map(n => ({round: n, sum: summarize(results.filter(r => roundOf(r.k) === n), up)})) : null;
   const sum = perRound ? combineRounds(perRound.map(p => p.sum)) : summarize(usedFrames, up), shape = fingerShape(usedFrames, sum);
   // the same person's side recording, kept by the app: measured finger thickness instead of the estimate
   const side = window.webkit && window.webkit.messageHandlers ? await fetch('thickness.json').then(r => r.json()).catch(() => null) : null;

@@ -211,9 +211,14 @@ const FOLD = {cols: [-0.3, -0.2, -0.1, 0, 0.1, 0.2, 0.3], step: 0.5, reach: 20, 
 // of 69 frames, quartiles 41.5-42.9) on the owner's 14 latest scans; with LiDAR's 35 mm fallback a card frame came out
 // 1.3 mm long. From one hand: wrists of other sizes will be off by a few mm, about 0.2 mm of hand length per mm.
 const CREASE_H_NO_DEPTH = 42;
-// The patch of the wrist that is looked at without LiDAR (wristPatch): mm between its places, and how far it reaches into the palm and up the arm
+// The patch of the wrist that is looked at with a sheet of paper (wristPatch, creaseTogether): mm between its places, and how far it reaches into the palm and up the arm
 // from the tracked wrist point and to both sides of the arm's middle.
 const WRIST = {along: 0.5, across: 1, palm: 32, arm: 46, half: 40};
+// Where the knuckles are, in mm past the web beside them along the finger, for frames on a sheet of paper. Every constant that starts from a knuckle (hand width, the folds, the
+// creases) was found with the points of an iPhone 13 Pro; the iPhone XR puts its knuckles about 10 mm nearer the fingertips, where the hand is wider the more the fingers are
+// spread: width 0.8-1.7 mm too large on three of five scans, folds 4-6 mm short (2026-12-31). The webs are seen, not guessed, so the knuckles are put back from there.
+// Medians of 12 LiDAR scans (sd 0.9-1.9; the XR: 1.6, 0.6, 4.4, 7.0, -1.0, 3.7). A finger between two webs uses both.
+const KNUCKLE_PAST_WEB = {index: [['middle', 12.3]], middle: [['index', 9.7], ['ring', 13.3]], ring: [['middle', 14.9], ['little', 6.4]], little: [['ring', 9.1]]};
 // A tape laid on the hand follows the skin: down from the wrist crease (about 42 mm above the table) over the palm to the
 // fingertip. That is longer than the distance along the table, which a ruler or a caliper gives. Hand length is the tape's
 // (owner, 2026-12-23); SKIN_EXTRA is the difference where LiDAR cannot show it (median of 39 scans, 4.4-7.2 mm).
@@ -254,15 +259,15 @@ function fleshEnd(at, ext, hm, labAt, K, pl) {
   return best;
 }
 // Without LiDAR (depth null), opt.plane gives the table plane instead (the back of the hand, from a card on the palm:
-// web/card.js) and opt.exclude the card's outline, which is neither hand nor background; heights above the table are
-// then the anatomical constants below, and there is no palm thickness.
+// web/card.js; the table, from a sheet of paper under the hand: web/paper.js) and opt.exclude the card's outline, which is neither hand nor background; heights
+// above the table are then the anatomical constants below, and there is no palm thickness. The answer's lm: the hand's points as they were used.
 function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
   // Which side of a right hand is in view: in image pixels (y down) the index knuckle turns one way from the little
   // finger's knuckle around the wrist with the palm up and the other way with the back up. Checked on 33 scans: every
   // frame of the palm-up ones but 8 of one early scan, and every frame of the two scans of the back of the hand.
   const side = (lm[5][0] - lm[0][0]) * (lm[17][1] - lm[0][1]) - (lm[5][1] - lm[0][1]) * (lm[17][0] - lm[0][0]);
   if ((side < 0) !== !!up) return {reject: up ? 'เห็นหลังมือ (หรือเป็นมือซ้าย) ต้องหงายฝ่ามือขวาขึ้น' : 'เห็นฝ่ามือ แต่ตั้งไว้เป็นคว่ำมือ'};
-  const hasDepth = !!depth, ex = opt && opt.exclude;
+  const hasDepth = !!depth, ex = opt && opt.exclude, onPaper = !hasDepth && !ex;       // neither depth nor a card: a sheet of paper under the hand (web/paper.js)
   const dw = hasDepth ? depth.w : W, dh = hasDepth ? depth.h : H, sx = W / dw, sy = H / dh;
   const P3 =(i, j) => { const Z = depth.data[i * dw + j], u = (j + 0.5) * sx - 0.5, v = (i + 0.5) * sy - 0.5; return [(u - K[2]) / K[0] * Z, (v - K[3]) / K[1] * Z, Z]; };
   // table plane: the surface right around the fingers, where the hand rests. Points far away can be the floor
@@ -499,8 +504,9 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
   }
 
   // The wrist seen straight from above, for creaseTogether: the skin's colour every WRIST.along mm along the table from the middle fingertip and
-  // every WRIST.across mm across the arm, with the middle of the arm at 0. {from: the first distance (mm), lab: 3 numbers a place, on: 1 = skin}.
-  function wristPatch(tip) {
+  // every WRIST.across mm across the arm, with the middle of the arm at 0. {from: the first distance (mm), lab: 3 numbers a place, on: 1 = skin, wrist: the tracked
+  // wrist point's distance, at(L, x): the image point of a place}. cover: a sleeve or strap begins so many mm up the arm (coverStart); it is left out.
+  function wristPatch(tip, cover) {
     const h = CREASE_H_NO_DEPTH, put = (P, h) => { const k = h - dot(pl.n, P) - pl.d; return P.map((v, i) => v + k * pl.n[i]); };
     const pixel = P => [P[0] / P[2] * K[0] + K[2], P[1] / P[2] * K[1] + K[3]], T = put(tip, h), w = sub(to3d(lm[0], h, K, pl), T), dist = norm(w);
     let u = w.map(v => v / dist), v = cross(pl.n, u);
@@ -513,7 +519,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     }
     if (mids.length < 3) return null;
     const t = median(mids); u = u.map((c, i) => c + t * v[i]); const len = norm(u); u = u.map(c => c / len); v = cross(pl.n, u);
-    const from = Math.round((dist - WRIST.palm) / WRIST.along) * WRIST.along, nL = Math.round((WRIST.palm + WRIST.arm) / WRIST.along) + 1, nx = 2 * Math.round(WRIST.half / WRIST.across) + 1;
+    const from = Math.round((dist - WRIST.palm) / WRIST.along) * WRIST.along, nL = Math.round((WRIST.palm + Math.min(WRIST.arm, cover == null ? 99 : cover - COVER_RIM)) / WRIST.along) + 1, nx = 2 * Math.round(WRIST.half / WRIST.across) + 1;
     const lab = new Float32Array(nL * nx * 3), on = new Uint8Array(nL * nx);
     for (let i = 0; i < nL; i++) for (let j = 0; j < nx; j++) {
       const L = from + i * WRIST.along, x = (j - (nx - 1) / 2) * WRIST.across, p = at(L, x), o = i * nx + j;
@@ -521,7 +527,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
       const a = labAt(...at(L, x - 0.25 * WRIST.across)), b = labAt(...at(L, x + 0.25 * WRIST.across));
       on[o] = 1; for (let c = 0; c < 3; c++) lab[o * 3 + c] = (a[c] + b[c]) / 2;
     }
-    return {from, nL, nx, lab, on};
+    return {from, nL, nx, lab, on, wrist: dist, at};
   }
 
   // The fingertip: the farthest point of the finger's outline along its axis (knuckle → tracked tip). The tracked tip
@@ -647,7 +653,9 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
   // between them, or no end to it before the knuckles (a hole in the outline)
   function webBetween(f, g) {
     const [a, b] = [f, g].map(n => FINGERS[n].map(i => lm[i])), ua = unit2(v2(a[1], a[0])), ub = unit2(v2(b[1], b[0])), d = unit2([ua[0] + ub[0], ua[1] + ub[1]]), along = p => p[0] * d[0] + p[1] * d[1];
-    const end = Math.max(along(a[0]), along(b[0])), step = 0.5 / s; let best = null;
+    // on a sheet of paper 15 mm farther: another phone's knuckles can lie before the web (KNUCKLE_PAST_WEB)
+    const past = onPaper ? 15 * len2(v2(a[1], a[0])) / dist3(to3d(a[1], FH[f], K, pl), to3d(a[0], FH[f], K, pl)) : 0;
+    const end = Math.max(along(a[0]), along(b[0])) + past, step = 0.5 / s; let best = null;
     for (let t = 0.15; t <= 0.851; t += 0.05) {
       let p = lerp2(a[1], b[1], t); if (inMask(...p) !== 0) continue;
       let q = p; while (along(q) < end && inMask(...q) === 0) { p = q; q = [q[0] + d[0] * step, q[1] + d[1] * step]; }
@@ -657,6 +665,18 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
   }
   const webs = [['index', 'middle'], ['middle', 'ring'], ['ring', 'little']].map(([f, g]) => ({of: [f, g], p: webBetween(f, g)}));
   webs.push({of: ['thumb'], p: thumbWeb((x, y) => inMask(x, y) === 1, lm, len2(v2(lm[5], lm[17])) / dist3(to3d(lm[5], FH.thumb, K, pl), to3d(lm[17], FH.thumb, K, pl)))});
+  if (onPaper) {                                               // the knuckles from the webs (KNUCKLE_PAST_WEB)
+    lm = lm.map(p => [...p]);
+    for (const [f, past] of Object.entries(KNUCKLE_PAST_WEB)) {
+      const id = FINGERS[f], b = lm[id[0]], j = lm[id[1]], u = unit2(v2(b, j)), len = len2(v2(b, j)), mm = dist3(to3d(b, FH[f], K, pl), to3d(j, FH[f], K, pl)) / len;
+      const off = past.map(([g, d]) => { const w = webs.find(w => w.p && w.of.includes(f) && w.of.includes(g)); return w ? d - ((w.p[0] - b[0]) * u[0] + (w.p[1] - b[1]) * u[1]) * mm : null; }).filter(x => x != null);
+      if (!off.length) continue;
+      const back = off.reduce((t, x) => t + x, 0) / off.length / mm;        // px towards the palm
+      if (Math.abs(back * mm) > 25) continue;
+      if (rings[f]) rings[f] = rings[f].map(t => (t * len + back) / (len + back));
+      lm[id[0]] = [b[0] - u[0] * back, b[1] - u[1] * back];
+    }
+  }
   // The base spot of a finger, as a share of the way from its tracked knuckle b0 to its joint j1 (over 1 on a short little finger: the tracked joints lie too near the palm)
   const baseShare = (f, b0, j1) => {
     const w = webs.filter(w => w.p && w.of.includes(f)); if (!w.length) return BASE_SHARE[f];
@@ -745,9 +765,15 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
         m._place = placeAt;
         m._drawn = L => { const p = placeAt(L); return [[...across(p), 'รอยพับ'], [p, midTip, 'Len ' + L.toFixed(1)]]; };
       }
-      if (!hasDepth) m._wrist = wristPatch(Bp);                // for creaseTogether, where there is a sheet of paper and no LiDAR
       if (hasDepth && placeAt) m._skin_extra = L => alongSkin(placeAt(L), midTip, L) - L;       // for a crease L from the tip
-      if (cr) {
+      if (onPaper) {                                           // the wrist as a picture, for all frames of a round together; and what this frame shows alone
+        const w = m._wrist = glare ? null : wristPatch(Bp, cover), own = w && creaseTogether([w]);
+        if (w) {
+          m._place = L => w.at(L, 0);
+          m._drawn = L => [[w.at(L, -12), w.at(L, 12), 'รอยพับ'], [w.at(L, 0), midTip, 'Len ' + L.toFixed(1)]];
+        }
+        if (own) { m._hl_crease = own.L; start = w.at(own.L, 0); lines.push(m._drawn(own.L)[0]); }
+      } else if (cr) {
         m._hl_crease = flat(cr.P, Bp); m._crease_off = cr.off; start = cr.pt;
         m._crease_cands = cr.cands.map(c => ({L: flat(c.P, Bp), rel: c.rel, off: c.off}));
         lines.push([cr.e1, cr.e2, 'รอยพับ']);
@@ -771,7 +797,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     m.hand_width = w;
     lines.push([e1, e2, 'W ' + w.toFixed(1)]);
   } else m.hand_width = null;
-  return {m, gap: colourGap(skins, tables), lines, raw, K, plane: pl, height, mask, roi: {X0, Y0, s, mw, mh}, dist: pl.d, tilt};
+  return {m, gap: colourGap(skins, tables), lines, raw, K, plane: pl, height, mask, roi: {X0, Y0, s, mw, mh}, dist: pl.d, tilt, lm};
 }
 
 // ------------------------------------------------------------------ metrics, table, drawing
@@ -834,29 +860,13 @@ const CIRC_K = 0.99;
 // In 150 rounds of 53 scans of two hands the first crease was the darkest line, no palm line reached 0.7 and no line farther up the arm was over
 // 0.8 of it: with 0.8 the four wrong rounds come right and the other 145 with a crease do not move at all.
 const CREASE_SHARE = 0.8;
-// A bent wrist folds twice, and the second fold, 4-5 mm up the arm, can be the darker one: 4.3 mm too long on the first scan with a sheet of paper
-// (2026-12-27), where the first fold was 0.46, 0.68 and 0.68 as dark in the three rounds. Another hand has fine wrinkles in the same place,
-// 0.38-0.48 as dark and no crease, so one round cannot tell the two apart. The frames of all rounds together can: it is one wrist, and only when
-// the line PAIR_GAP mm nearer the palm has PAIR_SHARE of the darkest one's darkness in the middle frame does it count, then in every round.
-const PAIR_GAP = [2.5, 7], PAIR_SHARE = 0.55, inPair = gap => gap > PAIR_GAP[0] && gap < PAIR_GAP[1];
-const darkest = cands => cands.reduce((a, b) => b.rel > a.rel ? b : a), firstFold = (cands, L) => { const near = cands.filter(c => inPair(L - c.L)); return near.length ? darkest(near) : null; };
-function foldsTwice(results) {
-  const share = results.map(r => r.m._crease_cands).filter(c => c && c.length).map(cands => {
-    const first = firstFold(cands, darkest(cands).L);
-    return first ? first.rel : 0;
-  });
-  return share.length >= 3 && median(share) >= PAIR_SHARE;
-}
 // The first wrist crease from all frames together, for light too dim to show it in one: the frames' profiles, lined up by
 // their distance from the middle fingertip (the tracker's wrist point drifts by cm in dim light), are averaged, so the
 // noise goes down and the crease stays. The valley nearest the palm at least CREASE_SHARE as deep as the deepest, as in the vote,
 // and only if it is 5 times as deep as its own uncertainty (the frames' disagreement there); otherwise no answer.
 // On 14 real scans dimmed to 25-45% (2026-12-22) it found the crease in 37 of 39 cases, all within 1 mm of the bright
 // scan, and gave an answer to 3 of 1560 profiles made of those frames' noise alone.
-// It must also be AVERAGED_DARK dark (share of the light): on four dimmed copies the crease found this way was 0.015-0.018, and on a wrist whose crease
-// had all but gone (first evening with a sheet of paper, 2026-12-27) a line of the palm passed for it with 0.008, 11 mm short.
-const AVERAGED_DARK = 0.01;
-function averagedCrease(profiles, twice) {
+function averagedCrease(profiles) {
   if (profiles.length < 5) return null;
   const STEP = 0.25, mean = v => v.reduce((a, b) => a + b, 0) / v.length, line = [];
   const frames = profiles.map(profile => { const at = new Map(); for (const [L, d] of profile) { const k = Math.round(L / STEP); at.set(k, (at.get(k) || []).concat(d)); } return at; });
@@ -870,9 +880,8 @@ function averagedCrease(profiles, twice) {
   if (line.length < 60) return null;
   const bar = Math.max(0.004, 2.5 * 1.4826 * median(line.map(p => Math.abs(p.d))));
   const valleys = line.filter((p, i) => i >= 8 && i < line.length - 8 && p.d >= bar && line.slice(i - 6, i + 7).every(q => q.d <= p.d));
-  const deepest = Math.max(...valleys.map(p => p.d)), dark = valleys.find(p => p.d >= CREASE_SHARE * deepest);
-  const first = dark && twice && valleys.find(p => p.d >= PAIR_SHARE * dark.d && inPair(dark.L - p.L) && p.clear) || dark;
-  return first && first.clear && first.d >= AVERAGED_DARK ? first.L : null;
+  const deepest = Math.max(...valleys.map(p => p.d)), first = valleys.find(p => p.d >= CREASE_SHARE * deepest);
+  return first && first.clear ? first.L : null;
 }
 // The first wrist crease where neither the vote nor averagedCrease finds one: with the wrist laid out flat the crease can be faint, and it
 // is bent (3-5 mm lower towards the thumb), so the straight 12 mm strip of findCrease smears what is left of it (2026-12-28: 0 of 36 frames,
@@ -938,6 +947,59 @@ function outlineCrease(frames) {                                  // frames: [[m
   }
   return out.length >= 3 ? median(out) : null;
 }
+// The first wrist crease on a sheet of paper, from the wrists of all frames of a round as one picture (wristPatch). On the first five scans of an iPhone XR the straight strip of findCrease
+// gave no length in three and one 4 or 11 mm off in the others: that crease is faint, bent, and 3-6 mm farther up the arm on the thumb's side. Averaged, it shows in all 15 rounds.
+// line: a line's own width (sigma) in mm; how dark it is counts against the skin up to far mm around it, half by the darker side alone, so that a shadow's edge does not pass for a line.
+// It may lean and bend on both sides of the middle on its own (slope: mm up the arm per mm towards the thumb; bow), half mm to each side. Two ways through one crease are one line; another
+// one keeps gap mm from it over free of its length. The palm has lines as dark (this hand: 10 mm nearer the fingers), and what tells them apart is the arm: it is slim up to the
+// crease and widens into the hand after it. slim: up to this share of the arm's own width a line counts fully, at the second not at all. Of the lines left the first one
+// with share of the darkest one's darkness; none under dark.
+// Tried on 80 LiDAR scans of four hands measured without their depth (2026-12-31): of 230 rounds that the strip gives a length, 228 the same crease (sd 0.6 mm), one other round is the strip's
+// mistake and one gets none; single frames nearly as good. The numbers were chosen on the first half of them.
+const TOGETHER = {line: 0.6, near: 1.5, far: 5, half: 20, slope: [-0.3, 0.5], bow: [-0.01, -0.005, 0, 0.005, 0.01], deep: [-0.02, 0.05], apart: 3, gap: 2, free: 0.8, slim: [1.1, 1.25], share: 0.9, dark: 0.02};
+function creaseTogether(patches) {                                // {L: mm along the table from the middle fingertip, dark} or null
+  patches = patches.filter(Boolean);
+  if (!patches.length) return null;
+  const T = TOGETHER, S = WRIST.along, nx = patches[0].nx, mid = (nx - 1) / 2, lo = Math.min(...patches.map(p => p.from)), n = Math.round((Math.max(...patches.map(p => p.from + p.nL * S)) - lo) / S);
+  const light = new Float64Array(n * nx), on = new Float64Array(n * nx);
+  for (const p of patches) for (let i = 0, o = Math.round((p.from - lo) / S) * nx; i < p.nL * nx; i++) if (p.on[i]) { light[o + i] += ((p.lab[i * 3] + 16) / 116) ** 3; on[o + i]++; }
+  for (let k = 0; k < n * nx; k++) { light[k] = on[k] >= 0.6 * patches.length ? light[k] / on[k] : 0; on[k] = on[k] >= 0.6 * patches.length ? 1 : 0; }
+  const bell = s => { const r = Math.ceil(3 * s), w = Array.from({length: 2 * r + 1}, (_, i) => Math.exp(-((i - r) ** 2) / 2 / s / s)), t = w.reduce((a, b) => a + b, 0); return w.map(v => v / t); };
+  const blur = (a, s, along) => {
+    const w = bell(s), r = (w.length - 1) / 2, out = new Float64Array(n * nx);
+    for (let i = 0; i < n; i++) for (let j = 0; j < nx; j++) { let t = 0; for (let q = -r; q <= r; q++) { const y = along ? i + q : i, x = along ? j : j + q; if (y >= 0 && x >= 0 && y < n && x < nx) t += w[q + r] * a[y * nx + x]; } out[i * nx + j] = t; }
+    return out;
+  };
+  const smooth = (s, x) => { const a = blur(blur(light, s / S, true), x, false), b = blur(blur(on, s / S, true), x, false); return a.map((v, k) => b[k] > 0 ? v / b[k] : 0); };
+  const fine = smooth(T.line, 1), around = smooth(T.far / 2, 2), soft = smooth(0.8, 2), deep = new Float64Array(n * nx).fill(T.deep[0]), clip = v => Math.max(T.deep[0], Math.min(T.deep[1], v));
+  const a = Math.round(T.near / S), b = Math.round(T.far / S), beside = (i, j, d) => { let t = 0, m = 0; for (let q = a; q <= b; q++) { const y = i + d * q; if (y >= 0 && y < n && on[y * nx + j]) { t += soft[y * nx + j]; m++; } } return m > (b - a) / 2 ? t / m : NaN; };
+  for (let i = 0; i < n; i++) for (let j = 0; j < nx; j++) { const k = i * nx + j; if (on[k]) { const m = Math.min(beside(i, j, -1), beside(i, j, 1)); deep[k] = ((isNaN(m) ? T.deep[0] : clip(1 - fine[k] / m)) + clip(1 - fine[k] / around[k])) / 2; } }
+  // for every place on the arm's middle the darkest way through it, each side on its own
+  const at = (i, j) => i < 0 || i >= n ? T.deep[0] : deep[i * nx + j], score = Array.from({length: n}, (_, i) => at(i, mid)), way = Array.from({length: n}, () => []);
+  for (const side of [-1, 1]) {
+    const best = new Float64Array(n).fill(-1e9);
+    for (let lean = T.slope[0]; lean <= T.slope[1] + 1e-9; lean += 0.05) for (const bow of T.bow) for (let i = 0; i < n; i++) {
+      let t = 0;
+      for (let x = 1; x <= T.half; x++) { const y = i + (lean * side * x + bow * x * x) / S, f = Math.floor(y); t += at(f, mid + side * x) * (1 - y + f) + at(f + 1, mid + side * x) * (y - f); }
+      if (t > best[i]) { best[i] = t; way[i][side < 0 ? 0 : 1] = [lean, bow]; }
+    }
+    for (let i = 0; i < n; i++) score[i] += best[i];
+  }
+  for (let i = 0; i < n; i++) score[i] /= 2 * T.half + 1;
+  // how wide the arm is, and how wide past the tracked wrist point, which can lie 20 mm inside the palm
+  const rows = Array.from({length: n}, (_, i) => { let t = 0; for (let j = 0; j < nx; j++) t += on[i * nx + j]; return t * WRIST.across; }), w = rows.map((_, i) => { let t = 0, m = 0; for (let q = Math.max(0, i - 6); q <= Math.min(n - 1, i + 6); q++) { const g = Math.exp(-((q - i) ** 2) / 18); t += g * rows[q]; m += g; } return t / m; });
+  const wrist = median(patches.map(p => p.wrist)) - lo, arm = w.slice(Math.round((wrist + 14) / S), Math.round((wrist + 40) / S)).filter(v => v > 0);
+  if (arm.length < 8 / S) return null;                         // hardly any bare arm: nothing to tell the crease from a line of the palm by
+  const slim = pct(arm.filter(v => v > 0.85 * median(arm)), 20), fit = i => Math.max(0, Math.min(1, (T.slim[1] - w[i] / slim) / (T.slim[1] - T.slim[0]))) * score[i];
+  const peaks = score.map((_, i) => i).filter(i => i >= 4 && i < n - 4 && score[i] >= score[i - 1] && score[i] > score[i + 1]).sort((a, b) => fit(b) - fit(a) || score[b] - score[a]);
+  const path = i => Array.from({length: 2 * T.half + 1}, (_, k) => { const x = k - T.half, [lean, bow] = way[i][x < 0 ? 0 : 1]; return i * S + lean * x + bow * x * x; });
+  const own = (i, k) => { const p = path(i), q = path(k); return Math.abs(i - k) * S >= T.apart && p.filter((v, x) => Math.abs(v - q[x]) >= T.gap).length >= T.free * p.length; };
+  const all = []; for (const i of peaks) if (all.every(k => own(i, k))) all.push(i);
+  const good = all.filter(i => i * S > wrist - 16 && fit(i) >= T.dark && w[i] > 0.85 * slim);
+  if (!good.length) return null;
+  const first = Math.min(...good.filter(i => fit(i) >= T.share * fit(good[0])));
+  return {L: lo + first * S, dark: score[first]};
+}
 // How far the last fold at a finger's base is from the fingertip (FOLD), from the pictures of one placement together: the skin round the base (alongFinger's fold) lined up by the
 // distance from the tip and averaged, as averagedCrease does for the wrist. {median, p25, p75, n, slant} or null; the range and n are the single pictures that show it at that place.
 function baseFold(skins, of, f) {
@@ -965,8 +1027,7 @@ function baseFold(skins, of, f) {
   const own = maps.map(m => { const v = along(m.map(c => box(c, 2)), last.slant).slice(last.i - R, last.i + R + 1), d = Math.max(...v.filter(x => !isNaN(x))); return d > FOLD.dark / 2 ? last.L + (v.indexOf(d) - R) * S : NaN; }).filter(x => !isNaN(x));
   return own.length < Math.max(3, 0.4 * of) ? null : {median: last.L, p25: Math.min(last.L, pct(own, 25)), p75: Math.max(last.L, pct(own, 75)), n: own.length, slant: last.slant};
 }
-// twice: whether the wrist shows two folds (foldsTwice), from all rounds when results is only one of them.
-function summarize(results, up, twice = foldsTwice(results)) {
+function summarize(results, up) {
   const out = {};
   // Hand length and hand width, the two values that matter most, come only from frames looking nearly straight down
   // when there are 5 or more: on the owner's scans, frames tilted over 20° gave a crease length about 2.6 mm shorter
@@ -988,37 +1049,40 @@ function summarize(results, up, twice = foldsTwice(results)) {
   // least 3, share within 2 mm is the first crease. On the owner's 15 scans against tape: mean error 0.6 mm, at most
   // 1.2 mm, where one median per frame had been 5.8 mm long on a scan whose frames split between two creases.
   const offers = lwFrames.map(r => (r.m._crease_cands || []).filter(c => c.rel >= CREASE_SHARE)).filter(o => o.length);
-  const vote = (offers, need) => {
-    for (const first of offers.flat().map(c => c.L).sort((a, b) => a - b)) {
-      let v = first, mem = [];
-      for (let it = 0; it < 3; it++) {                        // settle the cluster on its own median
-        mem = [];
-        for (const o of offers) {
-          let best = null;
-          for (const c of o) if (Math.abs(c.L - v) <= 2 && (!best || Math.abs(c.L - v) < Math.abs(best.L - v))) best = c;
-          if (best) mem.push(best);
-        }
-        if (mem.length < need) break;
-        v = median(mem.map(c => c.L));
+  const need = Math.max(3, 0.4 * offers.length);
+  let crease = null, averaged = null;
+  for (const first of offers.flat().map(c => c.L).sort((a, b) => a - b)) {
+    let v = first, mem = [];
+    for (let it = 0; it < 3; it++) {                          // settle the cluster on its own median
+      mem = [];
+      for (const o of offers) {
+        let best = null;
+        for (const c of o) if (Math.abs(c.L - v) <= 2 && (!best || Math.abs(c.L - v) < Math.abs(best.L - v))) best = c;
+        if (best) mem.push(best);
       }
-      if (mem.length >= need) return mem;
+      if (mem.length < need) break;
+      v = median(mem.map(c => c.L));
     }
-    return null;
-  };
-  let crease = vote(offers, Math.max(3, 0.4 * offers.length)), averaged = null;
-  if (crease && twice) {                                       // the fold nearer the palm, where at least half of the frames show it
-    const L = median(crease.map(c => c.L)), pair = lwFrames.map(r => firstFold(r.m._crease_cands || [], L)).filter(Boolean).map(c => [c]);
-    crease = vote(pair, Math.max(3, 0.5 * offers.length)) || crease;
+    if (mem.length >= need) { crease = mem; break; }
   }
   const hc = lwFrames.map(r => r.m._hl_crease).filter(x => x != null && isFinite(x));
   out._crease = {found: hc.length, of: lwFrames.length};
   const covers = lwFrames.map(r => r.m._cover).filter(x => x != null);
   out._cover = covers.length >= Math.max(2, 0.4 * lwFrames.length) ? median(covers) : null;      // a sleeve or strap begins so many mm up the arm
-  if (hc.length >= Math.max(3, 0.4 * lwFrames.length) && crease) {
+  const sheet = lwFrames.some(r => r.m._wrist !== undefined);  // on a sheet of paper: one picture of the wrist from all frames
+  if (sheet) {
+    const all = creaseTogether(lwFrames.map(r => r.m._wrist)), own = all ? hc.filter(x => Math.abs(x - all.L) <= 3) : [];
+    out._crease.found = own.length;
+    out._crease.together = true;
+    if (own.length && own.length >= 0.4 * lwFrames.length) {
+      out.hand_length = {median: all.L, p25: Math.min(all.L, pct(own, 25)), p75: Math.max(all.L, pct(own, 75)), n: own.length};
+      out._crease.used = true;
+    } else { out._hl_vision = out.hand_length; out.hand_length = null; }
+  } else if (hc.length >= Math.max(3, 0.4 * lwFrames.length) && crease) {
     const v = crease.map(c => c.L);
     out.hand_length = {median: median(v), p25: pct(v, 25), p75: pct(v, 75), n: v.length};
     out._crease.used = true;
-  } else if ((averaged = averagedCrease(lwFrames.map(r => r.m._crease_profile).filter(Boolean), twice)) != null) {
+  } else if ((averaged = averagedCrease(lwFrames.map(r => r.m._crease_profile).filter(Boolean))) != null) {
     out.hand_length = {median: averaged, p25: averaged, p75: averaged, n: lwFrames.length};
     out._crease.used = out._crease.averaged = true;
   } else {
@@ -1035,7 +1099,7 @@ function summarize(results, up, twice = foldsTwice(results)) {
   if (out.hand_length) {
     out._hl_flat = out.hand_length.median;
     out.hand_length = tape(out.hand_length);
-  } else {                                                     // no more than an offer: combineRounds takes it when another round says the same
+  } else if (!sheet) {                                         // no more than an offer: combineRounds takes it when another round says the same
     const flat = bentCrease(lwFrames.map(r => r.m));
     if (flat != null) out._bent = {flat, length: tape({median: flat, p25: flat, p75: flat, n: lwFrames.length})};
   }
@@ -1079,9 +1143,8 @@ function combineRounds(sums) {
   }
   for (const [k] of METRICS) {
     const every = sums.map((s, i) => s[k] && {x: s[k], i}).filter(Boolean), sure = every.filter(o => !o.x.few), v = sure.length ? sure : every;
-    if (!v.length) { out[k] = null; continue; }
-    // a crease that most placements do not show was hardly there in the others either: a line of the palm then passed for it (11 mm short, 2026-12-27)
-    if (k === 'hand_length' && every.length < sums.length / 2) { out[k] = null; continue; }
+    // on a sheet of paper a crease that most placements do not show counts for nothing
+    if (!v.length || k === 'hand_length' && sums[0]._crease.together && v.length < sums.length / 2) { out[k] = null; continue; }
     const vals = v.map(o => o.x.median), md = median(vals);
     const ok = x => vals.length < 3 || Math.abs(x - md) <= Math.max(2, 0.02 * md);
     const keep = vals.filter(ok);
@@ -1260,7 +1323,7 @@ function renderTable(sum) {
   METRICS.forEach(([k, label, how], i) => {
     while (g < GROUPS.length && GROUPS[g][1] === i) { html += `<tr class="grp"><td colspan="6">${esc(GROUPS[g][0])}</td></tr>`; g++; }
     const s = sum[k];
-    if (!s && k === 'hand_length' && sum._hl_vision) how = sum._down ? 'คว่ำมือแล้วไม่เห็นรอยพับข้อมือ จึงไม่แสดงค่า: สแกนแบบหงายมือ' : 'เห็นรอยพับข้อมือไม่ชัด จึงไม่แสดงค่า: งอข้อมือเข้าหาฝ่ามือเล็กน้อยให้เห็นรอย ในที่สว่าง แล้วสแกนใหม่';
+    if (!s && k === 'hand_length' && sum._hl_vision) how = sum._down ? 'คว่ำมือแล้วไม่เห็นรอยพับข้อมือ จึงไม่แสดงค่า: สแกนแบบหงายมือ' : 'หารอยพับข้อมือไม่เจอ จึงยังไม่แสดงค่า: สแกนใหม่ในที่สว่าง ให้เห็นข้อมือชัด';
     if (s && s.how) how = s.how;
     if (!s && k.endsWith('_fold')) how += k === 'thumb_fold' ? ' · แอปยังไม่วัดนิ้วโป้ง กรอกค่าที่วัดจริงเก็บไว้ก่อนได้' : sum._down ? ' · คว่ำมือแล้วไม่เห็นเส้นพับ' : ' · สแกนนี้เห็นเส้นพับไม่ชัด แอปจึงไม่ให้ค่า';
     if (!s && /_(thickness|circ)$/.test(k) && k !== 'palm_thickness') how =k.startsWith('thumb') ? 'ยังวัดนิ้วโป้งไม่ได้ เพราะนิ้วโป้งวางตะแคง' : 'วัดความกว้างนิ้วนี้ไม่ได้ เลยประมาณไม่ได้';

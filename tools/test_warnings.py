@@ -1,4 +1,5 @@
-"""What the result page warns about (warnings, coverStart in web/measure.js), on made-up summaries and wrists, headless, offline.
+"""What the result page warns about (warnings, coverStart in web/measure.js) and when the app asks for a third round (thirdRound), on made-up
+summaries and wrists, headless, offline.
 
     python tools/test_warnings.py
 
@@ -26,6 +27,13 @@ SKIN = [205, 160, 135]
 # the index finger's fold in the rounds of a scan: how many warnings, and the value
 FOLDS = '''rs => { const c = combineRounds(rs.map(x => ({index_fold: {median: x, p25: x, p75: x, n: 12, slant: 0}, _crease: {found: 0, of: 12}}))); c.hand_width = c.hand_length = {median: 1};
   return [c.index_fold.median, foldWarnings(c).length, warnings(c, [], null, []).filter(t => /เส้นพับของ/.test(t)).length]; }'''
+
+# rounds of a scan as [hand length, width, change]: what thirdRound says, and the warnings about rounds that differ. A null is a value not found in that round;
+# bent: how long the hand is by a faint crease that this round alone cannot prove; few: a width seen in too few frames
+THIRD = '''([rows, taken, settled]) => { const one = x => x == null ? null : {median: x, p25: x, p75: x, n: 12};
+  const sums = rows.map(([l, w, o = {}]) => ({hand_length: one(l), _hl_flat: l, hand_width: w == null ? null : {...one(w), few: o.few}, _bent: o.bent ? {flat: o.bent, length: one(o.bent)} : undefined, _down: !!o.down, _crease: {found: 12, of: 12, used: l != null}}));
+  const c = sums.length > 1 ? combineRounds(sums) : sums[0];
+  return {ask: thirdRound(sums, taken ?? sums.length), length: c.hand_length && c.hand_length.median, apart: warnings(c, [], sums, [], settled).filter(t => /แต่ละรอบต่างกัน/.test(t)).length}; }'''
 
 
 def main():
@@ -72,6 +80,29 @@ def main():
         for name, rounds, value, n in (('that agree', [67, 67.5, 66.5], 67, 0), ('of which one took another line', [67, 71, 67.4], 67.2, 0), ('that all differ', [63, 67, 71], 67, 1), ('two that differ', [67, 71], 69, 1), ('one alone', [67], 67, 0)):
             got = pg.evaluate(FOLDS, rounds)
             check(abs(got[0] - value) < 0.01 and got[1] == n and got[2] == 0, f'fold at the finger\'s base, rounds {name}: {got[0]:.1f} mm, {got[1]} warning(s)')
+
+        for name, rows, taken, word in (
+                ('two rounds that agree', [[180, 80], [181.9, 78.1]], None, None),
+                ('length 2.1 mm apart', [[180, 80], [182.1, 80]], None, 'ความยาวมือได้ต่างกัน 2.1'),
+                ('width 2.4 mm apart', [[180, 80], [180, 82.4]], None, 'ความกว้างมือได้ต่างกัน 2.4'),
+                ('length in one round only', [[180, 80], [None, 80]], None, 'วัดความยาวมือได้ชัดแค่บางรอบ'),
+                ('width in few frames of one round', [[180, 80], [180, 80, {'few': 12}]], None, 'วัดความกว้างมือได้ชัดแค่บางรอบ'),
+                ('no length in either (a new scan is needed)', [[None, 80], [None, 80]], None, None),
+                ('a faint crease in one round only', [[None, 80, {'bent': 180}], [None, 80]], None, 'วัดความยาวมือได้ชัดแค่บางรอบ'),
+                ('a faint crease that both rounds put at one place', [[None, 80, {'bent': 180}], [None, 80, {'bent': 181}]], None, None),
+                ('pictures of one round of two of no use', [[180, 80]], 2, 'ภาพของรอบหนึ่งใช้วัดไม่ได้'),
+                ('ended after one round by hand', [[180, 80]], 1, None),
+                ('three rounds, however they differ', [[180, 80], [190, 80], [185, 84]], None, None),
+                ('three rounds taken, two of use', [[180, 80], [190, 80]], 3, None),
+                ('the back of the hand', [[None, 80, {'down': True}], [None, 85, {'down': True}]], None, None)):
+            got = pg.evaluate(THIRD, [rows, taken])['ask']
+            check(got is None if word is None else word in (got or ''), f'a third round, {name}: {got or "not asked for"}')
+        for name, rows, length, n in (('settles it', [[180, 80], [189, 80], [180.6, 80]], 180.3, 0), ('agrees with neither', [[180, 80], [189, 80], [198, 80]], 189, 1), ('and all count, 3.4 mm apart', [[180, 80], [183.4, 80], [181, 80]], 181.47, 1)):
+            got = pg.evaluate(THIRD, [rows, None, True])
+            check(abs(got['length'] - length) < 0.01 and got['apart'] == n, f'after a third round that {name}: {got["length"]:.1f} mm, {got["apart"]} warning(s) that the rounds differ')
+
+        got = pg.evaluate(THIRD, [[[180, 80], [189, 80], [180.6, 80]], None, False])
+        check(got['apart'] == 1, 'three rounds from the start, one of them far off (Hand Match): still said')
 
         for name, other, at, high, want in (('bare', SKIN, 99, 40, -1), ('black cuff', [36, 38, 46], 30, 45, 60), ('white cuff', [206, 204, 200], 30, 45, 60), ('khaki cuff', [128, 118, 84], 30, 45, 60), ('a cuff of the skin\'s own colour, which cannot be told', [196, 154, 130], 30, 45, -1),
                                             ('the strip leaves the arm', [58, 60, 66], 30, 0, -1), ('a soft shadow', [178, 139, 117], 30, 40, -1)):

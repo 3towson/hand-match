@@ -113,8 +113,9 @@ struct ScanView: View {
     @Environment(\.dismiss) private var dismiss
     private let onDone: ((URL) -> Void)?                // Hand Match goes its own way from here (MeasureView); without it the result opens
 
-    init(palmUp: Bool, onDone: ((URL) -> Void)? = nil) {
-        _model = StateObject(wrappedValue: ScanModel(palmUp: palmUp))
+    /// adding: a saved scan to take one more round for, instead of a new scan.
+    init(palmUp: Bool, rounds: Int = ScanModel.rounds, adding scan: URL? = nil, onDone: ((URL) -> Void)? = nil) {
+        _model = StateObject(wrappedValue: ScanModel(palmUp: palmUp, rounds: rounds, adding: scan))
         self.onDone = onDone
     }
 
@@ -147,7 +148,7 @@ struct ScanView: View {
         .onAppear { model.run() }
         .onDisappear { model.pause() }
         .navigationDestination(item: onDone == nil ? $model.finishedURL : Binding<URL?>.constant(nil)) { url in
-            ResultView(scanURL: url)
+            ResultView(scanURL: url, fresh: true)
         }
         .onChange(of: model.finishedURL) { _, url in
             if let url = url { onDone?(url) }
@@ -185,7 +186,7 @@ struct ScanView: View {
                     Text(String(format: "เอียง %.0f°", model.tilt))
                     Text("·")
                 }
-                Text("รอบ \(model.round)/\(ScanModel.rounds)")
+                Text("รอบ \(model.adding ? model.last : model.round)/\(model.last)")
                 Text("·")
                 Text("\(model.roundSaved)/\(ScanModel.straightFrames) ภาพ")
                 if onDone == nil {
@@ -230,13 +231,15 @@ struct ScanView: View {
 
             if model.scanning && model.betweenRounds {
                 // the rounds so far are enough to finish early; the next round is the main button
-                Button {
-                    model.finish()
-                } label: {
-                    Text("จบที่ \(model.round) รอบ").frame(maxWidth: .infinity)
+                if !model.adding {
+                    Button {
+                        model.finish()
+                    } label: {
+                        Text("จบที่ \(model.round) รอบ").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.white)
                 }
-                .buttonStyle(.bordered)
-                .tint(.white)
 
                 // the next round starts by itself when the hand lies still; the button is for when it does not
                 Button {

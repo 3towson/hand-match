@@ -214,13 +214,34 @@ final class ScanWriter {
     private var imageW = 0, imageH = 0, depthW = 0, depthH = 0
     private(set) var inFlight = 0                       // only touched on the main thread
     private var count = 0
+    let before: [String: Any]                           // the manifest of a scan that frames are added to; empty for a new one
+    private var added: [String] = []                    // files written into such a scan; only touched on `queue`
+    /// The rounds that scan has.
+    var rounds: Int { (before["frames"] as? [[String: Any]] ?? []).compactMap { $0["round"] as? Int }.max() ?? 1 }
 
     init(root: URL = ScanStore.root) throws {
         let fmt = DateFormatter()
         fmt.locale = Locale(identifier: "en_US_POSIX")
         fmt.dateFormat = "yyyy-MM-dd_HH-mm-ss"
         dir = root.appendingPathComponent(fmt.string(from: Date()), isDirectory: true)
+        before = [:]
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    }
+
+    /// More frames for a saved scan. Its manifest.json stays as it is until `finish`.
+    init(adding scan: URL) throws {
+        let data = try Data(contentsOf: scan.appendingPathComponent("manifest.json"))
+        guard let manifest = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let frames = manifest["frames"] as? [[String: Any]], !frames.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+        dir = scan
+        before = manifest
+        entries = frames
+        count = (frames.compactMap { ($0["jpg"] as? String).flatMap { Int($0.dropFirst().prefix(3)) } }.max() ?? 999) + 1
+        let image = manifest["image"] as? [String: Any], depth = manifest["depth"] as? [String: Any]
+        imageW = image?["w"] as? Int ?? 0
+        imageH = image?["h"] as? Int ?? 0
+        depthW = depth?["w"] as? Int ?? 0
+        depthH = depth?["h"] as? Int ?? 0
     }
 
     /// Call on the main thread. Returns false when the frame has no depth, except on a phone without LiDAR (Paper.mode). extra: more fields for the frame's entry.
@@ -249,6 +270,7 @@ final class ScanWriter {
             let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
             let opts: [CIImageRepresentationOption: Any] = [CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): 0.92]
             if let jpg = self.ci.jpegRepresentation(of: ciImage, colorSpace: space, options: opts) {
+                self.added += ["f\(name).jpg", "d\(name).bin", "c\(name).bin"]
                 try? jpg.write(to: self.dir.appendingPathComponent("f\(name).jpg"))
                 var entry: [String: Any] = ["jpg": "f\(name).jpg", "K": K, "look": look, "pose": pose, "lm": lm, "t": t,
                                             "round": round,   // which placement of the hand (ScanModel.rounds)
@@ -332,8 +354,15 @@ final class ScanWriter {
         }
     }
 
+    /// Takes back what was written: the whole folder of a new scan, only the added files of one that was there before.
     func discard() {
-        let dir = self.dir
-        queue.async { try? FileManager.default.removeItem(at: dir) }
+        let whole = before.isEmpty
+        queue.async {                                   // holds on to self: the files must go even when the screen is closed at once
+            if whole {
+                try? FileManager.default.removeItem(at: self.dir)
+            } else {
+                for name in self.added { try? FileManager.default.removeItem(at: self.dir.appendingPathComponent(name)) }
+            }
+        }
     }
 }

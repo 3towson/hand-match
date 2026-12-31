@@ -68,7 +68,6 @@ final class EngineBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate
     var onStatus: (String) -> Void = { _ in }
     var onSide: (SideResult) -> Void = { _ in }
     private(set) var notes: [String] = []        // what to check before trusting the result (warnings in web/measure.js)
-    private(set) var more = ""                   // why the scan needs a third round (thirdRound in web/measure.js); empty when it does not
     var live = false                    // out of sight (FingerSideView): only the message matters, no table is drawn
     init(scanDir: URL) { self.scanDir = scanDir }
 
@@ -83,7 +82,6 @@ final class EngineBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate
             keepHand(body["hand"] as? String ?? "")
             People.writeCSV()
             notes = body["warn"] as? [String] ?? []
-            more = body["more"] as? String ?? ""
             onStatus("done")
         case "side":                                    // finger thickness: a side recording, measured
             let data = Data(text.utf8)
@@ -98,7 +96,6 @@ final class EngineBridge: NSObject, WKScriptMessageHandler, WKNavigationDelegate
             keepHand("")
             People.writeCSV()
             notes = text.isEmpty ? [] : [text]
-            more = ""
             onStatus("error: " + text)
         default:
             break
@@ -230,13 +227,8 @@ struct ShareSheet: UIViewControllerRepresentable {
 /// Also the result of a side recording by itself.
 struct ResultView: View {
     let scanURL: URL
-    /// The scan was made just now: only then a third round is asked for, not when an old scan is opened again.
-    var fresh = false
     @StateObject private var holder = BridgeHolder()
     @StateObject private var thickness = SideCatchUp()
-    @State private var roundsDone = false                  // the rounds agreed, or the person goes on without a third
-    @State private var takingRound = false
-    @State private var roundTaken = false
     @State private var ready = false                       // the scan's page is shown
     @State private var shareURL: URL?
     @State private var zipping = false
@@ -254,12 +246,10 @@ struct ResultView: View {
         var bridge: EngineBridge?
         @Published var measured = false     // the page has answered, with values or without
         @Published var has3D = false        // the scan is measured and has what the 3D hand needs
-        @Published var more = ""            // why a third round is needed
         func get(_ dir: URL) -> EngineBridge {
             if let b = bridge, b.scanDir == dir { return b }
             let b = EngineBridge(scanDir: dir)
-            b.onStatus = { [weak self, weak b] _ in
-                self?.more = b?.more ?? ""
+            b.onStatus = { [weak self] _ in
                 self?.has3D = FileManager.default.fileExists(atPath: dir.appendingPathComponent("hand.json").path)
                 self?.measured = true
             }
@@ -307,24 +297,10 @@ struct ResultView: View {
         }
     }
 
-    private var asksForRound: Bool { fresh && !roundsDone && !holder.more.isEmpty }
-
-    /// The way on: a third round when the two do not agree, finger thickness, then the 3D hand.
+    /// The way on: finger thickness first, then the 3D hand.
     private var next: some View {
         VStack(spacing: 8) {
-            if asksForRound {
-                Text("ขออีกรอบเดียว: " + holder.more)
-                    .font(.subheadline)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                step("สแกนรอบที่ 3", "camera.viewfinder") {
-                    roundTaken = false
-                    takingRound = true
-                }
-                .buttonStyle(.borderedProminent)
-                step("ใช้ค่าจาก 2 รอบนี้ไปก่อน", "forward") { roundsDone = true }
-                    .buttonStyle(.bordered)
-            } else if !holder.has3D {
+            if !holder.has3D {
                 Text("ไม่ได้ความยาวหรือความกว้างมือ กลับไปสแกนใหม่ก่อน")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -374,7 +350,6 @@ struct ResultView: View {
             }
             .onChange(of: holder.measured) { _, measured in
                 guard measured else { return }
-                if holder.more.isEmpty { roundsDone = true }       // measured again later (after the fingers) it does not ask any more
                 lookForThickness()
                 if thenHand && holder.has3D { showHand = true }
                 thenHand = false
@@ -387,14 +362,6 @@ struct ResultView: View {
                 if thenHand || ScanStore.list(in: ScanStore.sideRoot).count != sidesBefore { measure() }
             }) {
                 FingerSideCamera(scan: scanURL) { thenHand = true }
-            }
-            .fullScreenCover(isPresented: $takingRound, onDismiss: { if roundTaken { measure() } }) {
-                NavigationStack {
-                    ScanView(palmUp: true, adding: scanURL) { _ in
-                        roundTaken = true
-                        takingRound = false
-                    }
-                }
             }
             .onChange(of: thickness.bridge == nil) { _, none in
                 if none { ready = true }

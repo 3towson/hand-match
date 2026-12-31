@@ -31,11 +31,9 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     /// to about 2 mm (2026-12-17), so it is the placements that have to be averaged. It need not come back to the same
     /// place: once it lies still the app makes a new outline and starts the round by itself.
     static let rounds = 3
-    /// Hand Match Dev, from version 29.1: 2 placements, and a third only when the two do not agree (`thirdRound` in
-    /// web/measure.js), added to the scan that is there (`adding`). Hand Match stays at 3 until the owner says so.
-    static let roundsDev = 2
-    private(set) var last: Int                     // the round this scan ends with
-    private(set) var adding = false                // one more round for a scan that was saved and measured already
+    /// false (Hand Match Dev, from version 29.2): the rounds follow each other by themselves and the hand stays where it is, because lifting it
+    /// is a burden (the owner, 2026-12-31). Hand Match keeps the lift until he says so. What that costs: CLAUDE.md, version 29.2.
+    let lifting: Bool
     @Published var round = 1                       // the placement being scanned
     @Published var roundSaved = 0                  // frames saved in this round
     @Published var betweenRounds = false           // a round is done: waiting for the hand to be put down again
@@ -44,7 +42,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     @Published var handReady = false
     @Published var finishedURL: URL? = nil
     @Published var torchOn = false
-    @Published var supported = ARWorldTrackingConfiguration.isSupported       // with LiDAR, or without it on a sheet of paper (Paper.mode)
+    @Published var supported = Paper.canScan                 // with LiDAR, or in Hand Match Dev without it on a sheet of paper
 
     var viewportSize: CGSize = .zero
     /// Why looked-at frames were not saved during the scan, as "zone: reason" → count, written to manifest.json as
@@ -57,7 +55,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     /// numbers read off the saved JPEGs, which say about 10 more, and before the crease was looked for in all frames together.
     /// With a sheet of paper 95: the camera sets itself by the white sheet, and in five photos of an iPhone XR (2026-12-27) the crease was found
     /// at 110-123, in copies darkened to about 94 too, at about 80 in three of five.
-    static let minBrightness = Paper.mode ? 95.0 : 110.0
+    static var minBrightness: Double { Paper.mode ? 95 : 110 }
     /// Over this the skin is bleached and the crease is gone too (sun, or the torch close by). The brightest of 93 real scans had 229.
     static let maxBrightness = 243.0
     private var brightness: Double? = nil
@@ -105,32 +103,18 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         .littleMCP, .littlePIP, .littleDIP, .littleTip,
     ]
 
-    /// scan: a saved scan that gets one more round. The hand has left the table since, so the round begins as after a lift.
-    init(palmUp: Bool, rounds: Int = ScanModel.rounds, adding scan: URL? = nil) {
+    init(palmUp: Bool, lifting: Bool = true) {
         self.palmUp = palmUp
-        last = rounds
+        self.lifting = lifting
         super.init()
         session.delegate = self
         if Paper.mode { message = "วางมือบนกระดาษ A4 ถือมือถือตรงเหนือมือ 30–35 ซม. ให้เห็นกระดาษทั้งแผ่น" }
-        // a scan that cannot be read any more: then this is an ordinary new one
-        guard let scan = scan, let w = try? ScanWriter(adding: scan) else { return }
-        writer = w
-        adding = true
-        round = w.rounds
-        last = w.rounds + 1
-        lifts = w.before["lifts"] as? [[String: Any]] ?? []
-        lifts.append(["after": w.rounds, "asked": true])
-        skipped = w.before["skipped"] as? [String: Int] ?? [:]
-        betweenRounds = true
-        lifted = true
-        scanning = true
-        message = Paper.mode ? "วางมือลงบนกระดาษ ถือมือถือตรงเหนือมือ 30–35 ซม." : "วางมือลงตรงไหนก็ได้ ถือมือถือตรงเหนือมือ 30–35 ซม."
     }
 
     // MARK: session
 
     func run() {
-        guard supported else { message = "เครื่องนี้ใช้แอปนี้ไม่ได้ (ไม่รองรับ ARKit)"; return }
+        guard supported else { message = Paper.cannotScan; return }
         let config = ARWorldTrackingConfiguration()
         if Paper.mode { forgetPaper() } else { config.frameSemantics = [.sceneDepth] }
         config.planeDetection = [.horizontal]
@@ -186,7 +170,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         restSize = nil
         tick.prepare()
         scanning = true
-        message = "รอบ 1/\(last): ถือมือถือนิ่ง ๆ ตรงเหนือมือ ให้มืออยู่ในกรอบ"
+        message = "รอบ 1/\(ScanModel.rounds): ถือมือถือนิ่ง ๆ ตรงเหนือมือ ให้มืออยู่ในกรอบ"
     }
 
     /// The button for the next round, for when the app does not start it by itself: a new outline first, then the round.
@@ -198,21 +182,20 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
 
     /// The hand has been lifted and put down again, wherever it is now, and has its new outline: scan the next round.
     private func nextRound(at t: TimeInterval) {
-        guard scanning, betweenRounds, lifted, round < last else { return }
-        if var lift = lifts.popLast() {
-            if !adding { lift["again"] = t - roundEnd }
-            lift["button"] = nextAsked
-            lifts.append(lift)
+        guard scanning, betweenRounds, lifted, round < ScanModel.rounds else { return }
+        if var last = lifts.popLast() {
+            last["again"] = t - roundEnd
+            last["button"] = nextAsked
+            lifts.append(last)
         }
         round += 1
         roundSaved = 0
         sizes = []
         betweenRounds = false
         tick.impactOccurred(intensity: 1)
-        message = "รอบ \(round)/\(last): ถือมือถือนิ่ง ๆ ตรงเหนือมือ"
+        message = "รอบ \(round)/\(ScanModel.rounds): ถือมือถือนิ่ง ๆ ตรงเหนือมือ"
     }
 
-    /// Nothing of this scan stays; when a round was being added, the scan is as it was before.
     func cancel() {
         scanning = false
         writer?.discard()
@@ -224,12 +207,12 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         scanning = false
         betweenRounds = false
         message = "กำลังบันทึก…"
-        var extra: [String: Any] = ["lifts": lifts]
+        var extra: [String: Any] = ["lifts": lifts, "lifting": lifting]
         if Paper.mode { extra["paper"] = Paper.size; extra["model"] = Paper.model }
         w.finish(palmUp: palmUp, skipped: skipped, extra: extra) { [weak self] url in
             guard let self = self else { return }
             if let url = url {
-                if !self.adding { People.setName(UserDefaults.standard.string(forKey: "person") ?? "", of: url) }   // typed in on the home screen
+                People.setName(UserDefaults.standard.string(forKey: "person") ?? "", of: url)   // typed in on the home screen
                 self.finishedURL = url
             } else { self.message = "ยังไม่มีเฟรมที่ใช้ได้ ลองสแกนใหม่" }
             self.writer = nil
@@ -719,7 +702,15 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
             tick.impactOccurred()
         }
         if roundSaved >= ScanModel.straightFrames {
-            if round >= last { finish(); return }
+            if round >= ScanModel.rounds { finish(); return }
+            guard lifting else {                                    // straight on with the next round
+                round += 1
+                roundSaved = 0
+                if !sizes.isEmpty { restSize = sizes.sorted()[sizes.count / 2] }     // on the sheet: from now on a raised hand shows
+                tick.impactOccurred(intensity: 1)
+                message = "รอบ \(round)/\(ScanModel.rounds): วางมือไว้ที่เดิม ถือมือถือนิ่ง ๆ ตรงเหนือมือ"
+                return
+            }
             betweenRounds = true
             lifted = false
             liftLooks = 0
@@ -732,7 +723,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
             message = betweenMessage(nil)
             return
         }
-        message = outlineHint ?? "รอบ \(round)/\(last): ถือนิ่ง ๆ ไว้ ตรงเหนือมือ"
+        message = outlineHint ?? "รอบ \(round)/\(ScanModel.rounds): ถือนิ่ง ๆ ไว้ ตรงเหนือมือ"
     }
 
     /// For a frame's entry in manifest.json: what the palm read when it was kept, and how much the picture was brightened for it (EV).

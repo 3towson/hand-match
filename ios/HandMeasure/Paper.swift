@@ -4,15 +4,21 @@ import WebKit
 import CoreImage
 import ImageIO
 
-/// iPhones without LiDAR (the owner's iPhone XR, 2026-12-27): the hand lies on a plain sheet of A4, and the sheet's four edges
+/// Measuring without LiDAR (the owner's iPhone XR, 2026-12-27): the hand lies on a plain sheet of A4, and the sheet's four edges
 /// say how far away the table is. The frames are saved without depth, and the engine page finds the sheet in every one of them
 /// (web/paper.js). ScanModel asks this file where the sheet is before a round may start, and shows it on screen.
-/// What needs LiDAR is left out on these phones: finger thickness from the side, the palm's thickness.
+/// What needs LiDAR is left out: finger thickness from the side, the palm's thickness.
 enum Paper {
-    /// Measure with the sheet: always in the app "Hand Match NonLiDAR" (HandMatchPaper in its Info.plist, ios/project.yml), on a phone with LiDAR
-    /// too, so that the two apps can be compared there; in any other build on phones without LiDAR.
-    static let mode = Bundle.main.object(forInfoDictionaryKey: "HandMatchPaper") as? Bool ?? false
-        || !ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)
+    /// Only an app with HandMatchPaper in its Info.plist (ios/project.yml) has this way: Hand Match Dev. Hand Match needs LiDAR, as before,
+    /// until the owner wants it there too (2026-12-31).
+    static let offered = Bundle.main.object(forInfoDictionaryKey: "HandMatchPaper") as? Bool ?? false
+    static let hasLiDAR = ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)
+    /// Switch on the home screen of a phone with LiDAR: measure with the sheet all the same, to compare the two ways on one phone.
+    static let key = "paperInsteadOfLiDAR"
+    /// Measure with the sheet: by itself on a phone without LiDAR.
+    static var mode: Bool { offered && (!hasLiDAR || UserDefaults.standard.bool(forKey: key)) }
+    static var canScan: Bool { mode ? ARWorldTrackingConfiguration.isSupported : hasLiDAR }
+    static var cannotScan: String { offered ? "เครื่องนี้ใช้แอปนี้ไม่ได้ (ไม่รองรับ ARKit)" : "เครื่องนี้ไม่มี LiDAR ใช้แอปนี้ไม่ได้" }
     static let size: [String: Double] = ["w": 210, "h": 297]          // mm, for manifest.json
     /// Which iPhone, e.g. "iPhone11,8" (the XR), for manifest.json.
     static var model: String {

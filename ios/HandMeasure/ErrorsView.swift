@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// How far the app's hand length and width are from the real sizes, over every scan that has a name and a real size.
+/// How far the app's hand length, hand width and finger lengths (fingertip to the last fold at the base) are from the real sizes, over every scan that has
+/// a name and a real size. The thumb has no fold in a scan: its real size is only kept (People).
 struct ErrorsView: View {
     @State private var rows: [People.Row] = []
     @State private var share: SharedFile?
@@ -15,8 +16,14 @@ struct ErrorsView: View {
                 Text("มี \(older) สแกนที่คำนวณด้วยเวอร์ชันอื่น ไม่ใช่ \(AppVersion.now): เปิดสแกนนั้นหนึ่งครั้งเพื่อคำนวณใหม่ ก่อนเทียบว่าเวอร์ชันนี้ดีแค่ไหน")
                     .foregroundStyle(.orange)
             }
-            part("hand_length")
-            part("hand_width")
+            ForEach(["hand_length", "hand_width", "index_fold", "middle_fold", "ring_fold", "little_fold"], id: \.self) { key in
+                part(key)
+            }
+            if !rows.isEmpty {
+                Text("นิ้วโป้ง: แอปยังไม่วัดถึงเส้นพับ ค่าที่วัดจริงกรอกเก็บไว้ได้")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .navigationTitle("ความคลาดเคลื่อน")
         .navigationBarTitleDisplayMode(.inline)
@@ -52,7 +59,7 @@ struct ErrorsView: View {
             } header: {
                 Text(People.label(key))
             } footer: {
-                Text("คลาด = ค่าจากแอป ลบ ค่าที่วัดจริง · เฉลี่ยจากทุกสแกน ควรสแกนคนละจำนวนเท่ากัน")
+                Text("คลาด = ค่าจากแอป ลบ ค่าที่วัดจริง · % เทียบกับค่าที่วัดจริง · เฉลี่ยจากทุกสแกน ควรสแกนคนละจำนวนเท่ากัน")
             }
         }
     }
@@ -60,13 +67,16 @@ struct ErrorsView: View {
     private func line(_ title: String, _ these: [People.Row], bold: Bool) -> some View {
         let errors = these.map { $0.error }
         let sizes = errors.map { abs($0) }
+        let shares = these.map { abs($0.error) / $0.real * 100 }
         let count = Double(max(errors.count, 1))
         let mean = errors.reduce(0, +) / count
         let size = sizes.reduce(0, +) / count
         let most = sizes.max() ?? 0
+        let share = shares.reduce(0, +) / count
+        let mostShare = shares.max() ?? 0
         return VStack(alignment: .leading, spacing: 2) {
             Text(title).fontWeight(bold ? .semibold : .regular)
-            Text(String(format: "คลาดเฉลี่ย %.1f มม. · มากสุด %.1f มม.", size, most))
+            Text(String(format: "คลาดเฉลี่ย %.1f มม. (%.1f%%) · มากสุด %.1f มม. (%.1f%%)", size, share, most, mostShare))
                 .font(.subheadline.monospacedDigit())
             Text(String(format: "แอปอ่าน%@กว่าจริงเฉลี่ย %.1f มม.", mean >= 0 ? "มาก" : "น้อย", abs(mean)))
                 .font(.caption.monospacedDigit())

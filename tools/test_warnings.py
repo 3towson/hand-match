@@ -23,6 +23,9 @@ SCANS = '''() => { const frame = (w, i = 17) => ({tilt: 0, gap: 40, m: {hand_len
 # a wrist from the fingers' side up the arm, one colour every 0.5 mm; from `at` mm on another colour, `high` above the table
 WRIST = '''([skin, other, at, high]) => coverStart(Array.from({length: 129}, (_, i) => i / 2 < at ? [...rgb2lab(...skin.map(v => v * (1 - 0.0006 * i))), 40] : [...rgb2lab(...other), high]))'''
 SKIN = [205, 160, 135]
+# the index finger's fold in the rounds of a scan: how many warnings, and the value
+FOLDS = '''rs => { const c = combineRounds(rs.map(x => ({index_fold: {median: x, p25: x, p75: x, n: 12, slant: 0}, _crease: {found: 0, of: 12}}))); c.hand_width = c.hand_length = {median: 1};
+  return [c.index_fold.median, foldWarnings(c).length, warnings(c, [], null, []).filter(t => /เส้นพับของ/.test(t)).length]; }'''
 
 
 def main():
@@ -65,6 +68,10 @@ def main():
         check(all(len(x) == 1 and 'เฟรม' in x[0] for x in [*r['few'], r['thin'], r['most']]) and not r['enough'] + r['two'], f'hand width missing in most frames is said, also when one round of three has enough: {r["few"]}, {r["thin"]}, {r["most"]}; else not: {r["enough"]}, {r["two"]}')
         check(r['rounds'] == 88, f'a round with the hand width in one frame does not count beside a full one: {r["rounds"]}')
         check(abs(r['circ']) < 1e-9, f'rounds that differ: circumference and width come from the same ones ({r["circ"]:+.3f})')
+
+        for name, rounds, value, n in (('that agree', [67, 67.5, 66.5], 67, 0), ('of which one took another line', [67, 71, 67.4], 67.2, 0), ('that all differ', [63, 67, 71], 67, 1), ('two that differ', [67, 71], 69, 1), ('one alone', [67], 67, 0)):
+            got = pg.evaluate(FOLDS, rounds)
+            check(abs(got[0] - value) < 0.01 and got[1] == n and got[2] == 0, f'fold at the finger\'s base, rounds {name}: {got[0]:.1f} mm, {got[1]} warning(s)')
 
         for name, other, at, high, want in (('bare', SKIN, 99, 40, -1), ('black cuff', [36, 38, 46], 30, 45, 60), ('white cuff', [206, 204, 200], 30, 45, 60), ('khaki cuff', [128, 118, 84], 30, 45, 60), ('a cuff of the skin\'s own colour, which cannot be told', [196, 154, 130], 30, 45, -1),
                                             ('the strip leaves the arm', [58, 60, 66], 30, 0, -1), ('a soft shadow', [178, 139, 117], 30, 40, -1)):

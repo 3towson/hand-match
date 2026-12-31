@@ -18,7 +18,7 @@
 // The version the owner sees in the app and next to every result, and the only place it is set (tools/make_engine.py
 // copies it into the app). The first number goes up when measured values change, the second when only the rest of the
 // app does. Every app file handed out gets a new one and a row in docs/VERSIONS-TH.md, with its errors on real scans.
-const VERSION = '27';
+const VERSION = '28';
 const $ = id => document.getElementById(id);
 const statusEl = $('status'), progEl = $('prog');
 const say = (t, p) => { statusEl.textContent = t; if (p != null) progEl.style.width = Math.round(p * 100) + '%'; };
@@ -211,6 +211,12 @@ const FH = {index: 8, middle: 8, ring: 7.5, little: 6.5, thumb: 9};   // height 
 // The shape of a finger (alongFinger, fingerShape): a width every SHAPE_STEP mm from the tip, and where the creases of
 // the end joint and the middle joint are looked for, as shares of the finger from the tip to the knuckle.
 const SHAPE_STEP = 5, CREASE_AT = [[0.17, 0.38], [0.42, 0.62]];
+// The last fold at a finger's base on the palm side, where a ruler on the finger ends (E1-13; <finger>_fold, from the end of the flesh). Looked for (baseFold) from before[0] to
+// before[1] mm before the tracked knuckle (little finger: little): on 105 real scans it lies 10-18 before it, the little finger's 6-14. The webs beside the finger tell nothing more (tried).
+// cols: strips along the finger, as shares of its width from its middle, one place every step mm; the fold may cross them at a slant. dark: how much darker than the skin 4 mm around it.
+// Over dark are 98.7% of 917 folds (finger and round), and a line on the bare finger 23-33 mm before the knuckle, where no fold is, in 0.7% of 684. Middle and ring finger often have two folds, 3.5-4.5 mm apart: of those at least
+// share as dark as the darkest the one nearest the palm counts (owner, 2026-12-29). Nearer than apart to a darker one is no fold of its own but the same one, crossed at another slant.
+const FOLD = {cols: [-0.3, -0.2, -0.1, 0, 0.1, 0.2, 0.3], step: 0.5, before: [20, 7], little: [17, 5], slant: 0.6, dark: 0.012, share: 0.5, apart: 3};
 // Without LiDAR: height of the palm-side wrist crease above the table (the back of the hand). LiDAR read 42 mm (median
 // of 69 frames, quartiles 41.5-42.9) on the owner's 14 latest scans; with LiDAR's 35 mm fallback a card frame came out
 // 1.3 mm long. From one hand: wrists of other sizes will be off by a few mm, about 0.2 mm of hand length per mm.
@@ -598,9 +604,24 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     });
     // half way between the two creases, where a tape goes round "the middle of the middle segment". A crease lies on top of the finger, twice
     // as high as the outline whose end the distance is counted from
-    const far = c => { const d = sub(to3d(lerp2(c.e1, c.e2, 0.5), 2 * hm, K, pl), to3d(end, hm, K, pl)), k = dot(d, pl.n); return norm(sub(d, pl.n.map(x => x * k))); };
+    const flatTo = p => { const d = sub(to3d(p, 2 * hm, K, pl), to3d(end, hm, K, pl)), k = dot(d, pl.n); return norm(sub(d, pl.n.map(x => x * k))); }, far = c => flatTo(lerp2(c.e1, c.e2, 0.5));
     const middle = up && creases[0] && creases[1] ? (far(creases[0]) + far(creases[1])) / 2 : null;
-    return {widths, creases: up ? creases : null, folds: up ? null : creases, tip: end, middle};
+    return {widths, creases: up ? creases : null, folds: up ? null : creases, tip: end, middle, fold: up ? baseSkin() : null};
+    // The skin round the finger's base, for baseFold: rows [mm from the tip, lightness in every column of FOLD.cols], the tracked knuckle in the same mm, and
+    // line(L, slant): the fold's two ends in this picture. Past the last cut the middle line goes straight on.
+    function baseSkin() {
+      const W0 = median(widths.map(w => w[1])), last = good[good.length - 1].d, lean = (c[1] + 2 * c[2] * last / mm) / mm, o = d => d <= last ? off(c, d) : off(c, last) + lean * (d - last), rows = [], ds = [];
+      for (let d = mm - FOLD.before[0] - 9; d <= mm + 4; d += FOLD.step) {
+        ds.push(d);
+        rows.push([flatTo(on(d, o(d))), ...FOLD.cols.map(x => {
+          let t = 0, n = 0;
+          for (const q of [-0.6, 0, 0.6]) { const p = on(d, o(d) + (x * W0 + q) / mmpx); if (inMask(p[0], p[1]) === 1) { t += labAt(p[0], p[1])[0]; n++; } }
+          return n ? t / n : NaN;
+        })]);
+      }
+      const d = L => { const i = Math.max(1, rows.findIndex(r => r[0] >= L)), a = rows[i - 1][0], b = rows[i][0]; return ds[i - 1] + (L - a) / (b - a) * FOLD.step; };
+      return {rows, knuckle: flatTo(on(mm, o(mm))), width: W0, line: (L, slant) => [-0.5, 0.5].map(x => { const at = d(L + slant * x * W0); return on(at, o(at) + x * W0 / mmpx); })};
+    }
   }
 
   // The web between two neighbours: the lowest place between them that is still table, looked for from their middle joints towards the palm. null when there is no table
@@ -735,10 +756,12 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
 
 // ------------------------------------------------------------------ metrics, table, drawing
 const METRICS = [['hand_length', 'ความยาวมือ', 'สายวัดแนบผิวฝ่ามือ จากกลางรอยพับข้อมือถึงปลายเนื้อนิ้วกลาง ไม่รวมเล็บ'], ['hand_width', 'ความกว้างมือ', 'ขอบด้านนิ้วชี้ถึงขอบด้านนิ้วก้อย ตรงแนวข้อโคนนิ้ว ไม่รวมนิ้วโป้ง ปรับเป็นท่ากางนิ้วเล็กน้อย']];
+const FOLD_HOW = 'ไม้บรรทัดด้านฝ่ามือ จากปลายเนื้อนิ้ว ไม่รวมเล็บ ถึงเส้นพับเส้นสุดท้ายที่โคนนิ้ว';
 const GROUPS = [['ทั้งมือ', 0]];
 for (const f of ['index', 'middle', 'ring', 'little', 'thumb']) {
   GROUPS.push([TH[f], METRICS.length]);
-  METRICS.push([f + '_length', 'ความยาว', f === 'thumb' ? 'จากข้อที่ใกล้ฝ่ามือถึงปลายนิ้ว' : 'ปุ่มข้อโคนนิ้วหลังมือถึงปลายนิ้ว นิ้วเหยียดตรง']);
+  METRICS.push([f + '_fold', 'ความยาวถึงเส้นพับ', FOLD_HOW]);
+  METRICS.push([f + '_length', 'ความยาวจากข้อ', f === 'thumb' ? 'จากข้อที่ใกล้ฝ่ามือถึงปลายนิ้ว' : 'ปุ่มข้อโคนนิ้วหลังมือถึงปลายนิ้ว นิ้วเหยียดตรง (มือ 3D ใช้ค่านี้)']);
   METRICS.push([f + '_width', 'ความกว้าง ท่อนโคน', 'เวอร์เนียเหนือซอกนิ้ว 1 ซม. ซ้าย–ขวา']);
   if (f !== 'thumb') METRICS.push([f + '_width2', 'ความกว้าง ท่อนกลาง', 'เวอร์เนียกลางท่อนกลางนิ้ว']);
   METRICS.push([f + '_thickness', 'ความหนา ท่อนโคน', 'ประมาณจากความกว้าง (ปรับเทียบจากมือจริง 1 คน)']);
@@ -878,6 +901,32 @@ function outlineCrease(frames) {                                  // frames: [[m
   }
   return out.length >= 3 ? median(out) : null;
 }
+// How far the last fold at a finger's base is from the fingertip (FOLD), from the pictures of one placement together: the skin round the base (alongFinger's fold) lined up by the
+// distance from the tip and averaged, as averagedCrease does for the wrist. {median, p25, p75, n, slant} or null; the range and n are the single pictures that show it at that place.
+function baseFold(skins, of, [from, to]) {
+  if (skins.length < Math.max(3, 0.4 * of)) return null;
+  const S = 0.25, knuckle = median(skins.map(k => k.knuckle)), width = median(skins.map(k => k.width)), lo = knuckle - from, hi = knuckle - to;
+  const x0 = lo - 8, n = Math.ceil((hi + 8 - x0) / S) + 1, C = FOLD.cols.length;
+  const mean = v => { let t = 0, m = 0; for (const x of v) if (!isNaN(x)) { t += x; m++; } return m ? t / m : NaN; }, box = (a, r) => a.map((_, i) => mean(a.slice(Math.max(0, i - r), i + r + 1)));
+  // darkness against the skin 4 mm around it, a share of the light: [column][place]
+  const maps = skins.map(({rows}) => FOLD.cols.map((_, c) => {
+    const v = Array.from({length: n}, (_, i) => { const L = x0 + i * S, j = rows.findIndex(r => r[0] >= L); if (j < 1) return NaN; const a = rows[j - 1], b = rows[j]; return a[c + 1] + (b[c + 1] - a[c + 1]) * (L - a[0]) / (b[0] - a[0]); });
+    const around = box(v, 4 / S); return v.map((l, i) => (around[i] - l) / (around[i] + 16));
+  }));
+  const all = FOLD.cols.map((_, c) => box(Array.from({length: n}, (_, i) => { const v = maps.map(m => m[c][i]).filter(x => !isNaN(x)); return v.length >= 0.5 * maps.length ? mean(v) : NaN; }), 2));
+  // a line at a slant through every place of the finger's middle; a slant costs a little, so that it is only taken where it shows more
+  const along = (map, slant) => Array.from({length: n}, (_, i) => {
+    const v = FOLD.cols.map((x, c) => { const k = i + slant * x * width / S, a = Math.floor(k); return a < 0 || a + 1 >= n ? NaN : map[c][a] + (map[c][a + 1] - map[c][a]) * (k - a); }).filter(x => !isNaN(x));
+    return v.length > C / 2 ? mean(v) - 0.0015 * Math.abs(slant) : NaN;
+  });
+  const line = Array.from({length: n}, () => ({d: -1, slant: 0}));
+  for (let k = -Math.round(FOLD.slant * 10); k <= FOLD.slant * 10; k++) along(all, k / 10).forEach((d, i) => { if (d > line[i].d) line[i] = {d, slant: k / 10}; });
+  const R = 1.5 / S, A = FOLD.apart / S, folds = line.map((p, i) => ({...p, i, L: x0 + i * S})).filter(p => p.L >= lo && p.L <= hi && p.d > FOLD.dark && line.slice(p.i - A, p.i + A + 1).every(q => q.d <= p.d));
+  if (!folds.length) return null;
+  const darkest = Math.max(...folds.map(p => p.d)), last = folds.filter(p => p.d >= FOLD.share * darkest).pop();
+  const own = maps.map(m => { const v = along(m.map(c => box(c, 2)), last.slant).slice(last.i - R, last.i + R + 1), d = Math.max(...v.filter(x => !isNaN(x))); return d > FOLD.dark / 2 ? last.L + (v.indexOf(d) - R) * S : NaN; }).filter(x => !isNaN(x));
+  return own.length < Math.max(3, 0.4 * of) ? null : {median: last.L, p25: Math.min(last.L, pct(own, 25)), p75: Math.max(last.L, pct(own, 75)), n: own.length, slant: last.slant};
+}
 function summarize(results, up) {
   const out = {};
   // Hand length and hand width, the two values that matter most, come only from frames looking nearly straight down
@@ -945,6 +994,7 @@ function summarize(results, up) {
     const flat = bentCrease(lwFrames.map(r => r.m));
     if (flat != null) out._bent = {flat, length: tape({median: flat, p25: flat, p75: flat, n: lwFrames.length})};
   }
+  for (const f of ['index', 'middle', 'ring', 'little']) out[f + '_fold'] = up ? baseFold(results.map(r => r.m._along && r.m._along[f] && r.m._along[f].fold).filter(Boolean), results.length, FOLD[f] || FOLD.before) : null;
   const thumbs = results.map(r => r.m._thumb_base).filter(x => x > 0);
   out._thumb_base = thumbs.length >= Math.max(3, 0.4 * results.length) ? median(thumbs) : null;
   out._down = !up;
@@ -991,6 +1041,7 @@ function combineRounds(sums) {
     // used: how many rounds went into the mean; dropped: the indexes (into sums) of rounds left out as too far off
     out[k] = {median: keep.reduce((a, b) => a + b, 0) / keep.length, p25: Math.min(...vals), p75: Math.max(...vals),
       n: v.reduce((a, o) => a + o.x.n, 0), rounds: vals, used: keep.length, dropped: v.filter(o => !ok(o.x.median)).map(o => o.i)};
+    if (k.endsWith('_fold')) out[k].slant = median(v.filter(o => ok(o.x.median)).map(o => o.x.slant));       // for its line in the picture
   }
   // worked out from the width, so from the same rounds: 2 mm off is much for a width and little for a circumference
   for (const f of ['index', 'middle', 'ring', 'little']) for (const [k, by] of [['_thickness', 2 * CIRC_K - 1], ['_circ', CIRC_K * Math.PI]]) {
@@ -1049,6 +1100,15 @@ function warnings(sum, frames, rounds, before) {
     if (odd.length) out.push(`ความกว้างของนิ้ว${odd.map(f => TH[f].replace(/^นิ้ว/, '')).join(' ')}ดูผิดปกติเมื่อเทียบกับนิ้วอื่น มักเพราะเงาหรือลายของพื้น · เปลี่ยนเป็นพื้นสีเดียวที่ต่างจากสีมือ แล้วสแกนใหม่`);
   }
   return out;
+}
+// The same for the lengths to the folds (baseFold): rounds that took different folds, with no majority to go by. Apart from warnings, because only the test app
+// (Hand Match Dev) shows these lengths: the app for everyone passes the warnings on to its user.
+function foldWarnings(sum) {
+  const unsure = Object.keys(ODD_SHARE).filter(f => {
+    const q = sum[f + '_fold'], all = q && q.rounds; if (!all || all.length < 2) return false;
+    const v = all.length < 3 ? all : all.filter(x => Math.abs(x - median(all)) <= 2); return v.length < 2 || Math.max(...v) - Math.min(...v) > ROUNDS_APART;
+  });
+  return unsure.length ? [`ความยาวถึงเส้นพับของนิ้ว${unsure.map(f => TH[f].replace(/^นิ้ว/, '')).join(' ')} แต่ละรอบได้คนละเส้น ค่านี้ยังเชื่อไม่ได้ · กางนิ้วเล็กน้อย เพิ่มแสง แล้วสแกนใหม่`] : [];
 }
 // The shape of the four fingers for the 3D hand (backlog E4-05), next to the summary as window.__result.shape: per
 // finger its length (knuckle to tip), its three segments [proximal, middle, distal] adding up to that length, and the
@@ -1137,6 +1197,7 @@ function renderTable(sum) {
     const s = sum[k];
     if (!s && k === 'hand_length' && sum._hl_vision) how = sum._down ? 'คว่ำมือแล้วไม่เห็นรอยพับข้อมือ จึงไม่แสดงค่า: สแกนแบบหงายมือ' : 'หารอยพับข้อมือไม่เจอ จึงยังไม่แสดงค่า: สแกนใหม่ในที่สว่าง ให้เห็นข้อมือชัด';
     if (s && s.how) how = s.how;
+    if (!s && k.endsWith('_fold')) how += k === 'thumb_fold' ? ' · แอปยังไม่วัดนิ้วโป้ง กรอกค่าที่วัดจริงเก็บไว้ก่อนได้' : sum._down ? ' · คว่ำมือแล้วไม่เห็นเส้นพับ' : ' · สแกนนี้เห็นเส้นพับไม่ชัด แอปจึงไม่ให้ค่า';
     if (!s && /_(thickness|circ)$/.test(k) && k !== 'palm_thickness') how =k.startsWith('thumb') ? 'ยังวัดนิ้วโป้งไม่ได้ เพราะนิ้วโป้งวางตะแคง' : 'วัดความกว้างนิ้วนี้ไม่ได้ เลยประมาณไม่ได้';
     // the row stays in the table when hidden: whoever fills the boxes counts the rows
     html += `<tr data-v="${s ? s.median.toFixed(2) : ''}"${!s && k.endsWith('_thickness2') ? ' hidden' : ''}><td class="lab"><b>${esc(label)}</b><div class="how">${esc(how)}</div></td>` +
@@ -1188,6 +1249,8 @@ function drawBest(best, W, H, sum) {
   g.fillStyle = '#ff4136'; for (const p of lm) { const q = T(p); g.beginPath(); g.arc(q[0], q[1], 4, 0, 7); g.fill(); }
   g.strokeStyle = '#00d5ff'; g.lineWidth = 3;                  // the finger creases the segments are measured from
   for (const a of Object.values(best.m._along || {})) for (const c of (a && a.creases) || []) if (c) { g.beginPath(); g.moveTo(...T(c.e1)); g.lineTo(...T(c.e2)); g.stroke(); }
+  g.strokeStyle = '#ff4fd8'; g.lineWidth = 4;                  // the fold at the base that <finger>_fold is measured to
+  for (const [f, a] of Object.entries(best.m._along || {})) { const q = sum && sum[f + '_fold']; if (!q || !a || !a.fold) continue; const [p1, p2] = a.fold.line(q.median, q.slant); g.beginPath(); g.moveTo(...T(p1)); g.lineTo(...T(p2)); g.stroke(); }
   const fs = Math.max(14, cv.width / 42), cen = T([0, 5, 9, 13, 17].reduce((s, i) => [s[0] + lm[i][0] / 5, s[1] + lm[i][1] / 5], [0, 0]));
   g.font = `600 ${fs}px "IBM Plex Mono", monospace`;
   for (const [a, b, label] of creaseLines(best, sum)) {

@@ -1,10 +1,10 @@
-"""The app's scan of two rounds, and the third it asks for only when they do not agree: whole scans through the app's own page, on simulated hands.
+"""Hand Match Dev's scan of two rounds, and the third it asks for only when they do not agree: whole scans through the app's own page, on simulated hands.
 
     python tools/test_rounds.py
 
 Headless and offline, needs no scan (under a minute). The pictures come from tools/sim_hand.js, the app's side (its message handler) is played here:
 what is checked is the message that Swift gets ('more': why a third round is asked for, or empty) and that the values come from the rounds that agree.
-The rule itself, case by case: tools/test_warnings.py. What the app does with the message (ScanModel.adding, MeasureView, ResultView) is Swift and not checked here.
+The rule itself, case by case: tools/test_warnings.py. What the app does with the message (ScanModel.adding, ResultView) is Swift and not checked here.
 """
 import os, sys
 
@@ -21,7 +21,7 @@ ROUND = '''async ([round, size, frames]) => { const all = window.__taken ||= {fr
     all.files[n + '.jpg'] = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.92)); all.files[n + '.bin'] = new Blob([Float32Array.from(f.depth.data, x => x / 1000)]);
     all.frames.push({jpg: n + '.jpg', depth: n + '.bin', K: f.K, lm: f.lm, look: [0, -1, 0], round}); } }'''
 MEASURE = '''async rounds => { const t = window.__taken, frames = t.frames.filter(f => rounds.includes(f.round)); window.sent.length = 0; window.__error = null;
-  await window.runFrames({palmUp: true, image: {w: 1920, h: 1440}, depth: {w: 256, h: 192}, frames}, async n => t.files[n]);
+  await window.runFrames({palmUp: true, lifts: rounds.length > 2 ? [{after: 1}, {after: 2, asked: true}] : [], image: {w: 1920, h: 1440}, depth: {w: 256, h: 192}, frames}, async n => t.files[n]);
   const m = window.sent.find(m => m.type === 'result'), s = window.__result && window.__result.summary;
   return {more: m ? m.more : null, hand: !!(m && m.hand), length: s && s.hand_length && s.hand_length.median, rounds: s && s.hand_length && s.hand_length.rounds, warn: m && m.warn, error: window.__error}; }'''
 

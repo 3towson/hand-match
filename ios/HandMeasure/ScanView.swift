@@ -114,8 +114,8 @@ struct ScanView: View {
     private let onDone: ((URL) -> Void)?                // Hand Match goes its own way from here (MeasureView); without it the result opens
 
     /// adding: a saved scan to take one more round for, instead of a new scan.
-    init(palmUp: Bool, adding scan: URL? = nil, onDone: ((URL) -> Void)? = nil) {
-        _model = StateObject(wrappedValue: ScanModel(palmUp: palmUp, adding: scan))
+    init(palmUp: Bool, rounds: Int = ScanModel.rounds, adding scan: URL? = nil, onDone: ((URL) -> Void)? = nil) {
+        _model = StateObject(wrappedValue: ScanModel(palmUp: palmUp, rounds: rounds, adding: scan))
         self.onDone = onDone
     }
 

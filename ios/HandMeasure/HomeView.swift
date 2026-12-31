@@ -99,7 +99,7 @@ struct HomeView: View {
             }
             .fullScreenCover(isPresented: $showScan, onDismiss: reload) {
                 NavigationStack {
-                    ScanView(palmUp: palmUp)
+                    ScanView(palmUp: palmUp, rounds: ScanModel.roundsDev)
                 }
             }
             .onAppear(perform: reload)

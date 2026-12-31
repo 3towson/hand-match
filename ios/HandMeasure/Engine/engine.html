@@ -2361,13 +2361,14 @@ function combineRounds(sums) {
   return out;
 }
 // What the owner of the scan should know before trusting it, the most important first: [text]. frames: the measured frames used; rounds: the
-// summaries of the rounds (or null); before: this person's other scans, [{key: mm}] (the app keeps them; empty elsewhere).
+// summaries of the rounds (or null); before: this person's other scans, [{key: mm}] (the app keeps them; empty elsewhere). settled: a third round was
+// taken because two differed (thirdRound): then one that combineRounds left out does not count as different, when two are left that agree.
 // The limits come from the 93 real scans of two hands (2026-12-27): a base width over the median of the four fingers lay in ODD_SHARE on all
 // but three scans, whose widths were wrong by 5 mm and more; the rounds of a lifted scan differed by 1.9 mm at most; and against the
 // median of the same hand's other scans palm thickness lay within THIN_PALM on all but three, whose length was 1.8-4.9 mm short (two on a leather
 // seat, which gives way and curves). How flat LiDAR sees the ground was tried first: it does not tell the seat from a table.
 const ODD_SHARE = {index: [0.88, 1.18], middle: [0.88, 1.18], ring: [0.88, 1.18], little: [0.7, 1.05]}, THIN_PALM = 3.5, ROUNDS_APART = 3, UNLIKE = {hand_length: 3, hand_width: 2.5};
-function warnings(sum, frames, rounds, before) {
+function warnings(sum, frames, rounds, before, settled) {
   const out = [], up = !sum._down, mm = x => x.toFixed(1);
   if (up && !sum.hand_length) out.push(sum._cover != null && sum._cover < 25
     ? 'ไม่ได้ความยาวมือ เพราะแขนเสื้อ นาฬิกา หรือสายรัดอยู่ชิดหรือบังรอยพับข้อมือ · ถอดหรือถลกขึ้นไปอย่างน้อย 5 ซม. จากรอยพับ แล้วสแกนใหม่'
@@ -2383,8 +2384,7 @@ function warnings(sum, frames, rounds, before) {
   if (thin > THIN_PALM) out.push(`ฝ่ามือดูบางกว่าสแกนก่อน ๆ ของคนนี้ ${mm(thin)} มม. พื้นน่าจะนุ่มหรือโค้ง เช่น เบาะ ความยาวมืออาจสั้นไปหลาย มม. · วางมือบนโต๊ะแข็งเรียบ แล้วสแกนใหม่`);
   for (const [k, what] of [['hand_length', 'ความยาวมือ'], ['hand_width', 'ความกว้างมือ']]) {
     if (!sum[k]) continue;
-    // of three rounds, one that combineRounds left out does not count here when two are left: those two agree
-    const all = (rounds || []).map((r, i) => ({x: r[k] && r[k].median, i})).filter(o => o.x > 0), kept = all.filter(o => !(sum[k].dropped || []).includes(o.i));
+    const all = (rounds || []).map((r, i) => ({x: r[k] && r[k].median, i})).filter(o => o.x > 0), kept = settled ? all.filter(o => !(sum[k].dropped || []).includes(o.i)) : all;
     const v = (kept.length > 1 ? kept : all).map(o => o.x), apart = v.length > 1 ? Math.max(...v) - Math.min(...v) : 0;
     if (apart > ROUNDS_APART) out.push(`${what}แต่ละรอบต่างกันถึง ${mm(apart)} มม. (ปกติไม่เกิน 2) · สแกนใหม่อีกครั้งจะแน่ใจกว่า`);
     const u = usual(k), off = u == null ? 0 : sum[k].median - u;
@@ -2400,7 +2400,7 @@ function warnings(sum, frames, rounds, before) {
   }
   return out;
 }
-// The app scans two rounds, with the hand lifted once between them (the owner, 2026-12-31: lifting it twice is a burden). Two rounds that agree are
+// Hand Match Dev scans two rounds, with the hand lifted once between them (the owner, 2026-12-31: lifting it twice is a burden). Two rounds that agree are
 // enough: over 36 lifted scans hand length then is 0.06 mm further off than with three. When they do not, nothing says which one is right, so a third
 // is asked for: why, in words for the person, or null. sums: the summaries of the rounds after combineRounds (or the only one); taken: how many rounds
 // have pictures. Of 39 lifted scans 7 need it. A scan ended after one round is left alone, and so is one without a hand length in either round (a sleeve,
@@ -4142,7 +4142,7 @@ async function scanFromFrames(man, file) {
     (up ? (sum._crease.used ? ` · ความยาวมือวัดจากรอยพับข้อมือ (เจอใน ${sum._crease.found}/${sum._crease.of} เฟรม${sum._crease.averaged ? ' ไม่ชัดพอ จึงหาจากภาพเฉลี่ยของทุกเฟรม' : ''})${sum.hand_length ? ` ตามผิวมือแบบสายวัด ถ้าวัดแนวราบแบบไม้บรรทัดจะได้ ${sum._hl_flat.toFixed(1)} มม.` : ''}` : ` · หารอยพับข้อมือไม่เจอพอ (${sum._crease.found}/${sum._crease.of} เฟรม) จึงไม่แสดงความยาวมือ`) : '') +
     (perRound ? ` · ${allIn ? 'ค่าเฉลี่ยจาก' : 'ค่าจาก'} ${perRound.length} รอบ: ความยาวมือ ${perRound.map(p => mm(p.sum.hand_length)).join(' / ')} มม.${took('hand_length')}, ความกว้างมือ ${perRound.map(p => mm(p.sum.hand_width)).join(' / ')} มม.${took('hand_width')}` : '');
   const before = window.webkit && window.webkit.messageHandlers ? await fetch('history.json').then(r => r.json()).catch(() => []) : [];
-  const warn = warnings(sum, usedFrames, perRound && perRound.map(p => p.sum), before);
+  const warn = warnings(sum, usedFrames, perRound && perRound.map(p => p.sum), before, (man.lifts || []).some(l => l.asked));
   showWarnings([...warn, ...foldWarnings(sum)]);
   const nails = Object.keys(FINGERS).map(f => [f, median(usedFrames.map(r => r.m._nail && r.m._nail[f]).filter(x => x != null))]).filter(([, x]) => x >= NAIL_MIN);
   if (nails.length) $('meta').textContent += ` · เล็บยาว (${nails.map(([f, x]) => `${TH[f]} ${x.toFixed(0)} มม.`).join(', ')}): วัดถึงปลายเนื้อนิ้ว ไม่นับเล็บ`;
@@ -4158,7 +4158,7 @@ async function scanFromFrames(man, file) {
   say('เสร็จแล้ว ใส่ค่าที่วัดเองในตารางเพื่อดูความคลาด', 1);
   // hand: what the app's 3D hand is built from (hand3d.html), only when it can be built
   const forHand = [...METRICS.map(([k]) => k), '_hl_flat'].filter(k => sum[k] != null).map(k => [k, sum[k]]);
-  // more: why the app should ask for a third round, if it should
+  // more: why a third round is needed, if it is (only Hand Match Dev asks for it)
   const more = thirdRound(perRound ? perRound.map(p => p.sum) : [sum], new Set(man.frames.map(f => f.round || 1)).size);
   window.__result.more = more;
   native({type: 'result', text: lastText, meta: $('meta').textContent, warn, more: more || '',

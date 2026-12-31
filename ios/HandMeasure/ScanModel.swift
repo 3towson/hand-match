@@ -26,14 +26,15 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     @Published var tilt: Double = 0
     @Published var saved = 0                       // frames saved in all rounds
     static let straightFrames = 12                 // frames from straight above that make one round
-    /// A scan is 2 placements: after the first round the hand is lifted and put down again, and the engine averages the
+    /// A scan is 3 placements: after each round the hand is lifted and put down again, and the engine averages the
     /// rounds. Frames of one placement agree within about 0.5 mm, but placing the hand again changed hand length by up
     /// to about 2 mm (2026-12-17), so it is the placements that have to be averaged. It need not come back to the same
-    /// place: once it lies still the app makes a new outline and starts the round by itself. It was 3 until version 29;
-    /// a third is now asked for only when the two do not agree (`thirdRound` in web/measure.js), and added to the scan
-    /// that is there (`adding`).
-    static let rounds = 2
-    private(set) var last = ScanModel.rounds       // the round this scan ends with
+    /// place: once it lies still the app makes a new outline and starts the round by itself.
+    static let rounds = 3
+    /// Hand Match Dev, from version 29.1: 2 placements, and a third only when the two do not agree (`thirdRound` in
+    /// web/measure.js), added to the scan that is there (`adding`). Hand Match stays at 3 until the owner says so.
+    static let roundsDev = 2
+    private(set) var last: Int                     // the round this scan ends with
     private(set) var adding = false                // one more round for a scan that was saved and measured already
     @Published var round = 1                       // the placement being scanned
     @Published var roundSaved = 0                  // frames saved in this round
@@ -92,8 +93,9 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     ]
 
     /// scan: a saved scan that gets one more round. The hand has left the table since, so the round begins as after a lift.
-    init(palmUp: Bool, adding scan: URL? = nil) {
+    init(palmUp: Bool, rounds: Int = ScanModel.rounds, adding scan: URL? = nil) {
         self.palmUp = palmUp
+        last = rounds
         super.init()
         session.delegate = self
         // a scan that cannot be read any more: then this is an ordinary new one

@@ -25,7 +25,7 @@ targets:
         CFBundleDisplayName: Hand Match Dev
         CFBundleShortVersionString: "29"
         CFBundleVersion: "1"
-        NSCameraUsageDescription: แอปใช้กล้องและ LiDAR เพื่อวัดขนาดมือ ภาพเก็บไว้ในเครื่องนี้เท่านั้น
+        NSCameraUsageDescription: แอปใช้กล้อง (และ LiDAR ถ้ามี) เพื่อวัดขนาดมือ ภาพเก็บไว้ในเครื่องนี้เท่านั้น
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIRequiredDeviceCapabilities: [arkit]

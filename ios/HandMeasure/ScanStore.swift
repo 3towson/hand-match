@@ -223,13 +223,14 @@ final class ScanWriter {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     }
 
-    /// Call on the main thread. Returns false when the frame has no depth. extra: more fields for the frame's entry.
+    /// Call on the main thread. Returns false when the frame has no depth, except on a phone without LiDAR (Paper.mode). extra: more fields for the frame's entry.
     @discardableResult
     func add(frame: ARFrame, hand: [CGPoint], round: Int, extra: [String: Any] = [:]) -> Bool {
-        guard let sd = frame.sceneDepth else { return false }
+        let sd = frame.sceneDepth
+        guard sd != nil || Paper.mode else { return false }
         let image = frame.capturedImage
-        let (depthData, dw, dh) = copyPixels(sd.depthMap, bytesPerPixel: 4)
-        let confData = sd.confidenceMap.map { copyPixels($0, bytesPerPixel: 1).0 }
+        let (depthData, dw, dh) = sd.map { copyPixels($0.depthMap, bytesPerPixel: 4) } ?? (Data(), 0, 0)
+        let confData = (sd?.confidenceMap).map { copyPixels($0, bytesPerPixel: 1).0 }
         let k = frame.camera.intrinsics
         let tr = frame.camera.transform
         let K: [Double] = [Double(k.columns.0.x), Double(k.columns.1.y), Double(k.columns.2.x), Double(k.columns.2.y)]
@@ -249,10 +250,13 @@ final class ScanWriter {
             let opts: [CIImageRepresentationOption: Any] = [CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): 0.92]
             if let jpg = self.ci.jpegRepresentation(of: ciImage, colorSpace: space, options: opts) {
                 try? jpg.write(to: self.dir.appendingPathComponent("f\(name).jpg"))
-                try? depthData.write(to: self.dir.appendingPathComponent("d\(name).bin"))
-                var entry: [String: Any] = ["jpg": "f\(name).jpg", "depth": "d\(name).bin", "K": K, "look": look, "pose": pose, "lm": lm, "t": t,
+                var entry: [String: Any] = ["jpg": "f\(name).jpg", "K": K, "look": look, "pose": pose, "lm": lm, "t": t,
                                             "round": round,   // which placement of the hand (ScanModel.rounds)
                                             "exposure": exposure, "iso": iso]   // ms: whether the lamps can flicker in it (SteadyLight)
+                if dw > 0 {
+                    try? depthData.write(to: self.dir.appendingPathComponent("d\(name).bin"))
+                    entry["depth"] = "d\(name).bin"
+                }
                 if let c = confData {
                     try? c.write(to: self.dir.appendingPathComponent("c\(name).bin"))
                     entry["conf"] = "c\(name).bin"
@@ -317,6 +321,7 @@ final class ScanWriter {
                 "skipped": skipped,
                 "steadyLight": SteadyLight.on,
             ]
+            if self.depthW == 0 { manifest["depth"] = nil }          // no LiDAR: extra says what the scale comes from ("paper")
             manifest.merge(extra) { _, new in new }
             var ok = false
             if !self.entries.isEmpty, let data = try? JSONSerialization.data(withJSONObject: manifest, options: []) {

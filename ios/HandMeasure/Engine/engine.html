@@ -1517,6 +1517,9 @@ const FOLD = {cols: [-0.3, -0.2, -0.1, 0, 0.1, 0.2, 0.3], step: 0.5, reach: 20, 
 // of 69 frames, quartiles 41.5-42.9) on the owner's 14 latest scans; with LiDAR's 35 mm fallback a card frame came out
 // 1.3 mm long. From one hand: wrists of other sizes will be off by a few mm, about 0.2 mm of hand length per mm.
 const CREASE_H_NO_DEPTH = 42;
+// The patch of the wrist that is looked at without LiDAR (wristPatch): mm between its places, and how far it reaches into the palm and up the arm
+// from the tracked wrist point and to both sides of the arm's middle.
+const WRIST = {along: 0.5, across: 1, palm: 32, arm: 46, half: 40};
 // A tape laid on the hand follows the skin: down from the wrist crease (about 42 mm above the table) over the palm to the
 // fingertip. That is longer than the distance along the table, which a ruler or a caliper gives. Hand length is the tape's
 // (owner, 2026-12-23); SKIN_EXTRA is the difference where LiDAR cannot show it (median of 39 scans, 4.4-7.2 mm).
@@ -1801,6 +1804,32 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     return {profile, wide, sides, placeAt, across, cover, crease: {...best, cands: cand.concat(weak).map(at), e1, e2}};
   }
 
+  // The wrist seen straight from above, for creaseTogether: the skin's colour every WRIST.along mm along the table from the middle fingertip and
+  // every WRIST.across mm across the arm, with the middle of the arm at 0. {from: the first distance (mm), lab: 3 numbers a place, on: 1 = skin}.
+  function wristPatch(tip) {
+    const h = CREASE_H_NO_DEPTH, put = (P, h) => { const k = h - dot(pl.n, P) - pl.d; return P.map((v, i) => v + k * pl.n[i]); };
+    const pixel = P => [P[0] / P[2] * K[0] + K[2], P[1] / P[2] * K[1] + K[3]], T = put(tip, h), w = sub(to3d(lm[0], h, K, pl), T), dist = norm(w);
+    let u = w.map(v => v / dist), v = cross(pl.n, u);
+    const at = (L, x) => pixel(T.map((t, i) => t + L * u[i] + x * v[i]));
+    // the middle of the arm just past the tracked wrist point: the way there from the fingertip is the patch's axis
+    const mids = [];
+    for (let L = dist; L <= dist + 16; L += 2) {
+      const side = k => { for (let x = 0; x < 60; x += 0.5) { const m = inMask(...at(L, k * x)); if (m !== 1) return m < 0 ? NaN : x; } return NaN; }, a = side(1), b = side(-1);
+      if (a > 10 && b > 10) mids.push((a - b) / 2 / L);
+    }
+    if (mids.length < 3) return null;
+    const t = median(mids); u = u.map((c, i) => c + t * v[i]); const len = norm(u); u = u.map(c => c / len); v = cross(pl.n, u);
+    const from = Math.round((dist - WRIST.palm) / WRIST.along) * WRIST.along, nL = Math.round((WRIST.palm + WRIST.arm) / WRIST.along) + 1, nx = 2 * Math.round(WRIST.half / WRIST.across) + 1;
+    const lab = new Float32Array(nL * nx * 3), on = new Uint8Array(nL * nx);
+    for (let i = 0; i < nL; i++) for (let j = 0; j < nx; j++) {
+      const L = from + i * WRIST.along, x = (j - (nx - 1) / 2) * WRIST.across, p = at(L, x), o = i * nx + j;
+      if (inMask(...p) !== 1) continue;
+      const a = labAt(...at(L, x - 0.25 * WRIST.across)), b = labAt(...at(L, x + 0.25 * WRIST.across));
+      on[o] = 1; for (let c = 0; c < 3; c++) lab[o * 3 + c] = (a[c] + b[c]) / 2;
+    }
+    return {from, nL, nx, lab, on};
+  }
+
   // The fingertip: the farthest point of the finger's outline along its axis (knuckle → tracked tip). The tracked tip
   // can sit near one side of the finger, and a single ray from it meets the rounded end early: on the owner's scans
   // that made hand length up to about 2 mm short and changed it from scan to scan. So rays are cast across the
@@ -2022,6 +2051,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
         m._place = placeAt;
         m._drawn = L => { const p = placeAt(L); return [[...across(p), 'รอยพับ'], [p, midTip, 'Len ' + L.toFixed(1)]]; };
       }
+      if (!hasDepth) m._wrist = wristPatch(Bp);                // for creaseTogether, where there is a sheet of paper and no LiDAR
       if (hasDepth && placeAt) m._skin_extra = L => alongSkin(placeAt(L), midTip, L) - L;       // for a crease L from the tip
       if (cr) {
         m._hl_crease = flat(cr.P, Bp); m._crease_off = cr.off; start = cr.pt;
@@ -2110,13 +2140,29 @@ const CIRC_K = 0.99;
 // In 150 rounds of 53 scans of two hands the first crease was the darkest line, no palm line reached 0.7 and no line farther up the arm was over
 // 0.8 of it: with 0.8 the four wrong rounds come right and the other 145 with a crease do not move at all.
 const CREASE_SHARE = 0.8;
+// A bent wrist folds twice, and the second fold, 4-5 mm up the arm, can be the darker one: 4.3 mm too long on the first scan with a sheet of paper
+// (2026-12-27), where the first fold was 0.46, 0.68 and 0.68 as dark in the three rounds. Another hand has fine wrinkles in the same place,
+// 0.38-0.48 as dark and no crease, so one round cannot tell the two apart. The frames of all rounds together can: it is one wrist, and only when
+// the line PAIR_GAP mm nearer the palm has PAIR_SHARE of the darkest one's darkness in the middle frame does it count, then in every round.
+const PAIR_GAP = [2.5, 7], PAIR_SHARE = 0.55, inPair = gap => gap > PAIR_GAP[0] && gap < PAIR_GAP[1];
+const darkest = cands => cands.reduce((a, b) => b.rel > a.rel ? b : a), firstFold = (cands, L) => { const near = cands.filter(c => inPair(L - c.L)); return near.length ? darkest(near) : null; };
+function foldsTwice(results) {
+  const share = results.map(r => r.m._crease_cands).filter(c => c && c.length).map(cands => {
+    const first = firstFold(cands, darkest(cands).L);
+    return first ? first.rel : 0;
+  });
+  return share.length >= 3 && median(share) >= PAIR_SHARE;
+}
 // The first wrist crease from all frames together, for light too dim to show it in one: the frames' profiles, lined up by
 // their distance from the middle fingertip (the tracker's wrist point drifts by cm in dim light), are averaged, so the
 // noise goes down and the crease stays. The valley nearest the palm at least CREASE_SHARE as deep as the deepest, as in the vote,
 // and only if it is 5 times as deep as its own uncertainty (the frames' disagreement there); otherwise no answer.
 // On 14 real scans dimmed to 25-45% (2026-12-22) it found the crease in 37 of 39 cases, all within 1 mm of the bright
 // scan, and gave an answer to 3 of 1560 profiles made of those frames' noise alone.
-function averagedCrease(profiles) {
+// It must also be AVERAGED_DARK dark (share of the light): on four dimmed copies the crease found this way was 0.015-0.018, and on a wrist whose crease
+// had all but gone (first evening with a sheet of paper, 2026-12-27) a line of the palm passed for it with 0.008, 11 mm short.
+const AVERAGED_DARK = 0.01;
+function averagedCrease(profiles, twice) {
   if (profiles.length < 5) return null;
   const STEP = 0.25, mean = v => v.reduce((a, b) => a + b, 0) / v.length, line = [];
   const frames = profiles.map(profile => { const at = new Map(); for (const [L, d] of profile) { const k = Math.round(L / STEP); at.set(k, (at.get(k) || []).concat(d)); } return at; });
@@ -2130,8 +2176,9 @@ function averagedCrease(profiles) {
   if (line.length < 60) return null;
   const bar = Math.max(0.004, 2.5 * 1.4826 * median(line.map(p => Math.abs(p.d))));
   const valleys = line.filter((p, i) => i >= 8 && i < line.length - 8 && p.d >= bar && line.slice(i - 6, i + 7).every(q => q.d <= p.d));
-  const deepest = Math.max(...valleys.map(p => p.d)), first = valleys.find(p => p.d >= CREASE_SHARE * deepest);
-  return first && first.clear ? first.L : null;
+  const deepest = Math.max(...valleys.map(p => p.d)), dark = valleys.find(p => p.d >= CREASE_SHARE * deepest);
+  const first = dark && twice && valleys.find(p => p.d >= PAIR_SHARE * dark.d && inPair(dark.L - p.L) && p.clear) || dark;
+  return first && first.clear && first.d >= AVERAGED_DARK ? first.L : null;
 }
 // The first wrist crease where neither the vote nor averagedCrease finds one: with the wrist laid out flat the crease can be faint, and it
 // is bent (3-5 mm lower towards the thumb), so the straight 12 mm strip of findCrease smears what is left of it (2026-12-28: 0 of 36 frames,
@@ -2224,7 +2271,8 @@ function baseFold(skins, of, f) {
   const own = maps.map(m => { const v = along(m.map(c => box(c, 2)), last.slant).slice(last.i - R, last.i + R + 1), d = Math.max(...v.filter(x => !isNaN(x))); return d > FOLD.dark / 2 ? last.L + (v.indexOf(d) - R) * S : NaN; }).filter(x => !isNaN(x));
   return own.length < Math.max(3, 0.4 * of) ? null : {median: last.L, p25: Math.min(last.L, pct(own, 25)), p75: Math.max(last.L, pct(own, 75)), n: own.length, slant: last.slant};
 }
-function summarize(results, up) {
+// twice: whether the wrist shows two folds (foldsTwice), from all rounds when results is only one of them.
+function summarize(results, up, twice = foldsTwice(results)) {
   const out = {};
   // Hand length and hand width, the two values that matter most, come only from frames looking nearly straight down
   // when there are 5 or more: on the owner's scans, frames tilted over 20° gave a crease length about 2.6 mm shorter
@@ -2246,21 +2294,27 @@ function summarize(results, up) {
   // least 3, share within 2 mm is the first crease. On the owner's 15 scans against tape: mean error 0.6 mm, at most
   // 1.2 mm, where one median per frame had been 5.8 mm long on a scan whose frames split between two creases.
   const offers = lwFrames.map(r => (r.m._crease_cands || []).filter(c => c.rel >= CREASE_SHARE)).filter(o => o.length);
-  const need = Math.max(3, 0.4 * offers.length);
-  let crease = null, averaged = null;
-  for (const first of offers.flat().map(c => c.L).sort((a, b) => a - b)) {
-    let v = first, mem = [];
-    for (let it = 0; it < 3; it++) {                          // settle the cluster on its own median
-      mem = [];
-      for (const o of offers) {
-        let best = null;
-        for (const c of o) if (Math.abs(c.L - v) <= 2 && (!best || Math.abs(c.L - v) < Math.abs(best.L - v))) best = c;
-        if (best) mem.push(best);
+  const vote = (offers, need) => {
+    for (const first of offers.flat().map(c => c.L).sort((a, b) => a - b)) {
+      let v = first, mem = [];
+      for (let it = 0; it < 3; it++) {                        // settle the cluster on its own median
+        mem = [];
+        for (const o of offers) {
+          let best = null;
+          for (const c of o) if (Math.abs(c.L - v) <= 2 && (!best || Math.abs(c.L - v) < Math.abs(best.L - v))) best = c;
+          if (best) mem.push(best);
+        }
+        if (mem.length < need) break;
+        v = median(mem.map(c => c.L));
       }
-      if (mem.length < need) break;
-      v = median(mem.map(c => c.L));
+      if (mem.length >= need) return mem;
     }
-    if (mem.length >= need) { crease = mem; break; }
+    return null;
+  };
+  let crease = vote(offers, Math.max(3, 0.4 * offers.length)), averaged = null;
+  if (crease && twice) {                                       // the fold nearer the palm, where at least half of the frames show it
+    const L = median(crease.map(c => c.L)), pair = lwFrames.map(r => firstFold(r.m._crease_cands || [], L)).filter(Boolean).map(c => [c]);
+    crease = vote(pair, Math.max(3, 0.5 * offers.length)) || crease;
   }
   const hc = lwFrames.map(r => r.m._hl_crease).filter(x => x != null && isFinite(x));
   out._crease = {found: hc.length, of: lwFrames.length};
@@ -2270,7 +2324,7 @@ function summarize(results, up) {
     const v = crease.map(c => c.L);
     out.hand_length = {median: median(v), p25: pct(v, 25), p75: pct(v, 75), n: v.length};
     out._crease.used = true;
-  } else if ((averaged = averagedCrease(lwFrames.map(r => r.m._crease_profile).filter(Boolean))) != null) {
+  } else if ((averaged = averagedCrease(lwFrames.map(r => r.m._crease_profile).filter(Boolean), twice)) != null) {
     out.hand_length = {median: averaged, p25: averaged, p75: averaged, n: lwFrames.length};
     out._crease.used = out._crease.averaged = true;
   } else {
@@ -2332,6 +2386,8 @@ function combineRounds(sums) {
   for (const [k] of METRICS) {
     const every = sums.map((s, i) => s[k] && {x: s[k], i}).filter(Boolean), sure = every.filter(o => !o.x.few), v = sure.length ? sure : every;
     if (!v.length) { out[k] = null; continue; }
+    // a crease that most placements do not show was hardly there in the others either: a line of the palm then passed for it (11 mm short, 2026-12-27)
+    if (k === 'hand_length' && every.length < sums.length / 2) { out[k] = null; continue; }
     const vals = v.map(o => o.x.median), md = median(vals);
     const ok = x => vals.length < 3 || Math.abs(x - md) <= Math.max(2, 0.02 * md);
     const keep = vals.filter(ok);
@@ -2348,7 +2404,7 @@ function combineRounds(sums) {
   out._crease = {found: sums.reduce((a, s) => a + s._crease.found, 0), of: sums.reduce((a, s) => a + s._crease.of, 0)};
   // one good round is enough for the value, but when the width was missing in most frames of the scan it is said all the same
   if (out.hand_width && sums.reduce((a, s) => a + (s.hand_width ? s.hand_width.n : 0), 0) < Math.max(3, 0.4 * out._crease.of)) out.hand_width.few = out._crease.of;
-  if (used.length) { out._crease.used = true; out._crease.averaged = used.some(s => s._crease.averaged); out._crease.bent = used.some(s => s._crease.bent); }
+  if (used.length && out.hand_length) { out._crease.used = true; out._crease.averaged = used.some(s => s._crease.averaged); out._crease.bent = used.some(s => s._crease.bent); }
   const flats = sums.map(s => s._hl_flat).filter((x, i) => x != null && out.hand_length && !out.hand_length.dropped.includes(i));
   if (flats.length) out._hl_flat = flats.reduce((a, b) => a + b, 0) / flats.length;
   if (!out.hand_length) out._hl_vision = (sums.find(s => s._hl_vision) || {})._hl_vision || null;
@@ -2492,7 +2548,7 @@ function renderTable(sum) {
   METRICS.forEach(([k, label, how], i) => {
     while (g < GROUPS.length && GROUPS[g][1] === i) { html += `<tr class="grp"><td colspan="6">${esc(GROUPS[g][0])}</td></tr>`; g++; }
     const s = sum[k];
-    if (!s && k === 'hand_length' && sum._hl_vision) how = sum._down ? 'คว่ำมือแล้วไม่เห็นรอยพับข้อมือ จึงไม่แสดงค่า: สแกนแบบหงายมือ' : 'หารอยพับข้อมือไม่เจอ จึงยังไม่แสดงค่า: สแกนใหม่ในที่สว่าง ให้เห็นข้อมือชัด';
+    if (!s && k === 'hand_length' && sum._hl_vision) how = sum._down ? 'คว่ำมือแล้วไม่เห็นรอยพับข้อมือ จึงไม่แสดงค่า: สแกนแบบหงายมือ' : 'เห็นรอยพับข้อมือไม่ชัด จึงไม่แสดงค่า: งอข้อมือเข้าหาฝ่ามือเล็กน้อยให้เห็นรอย ในที่สว่าง แล้วสแกนใหม่';
     if (s && s.how) how = s.how;
     if (!s && k.endsWith('_fold')) how += k === 'thumb_fold' ? ' · แอปยังไม่วัดนิ้วโป้ง กรอกค่าที่วัดจริงเก็บไว้ก่อนได้' : sum._down ? ' · คว่ำมือแล้วไม่เห็นเส้นพับ' : ' · สแกนนี้เห็นเส้นพับไม่ชัด แอปจึงไม่ให้ค่า';
     if (!s && /_(thickness|circ)$/.test(k) && k !== 'palm_thickness') how =k.startsWith('thumb') ? 'ยังวัดนิ้วโป้งไม่ได้ เพราะนิ้วโป้งวางตะแคง' : 'วัดความกว้างนิ้วนี้ไม่ได้ เลยประมาณไม่ได้';
@@ -3079,6 +3135,204 @@ const HandScan = (() => {
   function add(shape, sum, results) { try { shape.palm = palm(together(results, sum), sum); } catch (e) { console.warn('3D hand: usual palm', e); } }
   return {add, together, palm, inside};
 })();
+
+// A plain sheet of paper (A4, 210 x 297 mm) under the hand gives the scale when there is no LiDAR: its four edges say where the table is.
+// findPaper finds the sheet around the tracked hand and works out the table plane, which measureFrame (measure.js) takes in place of depth.
+// In the app this is the way of phones without LiDAR (engine_main.js, frames without depth of a scan with `paper` in its manifest.json).
+// Nothing is printed on the paper; the printed mat (mat.js) does the same with markers. Needs measure.js and the pose maths of mat.js.
+// Corners need not be in view: every edge is fitted as a straight line from whatever part of it the hand and forearm leave free.
+const PAPER = {w: 210, h: 297};
+// The corners' misfit (rms, in mm on the paper) against a flat sheet of that size, seen by this camera: over it, the sheet is bent, of another
+// size, or a line is not the paper's edge. The first five real photos, of two sheets lying 1 mm apart, had 0.7-0.8; a stripe of the table taken for
+// an edge 1.1, and a hand 4 mm too short.
+const PAPER_RMS_MM = 1;
+const paperObj = p => [[0, 0], [p.w, 0], [p.w, p.h], [0, p.h]];
+const lightOf = v => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+const crossing = (a, b) => {                                    // where the lines {c, s, r} (x c + y s = r) meet
+  const det = a.c * b.s - a.s * b.c;
+  return Math.abs(det) < 1e-9 ? null : [(a.r * b.s - a.s * b.r) / det, (a.c * b.r - a.r * b.c) / det];
+};
+
+// The sheet's pose from its corners in the image, clockwise (y down). Which side is the long one is not known: the better fit of the two.
+function paperPose(corners, K, size) {
+  let best = null;
+  for (const obj of [paperObj(size), paperObj({w: size.h, h: size.w})]) {
+    const pose = poseFromMat(obj, corners, K);
+    if (!pose) continue;
+    const {R, t} = pose, r3 = [R[0][2], R[1][2], R[2][2]], d = dot(r3, t);
+    if (!(d > 0)) continue;
+    const rms = Math.sqrt(obj.reduce((z, P, k) => z + len2(v2(camToPx(matToCam(R, t, P), K), corners[k])) ** 2, 0) / 4) * d / K[0];
+    if (!best || rms < best.rms) best = {plane: {n: r3.map(x => -x), d}, rms, tilt: Math.acos(Math.min(1, Math.abs(r3[2]))) * 180 / Math.PI};
+  }
+  return best;
+}
+
+// How wide the sheet looks when its length is right (mm): two sheets lying a little apart look like one too wide (211.4-211.8 in the first five
+// photos, 2026-12-27), and the hand comes out too small by a third of it or so.
+function sheetWidth(corners, K, size) {
+  const miss = w => { const p = paperPose(corners, K, {w, h: size.h}); return p ? p.rms : 99; };
+  let lo = 0.96 * size.w, hi = 1.04 * size.w;
+  for (let it = 0; it < 14; it++) { const a = lo + (hi - lo) * 0.38, b = hi - (hi - lo) * 0.38; if (miss(a) < miss(b)) hi = b; else lo = a; }
+  return (lo + hi) / 2;
+}
+
+// Find the sheet in an RGBA image, lm: the 21 hand points in pixels, K: the camera, size: the sheet (mm).
+// Returns {corners, plane: {n, d} as measureFrame wants it, clean() (makes the picture to measure the hand in), rms (mm), tilt (degrees), sides
+// (share of each edge seen), wide (the width that would fit best, mm)} or {why}.
+function findPaper(img, W, H, lm, K, size = PAPER) {
+  const span = len2(v2(lm[5], lm[17])), fw = span / 3.3;
+  if (!(span > 20)) return {why: 'ไม่เห็นมือ'};
+  const ax = unit2(v2(lm[0], lm[9])), cen = [0, 5, 9, 13, 17].reduce((t, i) => [t[0] + lm[i][0] / 5, t[1] + lm[i][1] / 5], [0, 0]);
+  const segs = [...Object.values(FINGERS).flatMap(id => [0, 1, 2].map(k => [lm[id[k]], lm[id[k + 1]]])), ...[5, 9, 13, 17, 1].map(i => [lm[0], lm[i]])]
+    .map(([a, b]) => { const d = v2(a, b); return [a[0], a[1], d[0], d[1], d[0] ** 2 + d[1] ** 2 || 1]; });
+  const box = [0, 1].map(i => [Math.min(...lm.map(p => p[i])) - 2.2 * fw, Math.max(...lm.map(p => p[i])) + 2.2 * fw]);
+  const toHand = (x, y) => {                                    // distance to the hand's bones in finger widths (9: far); the forearm counts as hand
+    const qx = x - lm[0][0], qy = y - lm[0][1];
+    if (qx * ax[0] + qy * ax[1] < 0.1 * span && Math.abs(qx * ax[1] - qy * ax[0]) < 0.8 * span) return 0;
+    if (x < box[0][0] || x > box[0][1] || y < box[1][0] || y > box[1][1]) return 9;
+    let m = 1e18;
+    for (let k = 0; k < segs.length; k++) {
+      const s = segs[k], px = x - s[0], py = y - s[1];
+      let t = (s[2] * px + s[3] * py) / s[4]; t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const dx = px - s[2] * t, dy = py - s[3] * t, d = dx * dx + dy * dy;
+      if (d < m) m = d;
+    }
+    return Math.sqrt(m) / fw;
+  };
+
+  // the picture at about 640 pixels, in Lab
+  const s = Math.min(1, 640 / Math.max(W, H)), w = Math.floor(W * s), h = Math.floor(H * s), sum = new Float32Array(w * h * 3), cnt = new Uint16Array(w * h);
+  for (let Y = 0; Y < H; Y++) for (let X = 0, y = Math.min(h - 1, (Y * s) | 0); X < W; X++) {
+    const o = y * w + Math.min(w - 1, (X * s) | 0), q = (Y * W + X) * 4;
+    sum[o * 3] += img[q]; sum[o * 3 + 1] += img[q + 1]; sum[o * 3 + 2] += img[q + 2]; cnt[o]++;
+  }
+  const lab = new Float32Array(w * h * 3), away = new Float32Array(w * h);
+  for (let o = 0; o < w * h; o++) {
+    lab.set(rgb2lab(sum[o * 3] / cnt[o], sum[o * 3 + 1] / cnt[o], sum[o * 3 + 2] / cnt[o]), o * 3);
+    away[o] = toHand(((o % w) + 0.5) / s, (((o / w) | 0) + 0.5) / s);
+  }
+  // the paper's colour: the light part of what lies right around the fingers and the palm
+  const around = [];
+  for (let o = 0; o < w * h; o++) if (away[o] > 1 && away[o] < 1.8) around.push([lab[o * 3], lab[o * 3 + 1], lab[o * 3 + 2], sum[o * 3] / cnt[o], sum[o * 3 + 1] / cnt[o], sum[o * 3 + 2] / cnt[o]]);
+  if (around.length < 100) return {why: 'ไม่เห็นมือ'};
+  const top = pct(around.map(c => c[0]), 80), lit = around.filter(c => Math.abs(c[0] - top) < 8), P = [0, 1, 2].map(i => median(lit.map(c => c[i])));
+  if (P[0] < 45 || Math.hypot(P[1], P[2]) > 28) return {why: 'ไม่เห็นกระดาษขาวใต้มือ'};
+  const isPaper = (L, a, b, dark = 0.5) => { const g = (L + 16) / (P[0] + 16); return g > dark && g < 1.2 && Math.abs(a - g * P[1]) < 7 && Math.abs(b - g * P[2]) < 11; };   // also in shadow
+
+  // how far each pixel's colour is from the paper's; its steps up, seen from the paper, are the edges looked for
+  const off = new Float32Array(w * h);
+  for (let o = 0; o < w * h; o++) off[o] = Math.hypot(0.7 * (lab[o * 3] - P[0]), lab[o * 3 + 1] - P[1], lab[o * 3 + 2] - P[2]);
+  const c0 = [cen[0] * s, cen[1] * s], D = Math.ceil(Math.hypot(w, h)), acc = new Float32Array(360 * D), COS = [], SIN = [];
+  for (let t = 0; t < 360; t++) { COS.push(Math.cos(t * Math.PI / 180)); SIN.push(Math.sin(t * Math.PI / 180)); }
+  for (let y = 5; y < h - 5; y++) for (let x = 5; x < w - 5; x++) {
+    const o = y * w + x;
+    if (away[o] < 1) continue;
+    const gx = (off[o - w + 1] + 2 * off[o + 1] + off[o + w + 1] - off[o - w - 1] - 2 * off[o - 1] - off[o + w - 1]) / 4;
+    const gy = (off[o + w - 1] + 2 * off[o + w] + off[o + w + 1] - off[o - w - 1] - 2 * off[o - w] - off[o - w + 1]) / 4, m = Math.hypot(gx, gy);
+    if (m < 4) continue;
+    const n = [gx / m, gy / m], r = n[0] * (x - c0[0]) + n[1] * (y - c0[1]);
+    if (r < 0.5 * span * s) continue;                           // the hand lies on the paper, so every edge faces away from it
+    const to = k => Math.min(h - 1, Math.max(0, Math.round(y + k * n[1]))) * w + Math.min(w - 1, Math.max(0, Math.round(x + k * n[0]))), paperAt = o => isPaper(lab[o * 3], lab[o * 3 + 1], lab[o * 3 + 2]);
+    // paper for about 15 mm inwards (a light stripe of the table is narrower), and a step in colour outwards
+    if (off[to(4)] - off[to(-4)] < 8 || ![-4, -8, -12, -17, -22].every(k => paperAt(to(k)))) continue;
+    const tg = Math.round(Math.atan2(n[1], n[0]) * 180 / Math.PI);
+    for (let dt = -3; dt <= 3; dt++) { const t = (tg + dt + 360) % 360, q = Math.round(COS[t] * (x - c0[0]) + SIN[t] * (y - c0[1])); if (q > 0 && q < D) acc[t * D + q]++; }
+  }
+  // the strongest lines: {t: which way the edge faces (degrees), r: its distance from the palm's middle}
+  let peaks = [];
+  for (let t = 0; t < 360; t++) for (let r = 3; r < D - 3; r++) {
+    const v = acc[t * D + r];
+    if (v < 0.06 * Math.min(w, h)) continue;
+    let is = true;
+    for (let dt = -4; dt <= 4 && is; dt++) for (let dr = -3; dr <= 3; dr++) { const u = acc[((t + dt + 360) % 360) * D + r + dr]; if (u > v || (u === v && (dt < 0 || (dt === 0 && dr < 0)))) { is = false; break; } }
+    if (is) peaks.push({t, v, c: COS[t], s: SIN[t], r: r + COS[t] * c0[0] + SIN[t] * c0[1]});
+  }
+  peaks = peaks.sort((a, b) => b.v - a.v).slice(0, 40);
+  const full = q => q.map(p => [(p[0] + 0.5) / s - 0.5, (p[1] + 0.5) / s - 0.5]);
+  const facing = (a, turn) => peaks.filter(b => Math.abs(((b.t - a.t - turn) % 360 + 540) % 360 - 180) <= 14).slice(0, 6);
+  let sheets = [];
+  for (const a of peaks) if (a.t < 105) for (const b of facing(a, 90)) for (const c of facing(a, 180)) for (const d of facing(a, 270)) {
+    const q = [crossing(d, a), crossing(a, b), crossing(b, c), crossing(c, d)];
+    if (q.some(p => !p)) continue;
+    const L = q.map((p, k) => len2(v2(p, q[(k + 1) % 4]))), one = (L[0] + L[2]) / 2, two = (L[1] + L[3]) / 2, votes = a.v + b.v + c.v + d.v;
+    const shape = Math.abs(Math.log(Math.max(one, two) / Math.min(one, two) / (size.h / size.w)));
+    if (shape < 0.25) sheets.push({c: full(q), votes, score: votes * (1 - 2 * shape)});
+  }
+  if (!sheets.length) return {why: 'หาขอบกระดาษไม่ครบ 4 ด้าน'};
+  // lines of the table that run along the paper (stripes, planks, a desk's edge) make sheets too, but hardly one with the shape of this size of paper
+  sheets = sheets.sort((a, b) => b.score - a.score).slice(0, 150);
+  for (const x of sheets) { const pose = paperPose(x.c, K, size); x.score = pose ? x.votes * Math.exp(-((pose.rms / 3) ** 2)) : 0; }
+
+  // fine: along every edge of the best few, the point where the light is half way between paper and table, then a straight line
+  const at = (X, Y) => {                                        // bilinear, as amounts of light (half way in the stored numbers lies too far out)
+    const xi = X | 0, yi = Y | 0, fx = X - xi, fy = Y - yi, o = (yi * W + xi) * 4, p = o + W * 4;
+    return [0, 1, 2].map(k => lightOf(img[o + k]) * (1 - fx) * (1 - fy) + lightOf(img[o + 4 + k]) * fx * (1 - fy) + lightOf(img[p + k]) * (1 - fx) * fy + lightOf(img[p + 4 + k]) * fx * fy);
+  };
+  const stored = v => 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
+  const reach = Math.max(8, 4 / s);
+  function edgeLine(a, b, mid) {
+    const d = v2(a, b), L = len2(d), u = unit2(d), n0 = [-u[1], u[0]], n = n0[0] * (a[0] - mid[0]) + n0[1] * (a[1] - mid[1]) > 0 ? n0 : [-n0[0], -n0[1]], pts = [], N = 160;
+    for (let k = 0; k < N; k++) {
+      const t = L * (0.03 + 0.94 * (k + 0.5) / N), p = [a[0] + u[0] * t, a[1] + u[1] * t];
+      if (p[0] < reach + 2 || p[1] < reach + 2 || p[0] > W - reach - 3 || p[1] > H - reach - 3) continue;
+      const prof = [];
+      for (let e = -reach; e <= reach + 1e-9; e += 0.5) prof.push(at(p[0] + n[0] * e, p[1] + n[1] * e));
+      const mean = v => [0, 1, 2].map(i => v.reduce((z, c) => z + c[i], 0) / v.length), q = Math.floor(prof.length / 4);
+      const paper = mean(prof.slice(0, q)), table = mean(prof.slice(-q)), step = sub(table, paper), full = dot(step, step);
+      // the arm's shadow falls on the edge it crosses: along a line already found the paper may be much darker
+      if (!isPaper(...rgb2lab(...paper.map(stored)), 0.3) || norm(sub(rgb2lab(...paper.map(stored)), rgb2lab(...table.map(stored)))) < 9) continue;
+      for (let i = q, was = 0; i < prof.length - q + 1; i++) {
+        const f = dot(sub(prof[i], paper), step) / full;
+        if (f >= 0.5) { const e = -reach + 0.5 * (i - 1 + (0.5 - was) / (f - was || 1e-9)); pts.push([p[0] + n[0] * e, p[1] + n[1] * e]); break; }
+        was = f;
+      }
+    }
+    let use = pts, line = null;
+    for (let it = 0; it < 6; it++) {                            // least squares, without the points off the line (a sleeve, something lying at the edge)
+      if (use.length < 0.2 * N) return null;
+      const m = [0, 1].map(i => use.reduce((z, p) => z + p[i], 0) / use.length);
+      let xx = 0, xy = 0, yy = 0;
+      for (const p of use) { const x = p[0] - m[0], y = p[1] - m[1]; xx += x * x; xy += x * y; yy += y * y; }
+      const th = 0.5 * Math.atan2(2 * xy, xx - yy);
+      line = {c: -Math.sin(th), s: Math.cos(th)}; line.r = line.c * m[0] + line.s * m[1];
+      const miss = p => Math.abs(p[0] * line.c + p[1] * line.s - line.r), lim = Math.max(0.8, 3 * 1.4826 * median(use.map(miss)));
+      use = pts.filter(p => miss(p) <= lim);
+    }
+    const along = use.map(p => (p[0] - a[0]) * u[0] + (p[1] - a[1]) * u[1]);
+    return Math.max(...along) - Math.min(...along) < 0.3 * L ? null : {...line, seen: use.length / N};
+  }
+  let best = null, tried = 0;
+  for (let {c} of sheets.sort((a, b) => b.score - a.score)) {
+    if (++tried > 10) break;
+    let lines = null;
+    for (let it = 0; it < 2; it++) {                            // once more from the fitted corners: the coarse ones are a few pixels off
+      const mid = c.reduce((t, p) => [t[0] + p[0] / 4, t[1] + p[1] / 4], [0, 0]);
+      lines = c.map((p, k) => edgeLine(p, c[(k + 1) % 4], mid));
+      if (lines.some(l => !l)) break;
+      c = c.map((_, k) => crossing(lines[(k + 3) % 4], lines[k]));
+      if (c.some(p => !p)) { lines = [null]; break; }
+    }
+    if (lines.some(l => !l)) continue;
+    const pose = paperPose(c, K, size), seen = lines.reduce((t, l) => t + l.seen, 0) / 4;
+    if (pose && (!best || pose.rms - 2 * seen < best.rms - 2 * best.seen)) best = {corners: c, ...pose, seen, sides: lines.map(l => l.seen)};
+    // an A4 almost to the point: no need to try the others (at a misfit of 1 it could still be a stripe of the table 4 mm beside the edge)
+    if (best && best.rms < 0.35 && Math.min(...best.sides) > 0.3) break;
+  }
+  if (!best) return {why: 'หาขอบกระดาษไม่ครบ 4 ด้าน'};
+  if (best.rms > PAPER_RMS_MM) return {...best, plane: null, why: 'กระดาษงอ ซ้อนกัน หรือไม่ใช่ A4'};
+  // the picture for measureFrame: the table beside the sheet painted as paper, so that a table of nearly the skin's colour cannot be taken for hand.
+  // What is near the hand stays, on the paper or not (a thumb reaching over the edge, the forearm).
+  const clean = () => {
+    const out = new Uint8ClampedArray(img), white = [0, 1, 2].map(i => median(lit.map(c => c[3 + i])));
+    const [a, b, c, d] = best.corners.map((p, k) => { const u = unit2(v2(p, best.corners[(k + 1) % 4])); return [u[1], -u[0], u[1] * p[0] - u[0] * p[1] - 3]; });   // corners run clockwise: outside is to the left
+    for (let Y = 0; Y < H; Y++) for (let X = 0, y = Math.min(h - 1, (Y * s) | 0); X < W; X++) {
+      if ((a[0] * X + a[1] * Y < a[2] && b[0] * X + b[1] * Y < b[2] && c[0] * X + c[1] * Y < c[2] && d[0] * X + d[1] * Y < d[2]) || away[y * w + Math.min(w - 1, (X * s) | 0)] < 1.1) continue;
+      const q = (Y * W + X) * 4; out[q] = white[0]; out[q + 1] = white[1]; out[q + 2] = white[2];
+    }
+    return out;
+  };
+  return {...best, clean, wide: sheetWidth(best.corners, K, size)};
+}
 
 // ------------------------------------------------------------------ finger thickness from the side
 // The flat palm-up hand shows how wide each finger is; its thickness needs a view from the side. With the hand standing
@@ -3997,7 +4251,20 @@ async function scanFromFolder(base) {
   const man = await (await fetch(base + 'manifest.json')).json();
   return scanFromFrames(man, async name => (await fetch(base + name)).blob());
 }
-// A scan's frames without depth (a webcam, or an iPhone without LiDAR) are measured against a card pressed on the palm
+// The app without LiDAR (Paper.swift) asks where the sheet of paper is before a round may start: base holds look.json {id, jpg, w, h, K, lm,
+// paper}. The answer goes to Swift as 'paper': the four corners on the table in camera space (mm; x right, y down, z forward), or why not.
+window.checkPaper = async base => {
+  let q = {};
+  try {
+    q = await (await fetch(base + 'look.json')).json();
+    const bmp = await createImageBitmap(await (await fetch(base + q.jpg)).blob()), cv = document.createElement('canvas'); cv.width = q.w; cv.height = q.h;
+    const g = cv.getContext('2d', {willReadFrequently: true}); g.drawImage(bmp, 0, 0, q.w, q.h); if (bmp.close) bmp.close();
+    const p = findPaper(g.getImageData(0, 0, q.w, q.h).data, q.w, q.h, q.lm, q.K, q.paper);
+    native({type: 'paper', id: q.id, why: p.why || '', corners: p.plane ? p.corners.map(c => to3d(c, 0, q.K, p.plane)) : []});
+  } catch (e) { native({type: 'paper', id: q.id || 0, why: 'หากระดาษไม่สำเร็จ: ' + (e && e.message || e), corners: []}); }
+};
+// A scan's frames without depth are measured against a sheet of A4 under the hand when the scan says so (man.paper: its size in mm; an iPhone
+// without LiDAR, web/paper.js). Any others (a webcam) are measured against a card pressed on the palm
 // (web/card.js): the card gives the plane and the scale. With man.focal 'guess' (a webcam: K from an assumed field of
 // view) the focal length is taken from the cards when enough of them are seen at an angle.
 async function scanFromFrames(man, file) {
@@ -4052,7 +4319,7 @@ async function scanFromFrames(man, file) {
   if (!chosen.length) throw new Error('ไม่มีเฟรมที่ใช้ได้ (' + Object.entries(rejects).map(([a, b]) => a + ' ' + b).join(', ') + ')');
   // frames without depth: find the card first, then the focal length from the cards if it was only guessed
   let focal = null, cardsSeen = 0;
-  if (chosen.some(ch => !ch.fr.depth)) {
+  if (!man.paper && chosen.some(ch => !ch.fr.depth)) {
     for (let c = 0; c < chosen.length; c++) {
       const ch = chosen[c];
       if (ch.fr.depth) continue;
@@ -4066,6 +4333,7 @@ async function scanFromFrames(man, file) {
   }
   // pass 2: measure
   const results = [];
+  let sheets = 0;                                              // frames with the sheet of paper found
   for (let c = 0; c < chosen.length; c++) {
     const ch = chosen[c], fr = ch.fr;
     say(`วัดเฟรม ${c + 1}/${chosen.length}`, 0.5 + 0.47 * c / chosen.length);
@@ -4078,6 +4346,13 @@ async function scanFromFrames(man, file) {
       const conf = fr.conf ? {w: dw, h: dh, data: new Uint8Array(await bin(fr.conf))} : null;
       const img = g.getImageData(0, 0, W, H).data;
       r = measureFrame(img, W, H, depth, conf, fr.K, ch.lm, up);
+    } else if (man.paper) {
+      await grab(fr);
+      const p = findPaper(g.getImageData(0, 0, W, H).data, W, H, ch.lm, fr.K, man.paper);
+      if (!p.plane) { bump(p.why); continue; }
+      sheets++;
+      r = measureFrame(p.clean(), W, H, null, null, fr.K, ch.lm, up, {plane: p.plane});
+      if (!r.reject) r.paper = {corners: p.corners, rms: p.rms, wide: p.wide};
     } else {
       if (!ch.card) { bump('ไม่เจอบัตร'); continue; }
       const K = focal ? [focal.f, focal.f, fr.K[2], fr.K[3]] : fr.K, cp = cardPose(ch.card.corners, K);
@@ -4102,8 +4377,8 @@ async function scanFromFrames(man, file) {
   const inRound = n => results.filter(r => roundOf(r.k) === n).length;
   let roundNos = [...new Set(results.map(r => roundOf(r.k)))].sort((a, b) => a - b);
   if (roundNos.some(n => inRound(n) >= 6)) roundNos = roundNos.filter(n => inRound(n) >= 6);
-  const perRound = roundNos.length > 1 ? roundNos.map(n => ({round: n, sum: summarize(results.filter(r => roundOf(r.k) === n), up)})) : null;
-  const usedFrames = results.filter(r => roundNos.includes(roundOf(r.k)));
+  const usedFrames = results.filter(r => roundNos.includes(roundOf(r.k))), twice = foldsTwice(usedFrames);
+  const perRound = roundNos.length > 1 ? roundNos.map(n => ({round: n, sum: summarize(results.filter(r => roundOf(r.k) === n), up, twice)})) : null;
   const sum = perRound ? combineRounds(perRound.map(p => p.sum)) : summarize(usedFrames, up), shape = fingerShape(usedFrames, sum);
   // the same person's side recording, kept by the app: measured finger thickness instead of the estimate
   const side = window.webkit && window.webkit.messageHandlers ? await fetch('thickness.json').then(r => r.json()).catch(() => null) : null;
@@ -4113,27 +4388,30 @@ async function scanFromFrames(man, file) {
   renderShape(shape);
   drawBest(results[0], W, H, sum);
   if (up && !results.some(r => r.card)) HandScan.add(shape, sum, usedFrames);      // for the 3D hand only
-  const dist = median(results.map(r => r.dist)), mm = s => s ? s.median.toFixed(1) : '—', byCard = results.some(r => r.card);
+  const dist = median(results.map(r => r.dist)), mm = s => s ? s.median.toFixed(1) : '—', byCard = results.some(r => r.card), byPaper = results.some(r => r.paper);
   // say how many rounds each value's mean took: combineRounds leaves out a round too far from the others, and a round
   // may have no value at all (Hermes review 2026-12-19: the note said "from 3 rounds" when the mean used 2)
   const took = k => { const s = sum[k]; if (!s || s.used === perRound.length) return ''; const left = (s.dropped || []).map(i => perRound[i].round);
     return ` (เฉลี่ยแค่ ${s.used} รอบ` + (left.length ? `: ไม่นับรอบ ${left.join(', ')} ที่ห่างจากรอบอื่นมากเกินไป` : '') + ')'; };
   const allIn = perRound && ['hand_length', 'hand_width'].every(k => !sum[k] || sum[k].used === perRound.length);
   $('meta').textContent = `เวอร์ชัน ${VERSION} · ใช้ ${results.length} เฟรม จาก ${N} เฟรมที่เก็บ · ระยะกล้องถึง${byCard ? 'หลังมือ' : 'โต๊ะ'} ~${dist.toFixed(0)} มม. · ภาพ ${W}×${H}` +
-    (byCard ? ` · สเกลจากบัตร (เจอบัตรใน ${cardsSeen}/${chosen.length} เฟรม, ทางยาวโฟกัส ${focal ? Math.round(focal.f) + ' px จากบัตร ' + focal.n + ' เฟรม' : 'ใช้ค่าประมาณ ' + Math.round(results[0].K[0]) + ' px'})` : '') + (Object.keys(rejects).length ? ' · ตัดทิ้ง: ' + Object.entries(rejects).map(([a, b]) => a + ' ' + b).join(', ') : '') +
-    (up ? (sum._crease.used ? ` · ความยาวมือวัดจากรอยพับข้อมือ (เจอใน ${sum._crease.found}/${sum._crease.of} เฟรม${sum._crease.averaged ? ' ไม่ชัดพอ จึงหาจากภาพเฉลี่ยของทุกเฟรม' : ''})${sum.hand_length ? ` ตามผิวมือแบบสายวัด ถ้าวัดแนวราบแบบไม้บรรทัดจะได้ ${sum._hl_flat.toFixed(1)} มม.` : ''}` : ` · หารอยพับข้อมือไม่เจอพอ (${sum._crease.found}/${sum._crease.of} เฟรม) จึงไม่แสดงความยาวมือ`) : '') +
-    (perRound ? ` · ${allIn ? 'ค่าเฉลี่ยจาก' : 'ค่าจาก'} ${perRound.length} รอบ: ความยาวมือ ${perRound.map(p => mm(p.sum.hand_length)).join(' / ')} มม.${took('hand_length')}, ความกว้างมือ ${perRound.map(p => mm(p.sum.hand_width)).join(' / ')} มม.${took('hand_width')}` : '');
+    (byCard ? ` · สเกลจากบัตร (เจอบัตรใน ${cardsSeen}/${chosen.length} เฟรม, ทางยาวโฟกัส ${focal ? Math.round(focal.f) + ' px จากบัตร ' + focal.n + ' เฟรม' : 'ใช้ค่าประมาณ ' + Math.round(results[0].K[0]) + ' px'})` : '') + (byPaper ? ` · ไม่ใช้ LiDAR ขนาดจริงจากกระดาษ A4 (เจอใน ${sheets}/${chosen.length} เฟรม)` : '') + (Object.keys(rejects).length ? ' · ตัดทิ้ง: ' + Object.entries(rejects).map(([a, b]) => a + ' ' + b).join(', ') : '') +
+    (up ? (sum._crease.used ? ` · ความยาวมือวัดจากรอยพับข้อมือ (เจอใน ${sum._crease.found}/${sum._crease.of} เฟรม${sum._crease.averaged ? ' ไม่ชัดพอ จึงหาจากภาพเฉลี่ยของทุกเฟรม' : ''})${sum.hand_length ? ` ตามผิวมือแบบสายวัด ถ้าวัดแนวราบแบบไม้บรรทัดจะได้ ${sum._hl_flat.toFixed(1)} มม.` : ''}` : ` · เห็นรอยพับข้อมือไม่ชัดพอ (เจอใน ${sum._crease.found}/${sum._crease.of} เฟรม${perRound ? `, ได้ค่า ${perRound.filter(p => p.sum.hand_length).length}/${perRound.length} รอบ` : ''}) จึงไม่แสดงความยาวมือ`) : '') +
+    (perRound ? ` · ${allIn ? 'ค่าเฉลี่ยจาก' : 'ค่าจาก'} ${perRound.length} รอบ: ${sum.hand_length ? `ความยาวมือ ${perRound.map(p => mm(p.sum.hand_length)).join(' / ')} มม.${took('hand_length')}, ` : ''}ความกว้างมือ ${perRound.map(p => mm(p.sum.hand_width)).join(' / ')} มม.${took('hand_width')}` : '');
   const before = window.webkit && window.webkit.messageHandlers ? await fetch('history.json').then(r => r.json()).catch(() => []) : [];
   const warn = warnings(sum, usedFrames, perRound && perRound.map(p => p.sum), before);
   showWarnings([...warn, ...foldWarnings(sum)]);
+  const wide = byPaper ? median(results.filter(r => r.paper).map(r => r.paper.wide)) : 0;
+  if (byPaper && Math.abs(wide - man.paper.w) > 1) $('meta').textContent = `กระดาษดูกว้าง ${wide.toFixed(1)} มม. ไม่ใช่ ${man.paper.w}: ใช้ A4 แผ่นเดียว ไม่ซ้อนกัน ไม่พับ ค่าที่วัดอาจคลาดเพิ่มราว ${Math.max(0.5, Math.abs(wide - man.paper.w) / 3).toFixed(1)} มม. · ` + $('meta').textContent;
   const nails = Object.keys(FINGERS).map(f => [f, median(usedFrames.map(r => r.m._nail && r.m._nail[f]).filter(x => x != null))]).filter(([, x]) => x >= NAIL_MIN);
   if (nails.length) $('meta').textContent += ` · เล็บยาว (${nails.map(([f, x]) => `${TH[f]} ${x.toFixed(0)} มม.`).join(', ')}): วัดถึงปลายเนื้อนิ้ว ไม่นับเล็บ`;
   lastText = METRICS.map(([k, label]) => `${k}\t${label}\t${sum[k] ? sum[k].median.toFixed(1) : ''}`).join('\n') + `\nversion\t${VERSION}`;
-  window.__result = {version: VERSION, source: byCard ? 'card' : 'scan', summary: sum, shape, frames: results.length, total: N, dist, rejects, up, focal, warnings: warn,
+  window.__result = {version: VERSION, source: byCard ? 'card' : byPaper ? 'paper' : 'scan', summary: sum, shape, frames: results.length, total: N, dist, rejects, up, focal, warnings: warn,
     rounds: perRound && perRound.map(p => ({round: p.round, hand_length: p.sum.hand_length && +p.sum.hand_length.median.toFixed(1), hand_width: p.sum.hand_width && +p.sum.hand_width.median.toFixed(1)})),
     per: results.map(r => ({k: r.k, round: roundOf(r.k), d: +r.dist.toFixed(1), tilt: +r.tilt.toFixed(1), W: r.m.hand_width && +r.m.hand_width.toFixed(1), Wraw: r.m._hw_raw && +r.m._hw_raw.toFixed(1), sp: r.m._spread && +r.m._spread.toFixed(1),
       len: (r.lines.find(l => /^Len/.test(l[2])) || []).slice(0, 2).map(p => p.map(v => +v.toFixed(1))),     // crease (or wrist) point, fingertip (px)
       L: r.m.hand_length && +r.m.hand_length.toFixed(1), C: r.m._hl_crease && +r.m._hl_crease.toFixed(1), off: r.m._crease_off,
+      paper: r.paper && {rms: +r.paper.rms.toFixed(2), wide: +r.paper.wide.toFixed(1), corners: r.paper.corners.map(p => p.map(v => +v.toFixed(1)))},
       card: r.card && {d: +r.card.d.toFixed(1), tilt: +r.card.tilt.toFixed(1), rms: +r.card.rms.toFixed(2), corners: r.card.corners.map(p => p.map(v => +v.toFixed(2)))}, cands: (r.m._crease_cands || []).map(c => [+c.L.toFixed(1), +c.rel.toFixed(2), c.off]), hp: r.m.palm_thickness && +r.m.palm_thickness.toFixed(1)}))};
   if (side) window.__result.shape = addSideShape(window.__result.shape || {}, side);
   $('out').style.display = 'block';

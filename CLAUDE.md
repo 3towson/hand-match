@@ -136,7 +136,12 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
 
 ## State (2026-12-15)
 
-- Version 28 (2027-01-01, branch `mos/v28-joined`): 27 (two apps, `mos/E6-07-web-ui`) and 26 (finger length to the fold) joined. **Not built, the Swift of 26 still never compiled.** No measured value differs from 26 (so hand length, width and all
+- Version 29 (2027-01-01, branch `mos/E1-13-fold-choice`, from 28; differences in mm): which fold at a finger's base counts, finger by finger. **Not built, not compared with a ruler.**
+  - The first five scans not used for the rules of 26 (2026-12-29, two hands) had 2 of 20 lengths wrong, the same in all three rounds and so without a warning: a ring finger 4.8 short (its last fold only 0.4 as dark as the one before it) and an index finger 5.9
+    long (a line of the palm past its fold, 0.6 as dark). Now `FOLD.before` and `FOLD.share` are per finger, and a fold counts as part of a darker one only within 3 of that fold itself, not of its shade.
+  - Then the 20 lengths fit: the new hand's two scans within 1.3 of each other, the first hand's three within 1.8. These scans are used up now: new ones have to show whether it holds.
+  - 101 older scans: no other value changed, two folds moved by over 1 (one index finger 6.8, one ring finger without a value now); the scatter as in 26. A skin-coloured or patterned table can still give a wrong fold.
+- Version 28 (2027-01-01, branch `mos/v28-joined`): 27 (two apps, `mos/E6-07-web-ui`) and 26 (finger length to the fold) joined. Built that day (both apps), never installed: see 29. No measured value differs from 26 (so hand length, width and all
   older values as in 25). Hand Match for everyone looks as in 27: the warning about the folds (`foldWarnings`) is shown by the engine page only, that is in Hand Match Dev, and is not handed to Swift; `hand.json` holds the `*_fold` values, which the try-on does not use.
 - Version 26 (2026-12-29, branch `mos/E1-13-finger-base-fold`, from `main` = 25; differences in mm): a new value per finger (index to little), from the end of the flesh to the last fold at the finger's base, for a ruler (E1-13).
   **No scan was made with it, no ruler value of these lengths exists yet, and the Swift part has not been compiled.** Every other value is as in 25.

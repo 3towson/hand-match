@@ -136,7 +136,7 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
 
 ## State (2026-12-15)
 
-- Version 29 (2027-01-01, branch `mos/E1-13-fold-choice`, from 28; differences in mm): which fold at a finger's base counts, finger by finger. **Not built, not compared with a ruler.**
+- Version 29 (2027-01-01, branch `mos/E1-13-fold-choice`, from 28; differences in mm): which fold at a finger's base counts, finger by finger. Both apps on the iPhone 13 Pro since that day (Hand Match Dev over 20.1, which Sideloadly's auto refresh had put back over 27). **Not tried there yet, not compared with a ruler.**
   - The first five scans not used for the rules of 26 (2026-12-29, two hands) had 2 of 20 lengths wrong, the same in all three rounds and so without a warning: a ring finger 4.8 short (its last fold only 0.4 as dark as the one before it) and an index finger 5.9
     long (a line of the palm past its fold, 0.6 as dark). Now `FOLD.before` and `FOLD.share` are per finger, and a fold counts as part of a darker one only within 3 of that fold itself, not of its shade.
   - Then the 20 lengths fit: the new hand's two scans within 1.3 of each other, the first hand's three within 1.8. These scans are used up now: new ones have to show whether it holds.

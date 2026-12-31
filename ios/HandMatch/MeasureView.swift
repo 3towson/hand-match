@@ -12,6 +12,7 @@ struct MeasureView: View {
         case prepare
         case camera
         case working
+        case more
         case ready
         case failed
     }
@@ -21,6 +22,9 @@ struct MeasureView: View {
     @State private var scan: URL?
     @State private var bridge: EngineBridge?            // to the engine page measuring the scan now
     @State private var notes: [String] = []             // what the engine says about this scan
+    @State private var why = ""                         // why it needs a third round
+    @State private var adding = false                   // the camera is open for that round
+    @State private var accepted = false                 // the rounds agreed: measured again (after the fingers), it asks for no more
     @State private var takingFingers = false
     @State private var fingersTaken = false
     private static let patience = 150                   // seconds for one calculation; a scan takes about 20
@@ -32,7 +36,7 @@ struct MeasureView: View {
             if step == .camera {
                 // inside a navigation stack because ScanView opens the result of the other app that way
                 NavigationStack {
-                    ScanView(palmUp: true) { url in
+                    ScanView(palmUp: true, adding: adding ? scan : nil) { url in
                         scan = url
                         measure()
                     }
@@ -79,6 +83,12 @@ struct MeasureView: View {
     private func answered(_ b: EngineBridge, failed: Bool) {
         notes = b.notes
         bridge = nil
+        if !failed, !accepted, !b.more.isEmpty {
+            why = b.more
+            UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            step = .more
+            return
+        }
         let hand = b.scanDir.appendingPathComponent("hand.json")
         guard !failed, FileManager.default.fileExists(atPath: hand.path) else {
             if notes.isEmpty { notes = ["คำนวณไม่สำเร็จ ลองสแกนใหม่อีกครั้ง"] }
@@ -86,6 +96,7 @@ struct MeasureView: View {
             step = .failed
             return
         }
+        accepted = true
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         if fingersTaken || hasFingers { finish() } else { step = .ready }
     }
@@ -106,6 +117,13 @@ struct MeasureView: View {
         HandStore.clearPictures()
         scan = nil
         fingersTaken = false
+        accepted = false
+        adding = false
+        step = .camera
+    }
+
+    private func third() {
+        adding = true
         step = .camera
     }
 
@@ -125,6 +143,7 @@ struct MeasureView: View {
             ScrollView {
                 Group {
                     switch step {
+                    case .more: more
                     case .ready: ready
                     case .failed: failed
                     case .working: working
@@ -176,7 +195,7 @@ struct MeasureView: View {
                 tip("hand.raised", "หงายมือบนโต๊ะแข็งสีเดียวที่ต่างจากสีมือ ข้อมือตรง นิ้วไม่ติดกัน")
                 tip("applewatch.slash", "ถอดแหวนกับนาฬิกา ถลกแขนเสื้อให้เห็นข้อมือ")
                 tip("arrow.up.and.down", "ถือมือถือตรงเหนือมือ 30–35 ซม. ในที่สว่าง")
-                tip("3.circle", "ถ่าย 3 รอบ ระหว่างรอบยกมือขึ้นแล้ววางใหม่ แอปจะบอกทุกขั้น")
+                tip("2.circle", "ถ่าย 2 รอบ ยกมือขึ้นแล้ววางใหม่ครั้งเดียว แอปจะบอกทุกขั้น")
             }
             Label("ภาพใช้คำนวณในเครื่องนี้แล้วลบทิ้ง เก็บไว้แค่ขนาดมือ", systemImage: "lock.shield")
                 .font(.footnote)
@@ -190,6 +209,15 @@ struct MeasureView: View {
             title("กำลังวัดมือของคุณ", "ใช้เวลาราวครึ่งนาที ไม่ต้องวางมือไว้แล้ว")
         }
         .padding(.top, 140)
+    }
+
+    private var more: some View {
+        VStack(spacing: 22) {
+            Image(systemName: "arrow.triangle.2.circlepath.camera").font(.system(size: 52)).foregroundStyle(Color.violet).padding(.top, 40)
+            title("ขออีกรอบเดียว", "สองรอบแรกยังบอกขนาดมือได้ไม่แน่ใจ")
+            tip("info.circle", why)
+            tip("hand.raised", "วางมือตรงไหนก็ได้ พอมือนิ่งแอปจะเริ่มถ่ายเอง")
+        }
     }
 
     private var ready: some View {
@@ -256,6 +284,11 @@ struct MeasureView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
+            }
+        case .more:
+            VStack(spacing: 10) {
+                wide("สแกนรอบที่ 3", "camera.viewfinder") { third() }.buttonStyle(.borderedProminent)
+                wide("สแกนใหม่ทั้งหมด", "arrow.counterclockwise") { again() }.buttonStyle(.bordered)
             }
         case .failed:
             wide("สแกนใหม่", "arrow.counterclockwise") { again() }.buttonStyle(.borderedProminent)

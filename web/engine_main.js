@@ -181,7 +181,10 @@ async function scanFromFrames(man, file) {
   say('เสร็จแล้ว ใส่ค่าที่วัดเองในตารางเพื่อดูความคลาด', 1);
   // hand: what the app's 3D hand is built from (hand3d.html), only when it can be built
   const forHand = [...METRICS.map(([k]) => k), '_hl_flat'].filter(k => sum[k] != null).map(k => [k, sum[k]]);
-  native({type: 'result', text: lastText, meta: $('meta').textContent, warn,
+  // more: why the app should ask for a third round, if it should
+  const more = thirdRound(perRound ? perRound.map(p => p.sum) : [sum], new Set(man.frames.map(f => f.round || 1)).size);
+  window.__result.more = more;
+  native({type: 'result', text: lastText, meta: $('meta').textContent, warn, more: more || '',
     hand: sum.hand_length && sum.hand_width ? JSON.stringify({version: VERSION, source: window.__result.source, summary: Object.fromEntries(forHand), shape: window.__result.shape}) : ''});
   await window.loadReal();
 }

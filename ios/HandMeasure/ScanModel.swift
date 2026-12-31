@@ -26,11 +26,15 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     @Published var tilt: Double = 0
     @Published var saved = 0                       // frames saved in all rounds
     static let straightFrames = 12                 // frames from straight above that make one round
-    /// A scan is 3 placements: after each round the hand is lifted and put down again, and the engine averages the
+    /// A scan is 2 placements: after the first round the hand is lifted and put down again, and the engine averages the
     /// rounds. Frames of one placement agree within about 0.5 mm, but placing the hand again changed hand length by up
     /// to about 2 mm (2026-12-17), so it is the placements that have to be averaged. It need not come back to the same
-    /// place: once it lies still the app makes a new outline and starts the round by itself.
-    static let rounds = 3
+    /// place: once it lies still the app makes a new outline and starts the round by itself. It was 3 until version 29;
+    /// a third is now asked for only when the two do not agree (`thirdRound` in web/measure.js), and added to the scan
+    /// that is there (`adding`).
+    static let rounds = 2
+    private(set) var last = ScanModel.rounds       // the round this scan ends with
+    private(set) var adding = false                // one more round for a scan that was saved and measured already
     @Published var round = 1                       // the placement being scanned
     @Published var roundSaved = 0                  // frames saved in this round
     @Published var betweenRounds = false           // a round is done: waiting for the hand to be put down again
@@ -87,10 +91,24 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         .littleMCP, .littlePIP, .littleDIP, .littleTip,
     ]
 
-    init(palmUp: Bool) {
+    /// scan: a saved scan that gets one more round. The hand has left the table since, so the round begins as after a lift.
+    init(palmUp: Bool, adding scan: URL? = nil) {
         self.palmUp = palmUp
         super.init()
         session.delegate = self
+        // a scan that cannot be read any more: then this is an ordinary new one
+        guard let scan = scan, let w = try? ScanWriter(adding: scan) else { return }
+        writer = w
+        adding = true
+        round = w.rounds
+        last = w.rounds + 1
+        lifts = w.before["lifts"] as? [[String: Any]] ?? []
+        lifts.append(["after": w.rounds, "asked": true])
+        skipped = w.before["skipped"] as? [String: Int] ?? [:]
+        betweenRounds = true
+        lifted = true
+        scanning = true
+        message = "วางมือลงตรงไหนก็ได้ ถือมือถือตรงเหนือมือ 30–35 ซม."
     }
 
     // MARK: session
@@ -150,7 +168,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         skipped = [:]
         tick.prepare()
         scanning = true
-        message = "รอบ 1/\(ScanModel.rounds): ถือมือถือนิ่ง ๆ ตรงเหนือมือ ให้มืออยู่ในกรอบ"
+        message = "รอบ 1/\(last): ถือมือถือนิ่ง ๆ ตรงเหนือมือ ให้มืออยู่ในกรอบ"
     }
 
     /// The button for the next round, for when the app does not start it by itself: a new outline first, then the round.
@@ -162,19 +180,20 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
 
     /// The hand has been lifted and put down again, wherever it is now, and has its new outline: scan the next round.
     private func nextRound(at t: TimeInterval) {
-        guard scanning, betweenRounds, lifted, round < ScanModel.rounds else { return }
-        if var last = lifts.popLast() {
-            last["again"] = t - roundEnd
-            last["button"] = nextAsked
-            lifts.append(last)
+        guard scanning, betweenRounds, lifted, round < last else { return }
+        if var lift = lifts.popLast() {
+            if !adding { lift["again"] = t - roundEnd }
+            lift["button"] = nextAsked
+            lifts.append(lift)
         }
         round += 1
         roundSaved = 0
         betweenRounds = false
         tick.impactOccurred(intensity: 1)
-        message = "รอบ \(round)/\(ScanModel.rounds): ถือมือถือนิ่ง ๆ ตรงเหนือมือ"
+        message = "รอบ \(round)/\(last): ถือมือถือนิ่ง ๆ ตรงเหนือมือ"
     }
 
+    /// Nothing of this scan stays; when a round was being added, the scan is as it was before.
     func cancel() {
         scanning = false
         writer?.discard()
@@ -189,7 +208,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         w.finish(palmUp: palmUp, skipped: skipped, extra: ["lifts": lifts]) { [weak self] url in
             guard let self = self else { return }
             if let url = url {
-                People.setName(UserDefaults.standard.string(forKey: "person") ?? "", of: url)   // typed in on the home screen
+                if !self.adding { People.setName(UserDefaults.standard.string(forKey: "person") ?? "", of: url) }   // typed in on the home screen
                 self.finishedURL = url
             } else { self.message = "ยังไม่มีเฟรมที่ใช้ได้ ลองสแกนใหม่" }
             self.writer = nil
@@ -662,7 +681,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
             tick.impactOccurred()
         }
         if roundSaved >= ScanModel.straightFrames {
-            if round >= ScanModel.rounds { finish(); return }
+            if round >= last { finish(); return }
             betweenRounds = true
             lifted = false
             liftLooks = 0
@@ -673,7 +692,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
             message = betweenMessage(nil)
             return
         }
-        message = outlineHint ?? "รอบ \(round)/\(ScanModel.rounds): ถือนิ่ง ๆ ไว้ ตรงเหนือมือ"
+        message = outlineHint ?? "รอบ \(round)/\(last): ถือนิ่ง ๆ ไว้ ตรงเหนือมือ"
     }
 
     /// For a frame's entry in manifest.json: what the palm read when it was kept, and how much the picture was brightened for it (EV).

@@ -23,7 +23,7 @@ targets:
       path: Support/Info.plist
       properties:
         CFBundleDisplayName: Hand Match Dev
-        CFBundleShortVersionString: "29.1"
+        CFBundleShortVersionString: "29.2"
         CFBundleVersion: "1"
         NSCameraUsageDescription: แอปใช้กล้องและ LiDAR เพื่อวัดขนาดมือ ภาพเก็บไว้ในเครื่องนี้เท่านั้น
         UILaunchScreen: {}
@@ -64,7 +64,7 @@ targets:
       path: Support/HandMatch-Info.plist
       properties:
         CFBundleDisplayName: Hand Match
-        CFBundleShortVersionString: "29.1"
+        CFBundleShortVersionString: "29.2"
         CFBundleVersion: "1"
         NSCameraUsageDescription: ใช้กล้องและ LiDAR วัดขนาดมือของคุณ ภาพใช้คำนวณในเครื่องนี้แล้วลบทิ้ง
         UILaunchScreen: {}

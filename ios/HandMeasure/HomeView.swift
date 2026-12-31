@@ -39,7 +39,7 @@ struct HomeView: View {
                     Label("ก่อนเริ่ม: ถอดแหวนและนาฬิกา ถลกแขนเสื้อให้พ้นข้อมืออย่างน้อย 5 ซม. ใช้โต๊ะแข็งสีเดียว ไม่ใช่เบาะ ผ้านุ่ม กระจก หรือโต๊ะที่มันเงา", systemImage: "checklist")
                     Label("หงายมือขวาบนโต๊ะแข็งเรียบที่สีต่างจากมือ แขนท่อนล่างวางราบแนวเดียวกับมือ ข้อมือตรง นิ้วเหยียดตรง ห่างกันนิดเดียวพอไม่ติดกัน อย่ากางกว้าง", systemImage: "1.circle")
                     Label("ถือมือถือตรงเหนือมือราว 30–35 ซม. ให้เห็นทั้งมือและข้อมือ แล้วกด ถ่ายกรอบมือ", systemImage: "2.circle")
-                    Label("กด เริ่มสแกน ถือนิ่ง ๆ จนมือถือสั่นแรง (ครบ 12 ภาพ) แล้วยกมือขึ้นให้พ้นโต๊ะครั้งเดียว วางลงใหม่ตรงไหนก็ได้ พอมือนิ่งแอปจะเริ่มรอบ 2 เอง ถ้าสองรอบไม่ตรงกัน แอปจะขอรอบที่ 3", systemImage: "3.circle")
+                    Label("กด เริ่มสแกน แล้วถือนิ่ง ๆ แอปถ่ายต่อกันเอง 3 รอบ รอบละ 12 ภาพ ไม่ต้องยกมือ มือถือสั่นแรงทุกครั้งที่ขึ้นรอบใหม่", systemImage: "3.circle")
                     Label("มือต้องแนบโต๊ะและนิ่งตลอด เปิดไฟให้สว่าง ให้เห็นรอยพับข้อมือชัด", systemImage: "4.circle")
                     Label("ได้ความยาวและความกว้างแล้ว กด ต่อไป เพื่อวัดความอ้วนนิ้ว \(FingerSideModel.poses.count - 1) ท่า เสร็จแล้วแอปจะโชว์มือ 3D", systemImage: "5.circle")
                 }
@@ -99,7 +99,7 @@ struct HomeView: View {
             }
             .fullScreenCover(isPresented: $showScan, onDismiss: reload) {
                 NavigationStack {
-                    ScanView(palmUp: palmUp, rounds: ScanModel.roundsDev)
+                    ScanView(palmUp: palmUp, lifting: false)
                 }
             }
             .onAppear(perform: reload)

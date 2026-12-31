@@ -165,7 +165,7 @@ async function scanFromFrames(man, file) {
     (up ? (sum._crease.used ? ` · ความยาวมือวัดจากรอยพับข้อมือ (เจอใน ${sum._crease.found}/${sum._crease.of} เฟรม${sum._crease.averaged ? ' ไม่ชัดพอ จึงหาจากภาพเฉลี่ยของทุกเฟรม' : ''})${sum.hand_length ? ` ตามผิวมือแบบสายวัด ถ้าวัดแนวราบแบบไม้บรรทัดจะได้ ${sum._hl_flat.toFixed(1)} มม.` : ''}` : ` · หารอยพับข้อมือไม่เจอพอ (${sum._crease.found}/${sum._crease.of} เฟรม) จึงไม่แสดงความยาวมือ`) : '') +
     (perRound ? ` · ${allIn ? 'ค่าเฉลี่ยจาก' : 'ค่าจาก'} ${perRound.length} รอบ: ความยาวมือ ${perRound.map(p => mm(p.sum.hand_length)).join(' / ')} มม.${took('hand_length')}, ความกว้างมือ ${perRound.map(p => mm(p.sum.hand_width)).join(' / ')} มม.${took('hand_width')}` : '');
   const before = window.webkit && window.webkit.messageHandlers ? await fetch('history.json').then(r => r.json()).catch(() => []) : [];
-  const warn = warnings(sum, usedFrames, perRound && perRound.map(p => p.sum), before, (man.lifts || []).some(l => l.asked));
+  const warn = warnings(sum, usedFrames, perRound && perRound.map(p => p.sum), before, man.lifting === false);
   showWarnings([...warn, ...foldWarnings(sum)]);
   const nails = Object.keys(FINGERS).map(f => [f, median(usedFrames.map(r => r.m._nail && r.m._nail[f]).filter(x => x != null))]).filter(([, x]) => x >= NAIL_MIN);
   if (nails.length) $('meta').textContent += ` · เล็บยาว (${nails.map(([f, x]) => `${TH[f]} ${x.toFixed(0)} มม.`).join(', ')}): วัดถึงปลายเนื้อนิ้ว ไม่นับเล็บ`;
@@ -181,10 +181,7 @@ async function scanFromFrames(man, file) {
   say('เสร็จแล้ว ใส่ค่าที่วัดเองในตารางเพื่อดูความคลาด', 1);
   // hand: what the app's 3D hand is built from (hand3d.html), only when it can be built
   const forHand = [...METRICS.map(([k]) => k), '_hl_flat'].filter(k => sum[k] != null).map(k => [k, sum[k]]);
-  // more: why a third round is needed, if it is (only Hand Match Dev asks for it)
-  const more = thirdRound(perRound ? perRound.map(p => p.sum) : [sum], new Set(man.frames.map(f => f.round || 1)).size);
-  window.__result.more = more;
-  native({type: 'result', text: lastText, meta: $('meta').textContent, warn, more: more || '',
+  native({type: 'result', text: lastText, meta: $('meta').textContent, warn,
     hand: sum.hand_length && sum.hand_width ? JSON.stringify({version: VERSION, source: window.__result.source, summary: Object.fromEntries(forHand), shape: window.__result.shape}) : ''});
   await window.loadReal();
 }

@@ -25,7 +25,7 @@ float openToHand(vec3 p, vec3 n) {
 
 function skinMaterial(field, extra) {
   const material = new THREE.MeshPhysicalMaterial({color: 0x7f58f6, roughness: 0.6, transparent: true, envMapIntensity: 0.5, sheen: 0.25, sheenRoughness: 0.5, sheenColor: new THREE.Color(0xcdbdff)});
-  applyHandSkin({material});                                 // web/hand-skin.js: folds, palm lines, nails
+  applyHandSkin({material});                                 // web/hand3d/hand-skin.js: folds, palm lines, nails
   const folds = material.onBeforeCompile, own = {...field, ...extra};
   material.userData.own = own;
   material.onBeforeCompile = m => {

@@ -6,5 +6,5 @@ __pycache__/
 *.blend
 *.blend1
 
-# pictures the simulator takes of the screens (ios/HandMatchTests)
+# pictures the simulator takes of the screens (ios/Tests/HandMatch)
 ios/screens/

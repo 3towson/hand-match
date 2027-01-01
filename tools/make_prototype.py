@@ -11,8 +11,8 @@ tools/make_engine.py takes the page of the iPhone app Hand Match from here too (
 import base64, json, os, shutil, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PLAIN = ['measure.js', 'hand-skin.js', 'fit/mice.js', 'fit/mouse-shape.js', 'fit/grip.js', 'fit/skin.js', 'fit/say.js']
-WORKER = ['hand3d.js', 'fit/mice.js', 'fit/mouse-shape.js', 'fit/grip.js', 'fit/skin.js', 'fit/judge.js']
+PLAIN = ['measure/measure.js', 'hand3d/hand-skin.js', 'fit/mice.js', 'fit/mouse-shape.js', 'fit/grip.js', 'fit/skin.js', 'fit/say.js']
+WORKER = ['hand3d/hand3d.js', 'fit/mice.js', 'fit/mouse-shape.js', 'fit/grip.js', 'fit/skin.js', 'fit/judge.js']
 MODULES = {'three': 'vendor/three/three.module.min.js', 'three/addons/controls/OrbitControls.js': 'vendor/three/OrbitControls.js'}
 FONTS = [('vendor/noto-sans-thai/thai.woff2', ''), ('vendor/noto-sans-thai/latin.woff2', 'unicode-range:U+0000-00FF,U+2000-206F;')]
 HEAD = '''<!DOCTYPE html>

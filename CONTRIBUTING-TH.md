@@ -14,7 +14,7 @@
 
 | หน้าที่ | ติดตั้ง | ไม่ต้องติดตั้ง |
 |---|---|---|
-| ไมร่า, บุ้งกี๋ (โมเดลเมาส์) | [GitHub Desktop](https://desktop.github.com/), [Blender](https://www.blender.org/download/) | Python, Node, Playwright, pymobiledevice3, Sideloadly และเครื่องมือในโฟลเดอร์ `tools/` (เป็นของแอปวัดมือ) |
+| ไมร่า, บุ้งกี๋ (โมเดลเมาส์) | [GitHub Desktop](https://desktop.github.com/), [Blender](https://www.blender.org/download/) | Python, Node, Playwright, pymobiledevice3, Sideloadly และสคริปต์ในโฟลเดอร์ `tools/` กับ `tests/` (เป็นของแอปวัดมือ) |
 | มอส (แอปวัดมือ) | ตาม `docs/SETUP-notebook-TH.md` | |
 
 ## ถ้าใช้ AI ช่วยงาน (Claude Code, Cursor, Codex, Gemini ฯลฯ)
@@ -80,9 +80,9 @@ AI ช่วยหาข้อมูล เขียนสคริปต์ Ble
 |---|---|---|
 | `models/mouse/beast-x-v2/`, `models/mouse/beast-x-mini-v2/` | โมเดลเมาส์ WLmouse | ไมร่า |
 | `models/mouse/g-pro-x-superlight/`, `models/mouse/viper-v3-pro/` | โมเดลเมาส์ Logitech, Razer | บุ้งกี๋ |
-| `ios/`, `web/`, `tools/`, `mat/` | แอปวัดมือ โค้ดวัด แผ่นวัด | มอส |
+| `ios/`, `web/`, `tools/`, `tests/`, `mat/` | แอปวัดมือ โค้ดวัด แผ่นวัด | มอส |
 | `planning/` | BRIEF และ Product Backlog | ทั้งทีม (มอสทำ backlog) |
-| มือ 3D, ท่าจับ, หน้าแสดงผล | ตั้งโฟลเดอร์เมื่อเริ่มงานนั้น | ตาม sprint |
+| `web/hand3d/`, `web/fit/` | มือ 3D, ท่าจับ, หน้าแสดงผล | ตาม sprint |
 
 ## โมเดลเมาส์ 3D
 

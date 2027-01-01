@@ -127,7 +127,7 @@ struct MeasureView: View {
         step = way == .photos ? .photos : .camera
     }
 
-    /// The engine page shows its progress in a bar of its own (`say` in web/measure.js).
+    /// The engine page shows its progress in a bar of its own (`say` in web/measure/measure.js).
     private func lookAtProgress() {
         guard step == .working, let b = bridge, let web = b.web else { return }
         web.evaluateJavaScript("parseFloat((document.getElementById('prog') || {style: {}}).style.width) || 0") { said, _ in

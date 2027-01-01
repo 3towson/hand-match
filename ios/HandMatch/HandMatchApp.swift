@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Hand Match, the app for everyone: try mice with a 3D hand of one's own size. Hand Match Dev (HandMeasure/HandMeasureApp.swift) is the
+/// Hand Match, the app for everyone: try mice with a 3D hand of one's own size. Hand Match Dev (ios/HandMatchDev/HandMeasureApp.swift) is the
 /// app it grew out of, for measuring tests; both are built from the same scanner and the same calculations.
 @main
 struct HandMatchApp: App {

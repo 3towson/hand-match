@@ -85,6 +85,12 @@ function fitPlane(pts) {
   if (d < 0) { n = n.map(x => -x); d = -d; }
   return {n, d, ratio: bestN / pts.length};
 }
+// the level plane (n: up) that the most points lie within 4 mm of, in the middle of those
+function levelPlane(pts, n) {
+  const v = pts.map(p => -dot(n, p)).sort((a, b) => a - b); let best = [0, 0];
+  for (let i = 0, j = 0; i < v.length; i++) { while (v[i] - v[j] > 8) j++; if (i - j > best[1] - best[0]) best = [j, i]; }
+  return {n, d: v.slice(best[0], best[1] + 1).reduce((s, x) => s + x, 0) / (best[1] - best[0] + 1), ratio: (best[1] - best[0] + 1) / v.length};
+}
 function bendDeg(lm) {
   let worst = 0;
   for (const f of ['index', 'middle', 'ring', 'little']) {
@@ -308,6 +314,9 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     const own = beside > GROUND.up && beside < GROUND.most ? fitPlane(close) : null;
     if (own && own.ratio >= GROUND.ratio && dot(own.n, pl.n) > Math.cos(GROUND.turn * Math.PI / 180)) { pl = own; raised = beside; }
   }
+  // the phone's own sense of up (opt.up, in the camera's axes) against LiDAR's table
+  const slope = hasDepth && opt && opt.up ? Math.acos(Math.min(1, dot(pl.n, opt.up))) * 180 / Math.PI : null;
+  if (slope != null && opt.level != null && slope >= opt.level) pl = levelPlane(near.length >= 120 ? near : far, opt.up);
   const tilt = Math.acos(Math.abs(pl.n[2])) * 180 / Math.PI;
   const lean = !!(opt && opt.lean);                            // a picture from the side on purpose, for the fingers' thickness (web/lean.js)
   if (tilt > (lean ? 62 : 35)) return {reject: 'กล้องเอียงเกินไป'};
@@ -777,6 +786,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
   } else m.hand_width = null;
   if (beside != null) m._beside = beside;                       // the ground beside the fingers above the largest plane, and the same where the hand was taken to lie on it
   if (raised != null) m._raised = raised;
+  if (slope != null) m._slope = slope;
   return {m, gap: colourGap(skins, tables), lines, raw, K, plane: pl, height, mask, roi: {X0, Y0, s, mw, mh}, dist: pl.d, tilt};
 }
 

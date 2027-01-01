@@ -20,7 +20,7 @@ SEE = '''([n, opt, lean]) => { const p = SIM.cases(1, opt, n)[0]; p.folds = Obje
     const t = name === 'up' ? R.r(0, 6) : R.r(...lean), d = name === 'up' ? R.r(0, 360) : side + R.r(-20, 20), D = R.r(340, 410);
     const cam = {x: -Math.sin(t * rad) * Math.cos(d * rad) * D + R.r(-10, 10), y: 110 - Math.sin(t * rad) * Math.sin(d * rad) * D, h: Math.cos(t * rad) * D, tilt: t, dir: d, roll: R.r(-8, 8)};
     const f = SIM.render(h, cam, R), r = measureFrame(f.img, f.W, f.H, f.depth, null, f.K, f.lm, true, name === 'up' ? undefined : {lean: true});
-    if (r.reject) out.bad.push(name + ': ' + r.reject); else { r.mask = r.height = null; out[name].push(r); } }
+    if (r.reject) out.bad.push(name + ': ' + r.reject); else { r.mask = r.height = null; r.pose = f.pose; out[name].push(r); } }
   const make = leaned => { const sum = summarize(out.up, true), shape = fingerShape(out.up, sum); middleSpots(sum, shape); const why = {}, side = leanSide(out.up, leaned, shape, why); applySide(sum, side, shape); return {sum, side, shape, why}; };
   const T = h.truth, all = make([...out.thumb, ...out.little]), rows = [], round = (a, b) => ramanujan(a / 2, b / 2), show = (s, k) => s.sum[k] ? s.sum[k].median : null;
   for (const f of ['index', 'middle', 'ring', 'little']) for (const [spot, w, t, c] of [['base', '_width', '_thickness', '_circ'], ['mid', '_width2', '_thickness2', null]]) {

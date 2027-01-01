@@ -9,13 +9,14 @@ const SIM = (() => {
   // Hand p: s length scale, w width scale, t thickness scale, curl how far the fingertips rise off the table (mm),
   // press (optional) the whole hand pressed to this share of its height, so that every finger is thinner than wide by it,
   // spread index-little angle (deg), skin / table colours, crease darkness, crease2 a second crease 9 mm down the arm, palmLine a line 11 mm up in the palm.
+  // arch (optional) how far the knuckles stand off the table (mm): the fingers then run down to their tips, as on a hand that does not lie quite flat.
   // folds (optional) lines across the fingers on the palm side: {index: [{at: mm from the fingertip along the table, d: darkness, slant}], ...}. With it the skin round the bases is
   // shaded as one smooth round finger: the step where these round cones meet the ball of the knuckle is as dark as a fold (10%), which no real hand has.
   function build(p) {
     const {s, w, t} = p, cones = [], J = [];
     const cone = (a, ra, b, rb) => cones.push({a, ra, b, rb});
     const mcp = {index: [26 * w, 90 * s, 12.6 * t], middle: [6 * w, 93 * s, 13.4 * t], ring: [-13.5 * w, 88 * s, 12.8 * t], little: [-30 * w, 79 * s, 11.6 * t]};
-    const lift = {index: 1.5, middle: 0, ring: 0.5, little: 2.5}, len = {index: 88 * s, middle: 97 * s, ring: 90 * s, little: 71 * s};
+    const arch = p.arch || 0, lift = {index: 1.5 + arch, middle: arch, ring: 0.5 + arch, little: 2.5 + arch}, len = {index: 88 * s, middle: 97 * s, ring: 90 * s, little: 71 * s};
     const rad = {index: [9.6, 8.6, 7.6, 6.9], middle: [9.8, 8.9, 7.8, 7.1], ring: [9.2, 8.2, 7.3, 6.7], little: [8.1, 7.1, 6.4, 5.9]};
     const ang = {index: -0.5, middle: -0.12, ring: 0.2, little: 0.5}, seg = [0.47, 0.30, 0.23], carp = {index: 13, middle: 5, ring: -5, little: -13};
     J[0] = [0, 0, 20 * t];
@@ -141,7 +142,9 @@ const SIM = (() => {
     for (let i = 0; i < d.length; i++) d[i] = (d[i] + wav[i] / ws * p.dwave + R.n() * 0.5) * (1 + (p.dscale || 0));
     // hand points: a bias that stays for the whole placement (p.lmBias) and some jitter per frame, in mm
     const px = f / (cam.h - 12), lm = hand.J.map((q, i) => { const c = proj([q[0], q[1], q[2] * k0]), bi = p.lmBias[i]; return [c[0] + (bi[0] + R.n() * 0.6) * px, c[1] + (bi[1] + R.n() * 0.6) * px]; });
-    return {img, W, H, depth: {w: DW, h: DH, data: d}, K, lm};
+    // the camera's place as ARKit gives it (x right, y up, z back, metres, columns; the world's y is up): with a small error of its own, as a phone that is moved about has
+    const N = rng(Math.round(cam.x * 997 + cam.h * 7919)), at = C.map(v => v + N.n() * 0.7), W3 = v => [v[0], v[2], -v[1]], pose = [...W3(xc), 0, ...W3(yc.map(v => -v)), 0, ...W3(zc.map(v => -v)), 0, ...W3(at).map(v => v / 1000), 1];
+    return {img, W, H, depth: {w: DW, h: DH, data: d}, K, lm, pose};
   }
   // n different hands and postures (from: the first one's number), none of them anyone's
   function cases(n, opt = {}, from = 0) {

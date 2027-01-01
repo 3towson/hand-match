@@ -136,7 +136,7 @@ async function scanFromFrames(man, file) {
       if (!r.reject) r.card = {corners: cc, d: cp.d, tilt: cp.tilt, rms: cp.rms};
     }
     if (r.reject) { bump(r.reject); continue; }
-    r.lm = ch.lm; r.k = ch.n; r.depthW = dw; r.depthH = dh;
+    r.lm = ch.lm; r.k = ch.n; r.pose = fr.pose; r.depthW = dw; r.depthH = dh;
     if (!results.length) { const keepCv = document.createElement('canvas'); keepCv.width = W; keepCv.height = H; keepCv.getContext('2d').drawImage(canvas, 0, 0); r.canvas = keepCv; }
     results.push(r);
     await new Promise(res => setTimeout(res, 0));
@@ -161,7 +161,7 @@ async function scanFromFrames(man, file) {
     await grab(fr);
     const mm = new Float32Array(await bin(fr.depth)).map(x => x * 1000), conf = fr.conf ? {w: dw, h: dh, data: new Uint8Array(await bin(fr.conf))} : null;
     const r = measureFrame(g.getImageData(0, 0, W, H).data, W, H, {w: dw, h: dh, data: mm}, conf, fr.K, fr.lm, up, {lean: true});
-    if (r.reject) bump('เอียง: ' + r.reject); else { r.mask = r.height = null; leaned.push(r); }
+    if (r.reject) bump('เอียง: ' + r.reject); else { r.mask = r.height = null; r.pose = fr.pose; leaned.push(r); }
     await new Promise(res => setTimeout(res, 0));
   }
   const why = {}, own = leaned.length ? leanSide(usedFrames, leaned, shape, why) : null;

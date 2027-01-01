@@ -13,7 +13,7 @@ from statistics import mean, median, stdev
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_engine import ROOT, SEEDED, serve  # noqa: E402
 
-FOUR, WAYS = ('index', 'middle', 'ring', 'little'), ('now', 'half', 'steep', 'step')
+FOUR, WAYS = ('index', 'middle', 'ring', 'little'), ('now', 'half', 'equal', 'table', 'steep', 'step')
 RUN = '''async ([base, count]) => {
   const man = await (await fetch(base + 'manifest.json')).json(), W = man.image.w, H = man.image.h, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const g = cv.getContext('2d', {willReadFrequently: true}), up = [], lean = [], bad = [], tone = [], plain = man.frames.filter(f => !f.lean), pick = plain.filter((_, i) => plain.length <= count || Math.floor(i * count / plain.length) !== Math.floor((i - 1) * count / plain.length));
@@ -26,7 +26,7 @@ RUN = '''async ([base, count]) => {
     if (!fr.lean) for (const a of Object.values(r.m._along || {})) if (a) for (const [p, q] of a.lines.slice(2, 8)) { const l = Math.hypot(p[0] - q[0], p[1] - q[1]), at = k => { const x = Math.round(p[0] + (p[0] - q[0]) / l * k), y = Math.round(p[1] + (p[1] - q[1]) / l * k), o = (y * W + x) * 4; return rgb2lab(img[o], img[o + 1], img[o + 2]); }; tone.push([at(10), at(-12)]); }
   }
   if (up.length < 3) return {error: bad.slice(0, 3)};
-  const out = {bad: bad.length, n: up.length, table: [0, 1, 2].map(i => Math.round(median(tone.map(t => t[0][i])))), skin: [0, 1, 2].map(i => Math.round(median(tone.map(t => t[1][i])))), blur: median(up.flatMap(r => Object.values(r.m._along).flatMap(a => a ? a.blur : []))), ways: {}};
+  const out = {bad: bad.length, n: up.length, table: [0, 1, 2].map(i => Math.round(median(tone.map(t => t[0][i])))), skin: [0, 1, 2].map(i => Math.round(median(tone.map(t => t[1][i])))), blur: median(up.flatMap(r => Object.values(r.m._along).flatMap(a => a ? a.blur : []))), apart: median(up.flatMap(r => Object.values(r.m._along).flatMap(a => a ? a.apart : []))), ways: {}};
   const at = (list, d) => { const i = list.findIndex(p => p[0] >= d); return i < 1 ? null : list[i][0] - list[i - 1][0] > 10 ? null : list[i - 1][1] + (list[i][1] - list[i - 1][1]) * (d - list[i - 1][0]) / (list[i][0] - list[i - 1][0]); };
   const shape0 = fingerShape(up, summarize(up, true));
   for (const way of EDGE.WAYS) { const rs = up.map(r => EDGE.as(r, way)), shape = fingerShape(rs, summarize(rs, true)), o = out.ways[way] = {};
@@ -83,13 +83,13 @@ def main():
                     c = [real[f + tape] / 3.14159 / x for x in v] if real.get(f + tape) else None
                     cells.append(f"{f}: {stdev(v):.2f} n {len(v)}" + (f" ({mean(c):.3f}, {stdev(c):.3f})" if c else '') + f" against now {usual[w, f, k] - usual['now', f, k]:+.2f}")
                 print(f'  {k:4} {w:5}', ' | '.join(cells))
-        print('  scan by scan: table and skin (L a b), blur px, and the middle segments against this hand\'s usual width, mean of the four fingers, mm, by', ' / '.join(WAYS))
+        print('  scan by scan: table and skin (L a b), blur px, how far apart their hues are (sine; from 0.3 on equal and table are their own, below as now), and the middle segments against this hand\'s usual width, mean of the four fingers, mm, by', ' / '.join(WAYS))
         for s, r in sorted(rs, key=lambda x: x[1]['table'][0]):
             d = []
             for w in WAYS:
                 v = [r['ways'][w][f]['mid'] - usual[w, f, 'mid'] for f in FOUR if r['ways'][w].get(f) and r['ways'][w][f]['mid']]
                 d.append(f'{mean(v):+.2f}' if v else '-')
-            print(f"    {os.path.basename(s)} table {r['table']} skin {r['skin']} blur {r['blur']}  {' / '.join(d)}")
+            print(f"    {os.path.basename(s)} table {r['table']} skin {r['skin']} blur {r['blur']} hue apart {r['apart']:.2f}  {' / '.join(d)}")
         for s, r in rs:
             if 'lean' not in r['ways']['now']: continue
             print('  leaned', os.path.basename(s))

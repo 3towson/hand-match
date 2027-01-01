@@ -34,6 +34,10 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     /// false (Hand Match Dev, from version 29.2): the rounds follow each other by themselves and the hand stays where it is, because lifting it
     /// is a burden (the owner, 2026-12-31). Hand Match keeps the lift until he says so. What that costs: CLAUDE.md, version 29.2.
     let lifting: Bool
+    /// true (Hand Match Dev, from version 29.3): the outline follows the hand's edge in the picture itself (snugEdge). Hand Match keeps Vision's cut-out
+    /// alone (handEdge) until the owner says so.
+    let snug: Bool
+    private var outline: [String: Any] = [:]       // which way the last outline came about and how long it took, for manifest.json
     @Published var round = 1                       // the placement being scanned
     @Published var roundSaved = 0                  // frames saved in this round
     @Published var betweenRounds = false           // a round is done: waiting for the hand to be put down again
@@ -90,9 +94,10 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         .littleMCP, .littlePIP, .littleDIP, .littleTip,
     ]
 
-    init(palmUp: Bool, lifting: Bool = true) {
+    init(palmUp: Bool, lifting: Bool = true, snug: Bool = false) {
         self.palmUp = palmUp
         self.lifting = lifting
+        self.snug = snug
         super.init()
         session.delegate = self
     }
@@ -190,7 +195,9 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         scanning = false
         betweenRounds = false
         message = "กำลังบันทึก…"
-        w.finish(palmUp: palmUp, skipped: skipped, extra: ["lifts": lifts, "lifting": lifting]) { [weak self] url in
+        var extra: [String: Any] = ["lifts": lifts, "lifting": lifting]
+        if snug { extra["outline"] = outline }
+        w.finish(palmUp: palmUp, skipped: skipped, extra: extra) { [weak self] url in
             guard let self = self else { return }
             if let url = url {
                 People.setName(UserDefaults.standard.string(forKey: "person") ?? "", of: url)   // typed in on the home screen
@@ -211,10 +218,13 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         let image = frame.capturedImage
         let W = CGFloat(CVPixelBufferGetWidth(image)), H = CGFloat(CVPixelBufferGetHeight(image))
         let display = frame.displayTransform(for: .portrait, viewportSize: viewportSize)
-        let wantEdge = makingTemplate
+        let wantEdge = makingTemplate, snug = self.snug
         visionQueue.async { [weak self] in
             let hand = ScanModel.detectHand(image, W, H)
-            let edge: [CGPoint]? = wantEdge ? hand.flatMap({ ScanModel.handEdge(image, W, H, $0) }) : nil
+            let began = Date()
+            let close: [CGPoint]? = wantEdge && snug ? hand.flatMap({ ScanModel.snugEdge(image, W, H, $0) }) : nil
+            let edge: [CGPoint]? = close ?? (wantEdge ? hand.flatMap({ ScanModel.handEdge(image, W, H, $0) }) : nil)
+            let way = close != nil ? "snug" : edge != nil ? "cut-out" : "points", took = Int(Date().timeIntervalSince(began) * 1000)
             let shine = hand.flatMap { ScanModel.palmBrightness(image, $0) }
             let gap = hand.flatMap { ScanModel.tableGap(image, $0) }
             DispatchQueue.main.async {
@@ -222,6 +232,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
                 self.brightness = shine
                 self.brightnessTime = t
                 self.note(gap)
+                if wantEdge && hand != nil { self.outline = ["way": way, "ms": took] }
                 self.handle(frame: frame, hand: hand, edge: edge, triedEdge: wantEdge && hand != nil, W: W, H: H, display: display)
                 self.busy = false
             }
@@ -240,6 +251,31 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
             out.append(CGPoint(x: p.location.x * W, y: (1 - p.location.y) * H))   // Vision: origin bottom-left
         }
         return out
+    }
+
+    /// The hand's edge in image pixels as the picture's own colours show it (HandEdge), with Vision's cut-out of the subject under the palm where they
+    /// do not decide. nil when neither finds the whole hand: handEdge is tried then, as before version 29.3.
+    static func snugEdge(_ buffer: CVPixelBuffer, _ W: CGFloat, _ H: CGFloat, _ hand: [CGPoint]) -> [CGPoint]? {
+        guard hand.count == 21, CVPixelBufferGetPlaneCount(buffer) >= 2 else { return nil }
+        var centre = CGPoint.zero
+        for i in [0, 5, 9, 13, 17] { centre.x += hand[i].x / 5; centre.y += hand[i].y / 5 }
+        let request = VNGenerateForegroundInstanceMaskRequest()
+        let handler = VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .up, options: [:])
+        var mask: CVPixelBuffer? = nil
+        if (try? handler.perform([request])) != nil, let obs = request.results?.first,
+           let label = withMask(obs.instanceMask, { at, _ in Int(at(centre.x / W, centre.y / H)) }), label > 0 {
+            mask = try? obs.generateScaledMaskForImage(forInstances: IndexSet(integer: label), from: handler)
+        }
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard let yBase = CVPixelBufferGetBaseAddressOfPlane(buffer, 0), let cBase = CVPixelBufferGetBaseAddressOfPlane(buffer, 1) else { return nil }
+        let picture = HandEdge.Picture(w: CVPixelBufferGetWidthOfPlane(buffer, 0), h: CVPixelBufferGetHeightOfPlane(buffer, 0),
+                                       luma: UnsafePointer(yBase.assumingMemoryBound(to: UInt8.self)), lumaRow: CVPixelBufferGetBytesPerRowOfPlane(buffer, 0),
+                                       chroma: UnsafePointer(cBase.assumingMemoryBound(to: UInt8.self)), chromaRow: CVPixelBufferGetBytesPerRowOfPlane(buffer, 1))
+        let helped: [CGPoint]?? = mask.flatMap { m in
+            withMask(m) { at, full in HandEdge.trace(picture, hand: hand, cutOut: { x, y in at(x / W, y / H) / full }) }
+        }
+        return (helped ?? nil) ?? HandEdge.trace(picture, hand: hand, cutOut: nil)
     }
 
     /// The hand's own edge in image pixels, for the outline: Vision's subject cut-out (iOS 17) for the subject under

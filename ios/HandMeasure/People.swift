@@ -13,6 +13,7 @@ enum People {
         let app: Double
         let real: Double
         let version: String             // of the app that worked the value out; "เก่า" = before 8.1
+        let paper: Bool                 // on a sheet of A4 (photos, or no LiDAR): its errors are another way's
         var error: Double { app - real }
     }
 
@@ -68,10 +69,10 @@ enum People {
         for scan in ScanStore.list() {
             let person = name(of: scan)
             guard let real = all[person], !person.isEmpty else { continue }
-            let version = ScanStore.version(of: scan) ?? "เก่า"
+            let version = ScanStore.version(of: scan) ?? "เก่า", paper = ScanStore.onPaper(scan)
             for value in ScanStore.values(of: scan) {
                 if let mm = real[value.key], mm > 0 {
-                    out.append(Row(person: person, scan: scan.lastPathComponent, key: value.key, app: value.mm, real: mm, version: version))
+                    out.append(Row(person: person, scan: scan.lastPathComponent, key: value.key, app: value.mm, real: mm, version: version, paper: paper))
                 }
             }
         }
@@ -82,7 +83,7 @@ enum People {
         let whole = ["hand_length": "ความยาวมือ", "hand_width": "ความกว้างมือ", "palm_thickness": "ความหนาฝ่ามือ"]
         if let text = whole[key] { return text }
         let fingers = ["thumb": "นิ้วโป้ง", "index": "นิ้วชี้", "middle": "นิ้วกลาง", "ring": "นิ้วนาง", "little": "นิ้วก้อย"]
-        let kinds = ["length": "ความยาว", "width": "ความกว้างท่อนโคน", "width2": "ความกว้างท่อนกลาง", "thickness": "ความหนาท่อนโคน", "thickness2": "ความหนาท่อนกลาง", "circ": "เส้นรอบ"]
+        let kinds = ["fold": "ความยาวถึงเส้นพับ", "length": "ความยาวจากข้อ", "width": "ความกว้างท่อนโคน", "width2": "ความกว้างท่อนกลาง", "thickness": "ความหนาท่อนโคน", "thickness2": "ความหนาท่อนกลาง", "circ": "เส้นรอบ"]
         let parts = key.split(separator: "_").map { String($0) }
         guard parts.count == 2, let finger = fingers[parts[0]], let kind = kinds[parts[1]] else { return key }
         return finger + " " + kind
@@ -91,7 +92,7 @@ enum People {
     /// One line per value, with a byte order mark so that Excel reads the Thai text.
     static func writeCSV() {
         func quoted(_ s: String) -> String { "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }
-        var lines = ["ชื่อ,สแกน,ค่าที่วัด,แอป (มม.),วัดจริง (มม.),คลาด (มม.),คลาด (%),เวอร์ชัน"]
+        var lines = ["ชื่อ,สแกน,ค่าที่วัด,แอป (มม.),วัดจริง (มม.),คลาด (มม.),คลาด (%),เวอร์ชัน,วิธีวัด"]
         for r in rows() {
             let cells: [String] = [
                 quoted(r.person),
@@ -102,6 +103,7 @@ enum People {
                 String(format: "%.1f", r.error),
                 String(format: "%.1f", r.error / r.real * 100),
                 quoted(r.version),
+                quoted(r.paper ? "กระดาษ A4" : "LiDAR"),
             ]
             lines.append(cells.joined(separator: ","))
         }

@@ -7,12 +7,17 @@ const SIM = (() => {
   const rng = seed => { let a = seed | 0; const u = () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
     return {u, n: () => Math.sqrt(-2 * Math.log(1 - u())) * Math.cos(2 * Math.PI * u()), r: (lo, hi) => lo + (hi - lo) * u()}; };
   // Hand p: s length scale, w width scale, t thickness scale, curl how far the fingertips rise off the table (mm),
+  // press (optional) the whole hand pressed to this share of its height, so that every finger is thinner than wide by it,
   // spread index-little angle (deg), skin / table colours, crease darkness, crease2 a second crease 9 mm down the arm, palmLine a line 11 mm up in the palm.
+  // arch (optional) how far the knuckles stand off the table (mm): the fingers then run down to their tips, as on a hand that does not lie quite flat.
+  // sheet (optional) a sheet of A4 on the table: {x, y: its middle, deg: how it is turned, w, h: its size if it is not A4's}.
+  // folds (optional) lines across the fingers on the palm side: {index: [{at: mm from the fingertip along the table, d: darkness, slant}], ...}. With it the skin round the bases is
+  // shaded as one smooth round finger: the step where these round cones meet the ball of the knuckle is as dark as a fold (10%), which no real hand has.
   function build(p) {
     const {s, w, t} = p, cones = [], J = [];
     const cone = (a, ra, b, rb) => cones.push({a, ra, b, rb});
     const mcp = {index: [26 * w, 90 * s, 12.6 * t], middle: [6 * w, 93 * s, 13.4 * t], ring: [-13.5 * w, 88 * s, 12.8 * t], little: [-30 * w, 79 * s, 11.6 * t]};
-    const lift = {index: 1.5, middle: 0, ring: 0.5, little: 2.5}, len = {index: 88 * s, middle: 97 * s, ring: 90 * s, little: 71 * s};
+    const arch = p.arch || 0, lift = {index: 1.5 + arch, middle: arch, ring: 0.5 + arch, little: 2.5 + arch}, len = {index: 88 * s, middle: 97 * s, ring: 90 * s, little: 71 * s};
     const rad = {index: [9.6, 8.6, 7.6, 6.9], middle: [9.8, 8.9, 7.8, 7.1], ring: [9.2, 8.2, 7.3, 6.7], little: [8.1, 7.1, 6.4, 5.9]};
     const ang = {index: -0.5, middle: -0.12, ring: 0.2, little: 0.5}, seg = [0.47, 0.30, 0.23], carp = {index: 13, middle: 5, ring: -5, little: -13};
     J[0] = [0, 0, 20 * t];
@@ -76,7 +81,7 @@ const SIM = (() => {
     const dx = px - ba[0] * q, dy = py - ba[1] * q, dz = pz - ba[2] * q; return Math.sqrt(dx * dx + dy * dy + dz * dz) - c.ra - rr * q; };
   // One frame: cam {x, y, h, tilt (deg), dir (deg), roll (deg)} -> image, depth, landmarks as the app saves them
   function render(hand, cam, R) {
-    const p = hand.p, f = 1450, K = [f, f, 959.5, 719.5];
+    const p = hand.p, k0 = p.press || 1, f = 1450, K = [f, f, 959.5, 719.5];
     for (const c of hand.cones) { c.ba = [0, 1, 2].map(i => c.b[i] - c.a[i]); c.l2 = c.ba.reduce((q, v) => q + v * v, 0); c.rr = c.rb - c.ra; const l = Math.sqrt(c.l2), g = c.rr / l; c.slide = g / Math.sqrt(Math.max(1e-6, 1 - g * g)) / l; }
     const th = cam.tilt * Math.PI / 180, ph = cam.dir * Math.PI / 180, ro = cam.roll * Math.PI / 180, C = [cam.x, cam.y, cam.h];
     const zc = [Math.sin(th) * Math.cos(ph), Math.sin(th) * Math.sin(ph), -Math.cos(th)];
@@ -84,33 +89,41 @@ const SIM = (() => {
     const yc = cross(zc, xc), dir = (u, v) => { const a = (u - K[2]) / f, b = (v - K[3]) / f; return [0, 1, 2].map(i => xc[i] * a + yc[i] * b + zc[i]); };
     const proj = q => { const d = sub(q, C), Z = dot(d, zc); return [K[2] + f * dot(d, xc) / Z, K[3] + f * dot(d, yc) / Z]; };
     const rgb = new Float32Array(W * H * 3), zmap = new Float32Array(W * H), TS = 16;
-    const [sr, sg, sb] = p.skin, [tr, tg, tb] = p.table;
+    const [sr, sg, sb] = p.skin;
     for (let ty = 0; ty < H; ty += TS) for (let tx = 0; tx < W; tx += TS) {
       // the cones this tile can see: distance from the tile's middle ray to the cone's axis
       const dm = dir(tx + TS / 2, ty + TS / 2), dl = norm(dm), near = [], margin = 6 + TS * 0.8 * cam.h / f;
-      for (const c of hand.cones) { let best = 1e9; for (let q = 0; q <= 1.0001; q += 0.05) { const P = [c.a[0] + c.ba[0] * q - C[0], c.a[1] + c.ba[1] * q - C[1], c.a[2] + c.ba[2] * q - C[2]], s0 = dot(P, dm) / (dl * dl); best = Math.min(best, Math.hypot(P[0] - dm[0] * s0, P[1] - dm[1] * s0, P[2] - dm[2] * s0) - c.ra - c.rr * q); } if (best < margin + Math.sqrt(c.l2) * 0.025) near.push(c); }
+      for (const c of hand.cones) { let best = 1e9; for (let q = 0; q <= 1.0001; q += 0.05) { const P = [c.a[0] + c.ba[0] * q - C[0], c.a[1] + c.ba[1] * q - C[1], (c.a[2] + c.ba[2] * q) * k0 - C[2]], s0 = dot(P, dm) / (dl * dl); best = Math.min(best, Math.hypot(P[0] - dm[0] * s0, P[1] - dm[1] * s0, P[2] - dm[2] * s0) - c.ra - c.rr * q); } if (best < margin + Math.sqrt(c.l2) * 0.025) near.push(c); }
       for (let v = ty; v < Math.min(H, ty + TS); v++) for (let u = tx; u < tx + TS; u++) {
         const a = (u - K[2]) / f, b = (v - K[3]) / f, dx = xc[0] * a + yc[0] * b + zc[0], dy = xc[1] * a + yc[1] * b + zc[1], dz = xc[2] * a + yc[2] * b + zc[2], l = Math.sqrt(dx * dx + dy * dy + dz * dz);
         const o = v * W + u, s0 = -C[2] / dz; let r, g, bl, Z = s0, hit = false, clear = 1e9;
         if (near.length) {
           let s = (62 - C[2]) / dz;
           for (let it = 0; it < 60 && s < s0; it++) {
-            const x = C[0] + dx * s, y = C[1] + dy * s, z = C[2] + dz * s; let m = 1e9; for (const c of near) { const q = sd(c, x, y, z); if (q < m) m = q; }
+            const x = C[0] + dx * s, y = C[1] + dy * s, z = C[2] + dz * s; let m = 1e9; for (const c of near) { const q = sd(c, x, y, z / k0); if (q < m) m = q; }
             if (m < 0.02) { hit = true; Z = s; break; }
-            s += m / l;
+            s += m * k0 / l;
           }
-          if (!hit) { const x = C[0] + dx * s0, y = C[1] + dy * s0; for (const c of near) clear = Math.min(clear, sd(c, x, y, 3)); }
+          if (!hit) { const x = C[0] + dx * s0, y = C[1] + dy * s0; for (const c of near) clear = Math.min(clear, sd(c, x, y, 3 / k0)); }
         }
         if (hit) {
-          const x = C[0] + dx * Z, y = C[1] + dy * Z, z = C[2] + dz * Z, e = 0.4, F = (X, Y, ZZ) => { let m = 1e9; for (const c of near) { const q = sd(c, X, Y, ZZ); if (q < m) m = q; } return m; };
+          const x = C[0] + dx * Z, y = C[1] + dy * Z, z = C[2] + dz * Z, e = 0.4, F = (X, Y, ZZ) => { let m = 1e9; for (const c of near) { const q = sd(c, X, Y, ZZ / k0); if (q < m) m = q; } return m; };
           const n0 = F(x, y, z), nx = F(x + e, y, z) - n0, ny = F(x, y + e, z) - n0, nz = F(x, y, z + e) - n0, nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
           const face = Math.max(0, -(nx * dx + ny * dy + nz * dz) / (nl * l));          // light close to the camera (the torch) + room light
           let sh = 0.62 + 0.38 * face;
           for (const [y0, d, wd] of [[0, p.crease, 0.7], [-9, p.crease2, 0.7], [11, p.palmLine, 0.7]]) if (d && Math.abs(x) < 26 * p.w) sh *= 1 - d * Math.exp(-(((y - y0) / wd) ** 2) / 2);
+          for (const [n, list] of Object.entries(p.folds || {})) {
+            const g = hand.tips[n], ex = g.pts[3][0] + g.u[0] * g.R[3] - x, ey = g.pts[3][1] + g.u[1] * g.R[3] - y, side = ex * g.u[1] - ey * g.u[0], at = ex * g.u[0] + ey * g.u[1], knuckle = (g.pts[3][0] - g.pts[0][0]) * g.u[0] + (g.pts[3][1] - g.pts[0][1]) * g.u[1] + g.R[3];
+            if (Math.abs(side) > g.R[0] * 1.05 || z < g.R[0] || at < 0 || at > knuckle + 14) continue;
+            if (at > knuckle - 30) sh = 0.62 + 0.38 * Math.sqrt(1 - (side / (1.3 * g.R[0])) ** 2);
+            for (const q of list) sh *= 1 - q.d * Math.exp(-(((at - q.at - (q.slant || 0) * side) / 0.7) ** 2) / 2);
+          }
           const mot = 1 + 0.02 * Math.sin(x * 0.7 + 1.3 * Math.sin(y * 0.31)) * Math.sin(y * 0.53);
           r = sr * sh * mot; g = sg * sh * mot; bl = sb * sh * mot;
         } else {
-          const shade = clear < 40 ? 1 - p.shadow * Math.exp(-Math.max(0, clear) / 5) : 1, gr = 1 + 0.05 * Math.sin((C[0] + dx * s0) * 2.1) * Math.sin((C[1] + dy * s0) * 1.9);
+          const q = p.sheet, X = C[0] + dx * s0 - (q ? q.x : 0), Y = C[1] + dy * s0 - (q ? q.y : 0), co = q ? Math.cos(q.deg * Math.PI / 180) : 1, si = q ? Math.sin(q.deg * Math.PI / 180) : 0;
+          const white = q && Math.abs(X * co + Y * si) < (q.w || 210) / 2 && Math.abs(Y * co - X * si) < (q.h || 297) / 2, [tr, tg, tb] = white ? [233, 232, 228] : p.table;
+          const shade = clear < 40 ? 1 - p.shadow * Math.exp(-Math.max(0, clear) / 5) : 1, gr = 1 + (white ? 0.005 : 0.05) * Math.sin((C[0] + dx * s0) * 2.1) * Math.sin((C[1] + dy * s0) * 1.9);
           r = tr * shade * gr; g = tg * shade * gr; bl = tb * shade * gr;
         }
         rgb[o * 3] = r; rgb[o * 3 + 1] = g; rgb[o * 3 + 2] = bl; zmap[o] = Z;
@@ -131,8 +144,10 @@ const SIM = (() => {
     const wav = blur(Float32Array.from(d, () => R.n()), 6); let ws = 0; for (const v of wav) ws += v * v; ws = Math.sqrt(ws / wav.length);
     for (let i = 0; i < d.length; i++) d[i] = (d[i] + wav[i] / ws * p.dwave + R.n() * 0.5) * (1 + (p.dscale || 0));
     // hand points: a bias that stays for the whole placement (p.lmBias) and some jitter per frame, in mm
-    const px = f / (cam.h - 12), lm = hand.J.map((q, i) => { const c = proj(q), bi = p.lmBias[i]; return [c[0] + (bi[0] + R.n() * 0.6) * px, c[1] + (bi[1] + R.n() * 0.6) * px]; });
-    return {img, W, H, depth: {w: DW, h: DH, data: d}, K, lm};
+    const px = f / (cam.h - 12), lm = hand.J.map((q, i) => { const c = proj([q[0], q[1], q[2] * k0]), bi = p.lmBias[i]; return [c[0] + (bi[0] + R.n() * 0.6) * px, c[1] + (bi[1] + R.n() * 0.6) * px]; });
+    // the camera's place as ARKit gives it (x right, y up, z back, metres, columns; the world's y is up): with a small error of its own, as a phone that is moved about has
+    const N = rng(Math.round(cam.x * 997 + cam.h * 7919)), at = C.map(v => v + N.n() * 0.7), W3 = v => [v[0], v[2], -v[1]], pose = [...W3(xc), 0, ...W3(yc.map(v => -v)), 0, ...W3(zc.map(v => -v)), 0, ...W3(at).map(v => v / 1000), 1];
+    return {img, W, H, depth: {w: DW, h: DH, data: d}, K, lm, pose};
   }
   // n different hands and postures (from: the first one's number), none of them anyone's
   function cases(n, opt = {}, from = 0) {

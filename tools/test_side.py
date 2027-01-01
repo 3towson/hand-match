@@ -11,7 +11,7 @@ The simulated hands check the geometry (distance, camera angle, a hand not quite
 that a wrong pose is refused. Skin, light and LiDAR are a guess there: they do not show how well it works on a real hand.
 Needs numpy and pillow. Real sizes come out of a recording: never copy them into tracked files (public repo).
 """
-import base64, io, json, os, sys
+import base64, io, json, multiprocessing, os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_engine import SEEDED, open_engine, serve  # noqa: E402
@@ -317,7 +317,7 @@ def simulated():
         print(('ok    ' if ok else 'WRONG ') + what + (f'   {got}' if got not in ('', 0) else ''), flush=True)
         fails.extend([] if ok else [what])
     pose = lambda side, name: next(p for p in side['poses'] if p['pose'] == name)
-    with ProcessPoolExecutor(6) as pool, Engine() as e:                # drawing a recording takes about 10 s
+    with ProcessPoolExecutor(6, mp_context=multiprocessing.get_context('spawn')) as pool, Engine() as e:                # drawing a recording takes about 10 s
         made = {(name, roll): pool.submit(recording, hand, 10 * n + roll, roll) for n, (name, hand) in enumerate(HANDS.items()) for roll in (0, 15)}
         nails = pool.submit(recording, HANDS['middle'], 77, 90)
         faults = pool.submit(recording, HANDS['middle'], 79, 0, {'index': 75, 'middle': 'lost', 'fan': 'shaky', 'thumb': 0})

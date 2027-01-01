@@ -5,13 +5,22 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>วัดมือด้วยเว็บแคมกับบัตร</title>
 <link rel="stylesheet" href="web/style.css">
+<link rel="stylesheet" href="web/handmatch.css">
 </head>
 <body>
-<header><div class="wrap" style="padding:0">
+<header class="mast web"><div class="inner">
+  <a class="brand" href="index.html" aria-label="HandMatch เริ่มวัดมือ"><svg viewBox="0 0 40 42"><g transform="rotate(-12 20 21)"><path fill="#7048ed" d="M10 19V8a3 3 0 016 0v9h1V4a3 3 0 016 0v13h1V7a3 3 0 016 0v12h1v-7a3 3 0 016 0v13a15 15 0 01-15 15Q13 40 8 32L2 21q-2-4 2-5 2-.7 4 2l2 3Z"/><path d="m15 27 5 5 10-10" stroke="white" stroke-width="3.6" fill="none" stroke-linejoin="round" stroke-linecap="round"/></g></svg><span>Hand<span>Match</span></span></a>
+  <nav aria-label="เมนูหลัก">
+    <a href="index.html#measure"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8V5q0-2 2-2h3m8 0h3q2 0 2 2v3M3 16v3q0 2 2 2h3m8 0h3q2 0 2-2v-3M2 12h20"/></svg> วัดมือ</a>
+    <a href="hand3d.html"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5"/></svg> มือ 3D</a>
+  </nav>
+  <a class="help" aria-label="วิธีใช้งาน" href="index.html#guide"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 9a3 3 0 1 1 4.6 2.5c-1 .6-1.6 1.2-1.6 2.3M12 17h.01 M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0"/></svg><span>วิธีใช้งาน</span></a>
+</div></header>
+<div class="intro"><div class="wrap" style="padding:0">
 <h1>วัดมือด้วยเว็บแคมกับบัตร (ทดลอง)</h1>
 <p><strong>ยังอยู่ระหว่างทดสอบ ยังใช้วัดจริงไม่ได้</strong> · ลองกับเว็บแคมจริงแล้ว (21 ธ.ค. 2026) ยังเก็บภาพผ่านการตรวจไม่ได้ จึงยังไม่มีผลวัด งานนี้พักไว้ก่อน</p>
 <p>ใช้บัตรขนาดบัตร ATM (บัตรนักศึกษา บัตรสมาชิก) แนบฝ่ามือเป็นตัวเทียบขนาด ภาพทั้งหมดประมวลผลในเครื่องนี้ ไม่ส่งไปที่ไหน · <a href="index.html">กลับหน้าหลัก</a></p>
-</div></header>
+</div></div>
 <main class="wrap">
 <section class="step">
 <h2>1. เตรียมมือกับบัตร</h2>
@@ -38,7 +47,7 @@
 <section id="out">
 <div class="res">
 <div class="shot"><canvas id="cv" width="10" height="10" aria-label="เฟรมที่ดีที่สุดพร้อมเส้นวัด"></canvas>
-<p class="cap">สีเขียว = พื้นที่ที่คิดว่าเป็นมือ · เส้นเหลือง = ตำแหน่งที่วัด · เส้นฟ้า = รอยพับข้อนิ้ว</p></div>
+<p class="cap">สีเขียว = พื้นที่ที่คิดว่าเป็นมือ · เส้นเหลือง = ตำแหน่งที่วัด · เส้นฟ้า = รอยพับข้อนิ้ว · เส้นชมพู = เส้นพับโคนนิ้วที่แอปเลือก</p></div>
 <div><div class="shot"><canvas id="hv" width="10" height="10" aria-label="ความสูงเหนือโต๊ะจาก LiDAR"></canvas>
 <p class="cap">ความสูงเหนือโต๊ะจาก LiDAR: น้ำเงิน 0 มม. → แดง 30 มม. (ภาพนี้หยาบ ใช้หาพื้นโต๊ะและความหนาฝ่ามือเท่านั้น ความหนานิ้วคิดจากขอบนิ้วหลายมุม)</p></div>
 <p class="meta" id="meta"></p>
@@ -57,6 +66,7 @@
 <b>อ่านผลอย่างไร</b><br>
 • ความยาวและความกว้างคำนวณจากภาพสีความละเอียดสูง ใช้ LiDAR แค่บอกระยะและพื้นโต๊ะ จึงควรแม่นที่สุด ความยาวมือเป็นค่าตามผิวมือแบบสายวัด ถ้าวัดแนวราบด้วยไม้บรรทัดจะสั้นกว่าราว 7 มม.<br>
 • ความหนาและเส้นรอบนิ้วตอนนี้ประมาณจากความกว้าง โดยถือว่าโคนนิ้วเกือบกลม ตัวคูณได้จากการเทียบสายวัดกับมือจริง 1 คน (คลาดราว ±2–4 มม.) ยิ่งเก็บข้อมูลหลายคนยิ่งแม่น ถ้าถ่ายความหนานิ้วจากด้านข้างของมือนี้ไว้ในแอป จะใช้ค่าที่วัดได้แทน (ใต้ชื่อค่าบอกที่มา) ความหนาฝ่ามือได้จาก LiDAR โดยตรง<br>
+• ความยาวนิ้วมี 2 แบบ: "ถึงเส้นพับ" วัดเทียบไม้บรรทัดได้ตรงจุด ให้ดูว่าเส้นชมพูในภาพทับเส้นพับเส้นสุดท้ายที่โคนนิ้วไหม ส่วน "จากข้อ" นับจากข้อโคนนิ้ว ใช้ปั้นมือ 3D จึงยาวกว่าราว 1–2 ซม.<br>
 • จุดข้อนิ้วจาก AI อยู่ในเนื้อ ไม่ตรงรอยพับผิวหนัง ถ้าความยาวคลาดเท่า ๆ กันทุกครั้ง แปลว่าต้องปรับเทียบ<br>
 • ช่องที่ขึ้น — แปลว่าวัดไม่ได้ เช่น นิ้วชิดกันหรือนิ้วออกนอกภาพ ให้อัดใหม่โดยกางนิ้วเล็กน้อย
 </div>
@@ -68,6 +78,7 @@
 <script src="web/mat.js"></script>
 <script src="web/card.js"></script>
 <script src="web/handscan.js"></script>
+<script src="web/paper.js"></script>
 <script src="web/side.js"></script>
 <script src="web/engine_main.js"></script>
 <script src="web/webcam.js"></script>

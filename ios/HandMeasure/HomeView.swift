@@ -8,12 +8,15 @@ struct HomeView: View {
     @AppStorage(SteadyLight.key) private var steadyLight = true
     @AppStorage("person") private var person = ""          // whose hand the next scan shows (ScanModel.finish saves it)
     @State private var known: [String] = []
-    private let supported = ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)
+    @AppStorage(Paper.key) private var tryPaper = false    // on a phone with LiDAR: measure with a sheet of A4 all the same
+    @State private var showPhotos = false
+    private var onPaper: Bool { Paper.offered && (!Paper.hasLiDAR || tryPaper) }     // Paper.mode, followed by this screen
 
     var body: some View {
         NavigationStack {
             List {
                 whose
+                way
                 Section {
                     Picker("วางมือแบบ", selection: $palmUp) {
                         Text("หงายมือ").tag(true)
@@ -26,28 +29,44 @@ struct HomeView: View {
                         Label(name.isEmpty ? "ใส่ชื่อเจ้าของมือก่อน" : "สแกนมือของ \(name)", systemImage: "hand.raised.fingers.spread")
                             .font(.headline)
                     }
-                    .disabled(!supported || name.isEmpty)
+                    .disabled(!Paper.canScan || name.isEmpty)
+                    if Paper.offered {                                  // with LiDAR too (the owner, 2027-01-01)
+                        Button {
+                            showPhotos = true
+                        } label: {
+                            Label(name.isEmpty ? "ใส่ชื่อก่อน แล้ววัดจากรูปถ่าย" : "วัดมือของ \(name) จากรูปถ่าย", systemImage: "photo.on.rectangle.angled")
+                                .font(.headline)
+                        }
+                        .disabled(name.isEmpty)
+                    }
                 } footer: {
-                    if !supported {
-                        Text("เครื่องนี้ไม่มี LiDAR ต้องใช้ iPhone รุ่น Pro (12 Pro ขึ้นไป)")
+                    if !Paper.canScan {
+                        Text(Paper.cannotScan)
                     } else {
                         Text(palmUp ? "หงายมือ: วัดความยาวมือจากรอยพับข้อมือ" : "คว่ำมือ: ไม่ได้ความยาวมือ เพราะไม่เห็นรอยพับข้อมือ")
                     }
                 }
 
+                if onPaper { PaperSteps() } else {
                 Section("วิธีสแกน") {
-                    Label("ก่อนเริ่ม: ถอดแหวนและนาฬิกา ถลกแขนเสื้อให้พ้นข้อมืออย่างน้อย 5 ซม. ใช้โต๊ะแข็งสีเดียว ไม่ใช่เบาะ ผ้านุ่ม กระจก หรือโต๊ะที่มันเงา", systemImage: "checklist")
+                    Label("ก่อนเริ่ม: ถอดแหวนและนาฬิกา ถลกแขนเสื้อให้พ้นข้อมืออย่างน้อย 5 ซม. ใช้โต๊ะแข็งสีเดียว แผ่นรองสีดำดีที่สุด แผ่นรองตัดสีเขียวทำให้นิ้วออกมาแคบกว่าจริง ไม่ใช่เบาะ ผ้านุ่ม กระจก หรือโต๊ะที่มันเงา เลื่อนโน้ตบุ๊กและของอื่นให้ห่างมืออย่างน้อยหนึ่งฝ่ามือ", systemImage: "checklist")
+                    Label("โต๊ะมีลายหรือสีใกล้ผิว: วางมือบนกระดาษ A4 เปล่าแทนได้ แผ่นเดียว ไม่ยับ ให้รอยพับข้อมืออยู่บนกระดาษ และเห็นขอบกระดาษครบ 4 ด้าน", systemImage: "doc")
                     Label("หงายมือขวาบนโต๊ะแข็งเรียบที่สีต่างจากมือ แขนท่อนล่างวางราบแนวเดียวกับมือ ข้อมือตรง นิ้วเหยียดตรง ห่างกันนิดเดียวพอไม่ติดกัน อย่ากางกว้าง", systemImage: "1.circle")
                     Label("ถือมือถือตรงเหนือมือราว 30–35 ซม. ให้เห็นทั้งมือและข้อมือ แล้วกด ถ่ายกรอบมือ", systemImage: "2.circle")
-                    Label("กด เริ่มสแกน ถือนิ่ง ๆ จนมือถือสั่นแรง (ครบ 12 ภาพ) แล้วยกมือขึ้นให้พ้นโต๊ะ วางลงใหม่ตรงไหนก็ได้ พอมือนิ่งแอปจะเริ่มรอบถัดไปเอง จนครบ 3 รอบ", systemImage: "3.circle")
+                    Label("กด เริ่มสแกน แล้วถือนิ่ง ๆ แอปถ่ายต่อกันเอง 3 รอบ รอบละ 12 ภาพ ไม่ต้องยกมือ มือถือสั่นแรงทุกครั้งที่ขึ้นรอบใหม่", systemImage: "3.circle")
                     Label("มือต้องแนบโต๊ะและนิ่งตลอด เปิดไฟให้สว่าง ให้เห็นรอยพับข้อมือชัด", systemImage: "4.circle")
-                    Label("ได้ความยาวและความกว้างแล้ว กด ต่อไป เพื่อวัดความอ้วนนิ้ว \(FingerSideModel.poses.count - 1) ท่า เสร็จแล้วแอปจะโชว์มือ 3D", systemImage: "5.circle")
                 }
                 .font(.subheadline)
+                }
 
                 Section("ทดลอง") {
                     Toggle(isOn: $steadyLight) {
                         Label("ลดภาพกระพริบจากหลอดไฟ", systemImage: "lightbulb")
+                    }
+                    if Paper.hasLiDAR {
+                        Toggle(isOn: $tryPaper) {
+                            Label("ลองวัดด้วยกระดาษ A4 แทน LiDAR", systemImage: "doc")
+                        }
                     }
                     NavigationLink {
                         FrontDepthView()
@@ -62,10 +81,12 @@ struct HomeView: View {
                     } label: {
                         Label("สรุปความคลาดเคลื่อน", systemImage: "ruler")
                     }
-                    NavigationLink {
-                        FingerSideView()
-                    } label: {
-                        Label("ความอ้วนนิ้วที่ถ่ายไว้", systemImage: "hand.point.up.left")
+                    if !onPaper {
+                        NavigationLink {
+                            FingerSideView()
+                        } label: {
+                            Label("ความอ้วนนิ้วที่ถ่ายไว้", systemImage: "hand.point.up.left")
+                        }
                     }
                     if scans.isEmpty {
                         Text("ยังไม่มี").foregroundStyle(.secondary)
@@ -88,7 +109,7 @@ struct HomeView: View {
                     }
                 }
             }
-            .navigationTitle("Hand Match")
+            .navigationTitle(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Hand Match Dev")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Text("เวอร์ชัน \(AppVersion.now)").font(.footnote).foregroundStyle(.secondary)
@@ -99,14 +120,37 @@ struct HomeView: View {
             }
             .fullScreenCover(isPresented: $showScan, onDismiss: reload) {
                 NavigationStack {
-                    ScanView(palmUp: palmUp)
+                    ScanView(palmUp: palmUp, lifting: false, snug: true)
                 }
+            }
+            .fullScreenCover(isPresented: $showPhotos, onDismiss: reload) {
+                NavigationStack { PhotoScanView() }
             }
             .onAppear(perform: reload)
         }
     }
 
     private var name: String { People.clean(person) }
+
+    /// Which of the two ways this phone measures: the app sees for itself whether it has LiDAR.
+    private var way: some View {
+        Section("เครื่องนี้วัดแบบไหน") {
+            if !Paper.hasLiDAR {
+                Label {
+                    Text("**ไม่มี LiDAR ใช้กระดาษ A4** วางมือบนกระดาษ A4 เปล่า แอปใช้ขนาดกระดาษหาขนาดมือ เลือกได้ว่าจะสแกนด้วยกล้องหรือใช้รูปถ่าย")
+                } icon: { Image(systemName: "doc") }
+            } else if tryPaper {
+                Label {
+                    Text("**มี LiDAR แต่กำลังลองวัดด้วยกระดาษ A4** ปิดได้ที่หัวข้อ ทดลอง ด้านล่าง")
+                } icon: { Image(systemName: "doc") }
+            } else {
+                Label {
+                    Text("**มี LiDAR** วางมือบนโต๊ะแล้วสแกนได้เลย ไม่ต้องใช้กระดาษ · **วัดจากรูปถ่าย** ต้องวางมือบนกระดาษ A4 เปล่าทุกรูป และแม่นน้อยกว่าสแกน")
+                } icon: { Image(systemName: "checkmark.circle") }
+            }
+        }
+        .font(.subheadline)
+    }
 
     private var whose: some View {
         Section {

@@ -1,4 +1,4 @@
-// The skin of web/hand3d.js tied to its bones, so that one surface can be moved on the graphics card: from grip to grip, from mouse to mouse, a
+// The skin of web/hand3d/hand3d.js tied to its bones, so that one surface can be moved on the graphics card: from grip to grip, from mouse to mouse, a
 // finger pressing a button. Hand3D.surface is exact but takes a second; bending its triangles by 20-30 degrees is not told from it by eye, so
 // the page starts from one surface in a half closed pose and swaps in one made for each grip when the worker has it.
 const HandSkin = (() => {

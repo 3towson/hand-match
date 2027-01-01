@@ -1,5 +1,5 @@
 // How this hand holds this mouse: the three grips as a balance between what every joint likes and what has to touch what. Runs on the bones,
-// lengths, widths and thicknesses of web/hand3d.js; nothing of the hand is changed, only where it is and how it bends.
+// lengths, widths and thicknesses of web/hand3d/hand3d.js; nothing of the hand is changed, only where it is and how it bends.
 //
 // A pose is 28 numbers (degrees, mm; see NAMES). `solve` starts from the grip's usual posture and moves all of them together (damped least
 // squares) until fingertips, palm and wrist lie on mouse and table, no part goes further into the mouse than flesh gives way, and the joints

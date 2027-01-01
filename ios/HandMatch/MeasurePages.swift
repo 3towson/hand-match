@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The pages before and after the camera (MeasureView puts them in order). Each takes plain values, so that it can be looked at by itself (ios/HandMatchTests).
+/// The pages before and after the camera (MeasureView puts them in order). Each takes plain values, so that it can be looked at by itself (ios/Tests/HandMatch).
 
 /// Before the scan: how the hand lies, in one picture and three lines, and how this phone measures.
 struct PreparePage: View {
@@ -218,7 +218,7 @@ struct ResultPage: View {
     }
 }
 
-/// No hand length: what to put right, in the engine's words (`warnings` in web/measure.js).
+/// No hand length: what to put right, in the engine's words (`warnings` in web/measure/measure.js).
 struct FailedPage: View {
     let notes: [String]
     var fromPhotos = false

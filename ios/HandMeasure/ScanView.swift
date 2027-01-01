@@ -120,13 +120,15 @@ struct ScanView: View {
 
     var body: some View {
         ZStack {
-            ARCameraView(session: model.session) { size in model.viewportSize = size }
-                .ignoresSafeArea()
-            if !model.leaning {                                 // it is the hand as seen from above
-                HandGuide(points: model.template, edge: model.templateEdge, fits: model.handFits, dim: !model.scanning || model.betweenRounds)
+            if Paper.mode { onPaper } else {
+                ARCameraView(session: model.session) { size in model.viewportSize = size }
                     .ignoresSafeArea()
+                if !model.leaning {                                 // it is the hand as seen from above
+                    HandGuide(points: model.template, edge: model.templateEdge, fits: model.handFits, dim: !model.scanning || model.betweenRounds)
+                        .ignoresSafeArea()
+                }
+                HandOverlay(points: model.points).ignoresSafeArea()
             }
-            HandOverlay(points: model.points).ignoresSafeArea()
             VStack(spacing: 10) {
                 hud
                 if model.leaning {
@@ -157,6 +159,20 @@ struct ScanView: View {
         .onChange(of: model.finishedURL) { _, url in
             if let url = url { onDone?(url) }
         }
+    }
+
+    /// Without LiDAR: the camera's whole picture (3:4), as the four edges of the sheet have to be in it. Filling the screen cuts off its sides.
+    @ViewBuilder private var onPaper: some View {
+        Color.black.ignoresSafeArea()
+        ZStack {
+            ARCameraView(session: model.session) { size in model.viewportSize = size }
+            PaperOutline(corners: model.sheet)
+            HandGuide(points: model.template, edge: model.templateEdge, fits: model.handFits, dim: !model.scanning || model.betweenRounds)
+            HandOverlay(points: model.points)
+            PaperFinderPage(finder: model.paper).frame(width: 2, height: 2).allowsHitTesting(false).accessibilityHidden(true)
+        }
+        .aspectRatio(3.0 / 4.0, contentMode: .fit)
+        .clipped()
     }
 
     private var hud: some View {
@@ -274,7 +290,7 @@ struct ScanView: View {
                     Text("เริ่มสแกน").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(!model.handReady || !model.handFits || !model.supported)
+                .disabled(!model.handReady || !model.handFits || !model.supported || (Paper.mode && model.sheet.isEmpty))
             }
         }
         .frame(width: 150)

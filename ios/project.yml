@@ -23,9 +23,10 @@ targets:
       path: Support/Info.plist
       properties:
         CFBundleDisplayName: Hand Match Dev
+        HandMatchPaper: true                     # measures without LiDAR on a sheet of A4 (Paper.swift); Hand Match has not got this
         CFBundleShortVersionString: "34"
         CFBundleVersion: "1"
-        NSCameraUsageDescription: แอปใช้กล้องและ LiDAR เพื่อวัดขนาดมือ ภาพเก็บไว้ในเครื่องนี้เท่านั้น
+        NSCameraUsageDescription: แอปใช้กล้อง (และ LiDAR ถ้ามี) เพื่อวัดขนาดมือ ภาพเก็บไว้ในเครื่องนี้เท่านั้น
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIRequiredDeviceCapabilities: [arkit]
@@ -57,6 +58,7 @@ targets:
           - HomeView.swift
           - ErrorsView.swift
           - FrontDepthView.swift
+          - Photos.swift
           - Engine/hand3d.html
       - path: ../web/vendor/three
         buildPhase: resources

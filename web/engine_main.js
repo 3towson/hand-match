@@ -42,7 +42,27 @@ async function scanFromFolder(base) {
 // pi x width is 0.994 on one and 0.939 on the other (67 and 13 scans, each the same within 0.02-0.03; CIRC_K is the first hand's alone), in the middle the thickness is 0.89 and 0.82 of the
 // width (0.87 and 0.90 at the joint in Nag et al. 2003, 95 women).
 const BASE_K = 0.966, MID_THICK = 0.86;
-// A scan's frames without depth (a webcam, or an iPhone without LiDAR) are measured against a card pressed on the palm
+// A photo (Photos.swift) taken at a greater slant is refused: hand length comes out shorter and hand width larger (summarize).
+const PHOTO_TILT = 15;
+// The app without LiDAR (Paper.swift) asks where the sheet of paper is before a round may start: base holds look.json {id, jpg, w, h, K, lm,
+// paper}. The answer goes to Swift as 'paper': the four corners on the table in camera space (mm; x right, y down, z forward), or why not.
+// With `photo` the hand is measured in it too, to say why it cannot be, and whether the wrist crease shows (crease).
+window.checkPaper = async base => {
+  let q = {};
+  try {
+    q = await (await fetch(base + 'look.json')).json();
+    const bmp = await createImageBitmap(await (await fetch(base + q.jpg)).blob()), cv = document.createElement('canvas'); cv.width = q.w; cv.height = q.h;
+    const g = cv.getContext('2d', {willReadFrequently: true}); g.drawImage(bmp, 0, 0, q.w, q.h); if (bmp.close) bmp.close();
+    const p = findPaper(g.getImageData(0, 0, q.w, q.h).data, q.w, q.h, q.lm, q.K, q.paper), r = {why: p.why || ''};
+    if (q.photo && p.plane) {
+      const m = p.tilt > PHOTO_TILT ? {reject: `ถ่ายเอียง ${p.tilt.toFixed(0)}° ถือมือถือให้ตรงเหนือมือ`} : measureFrame(p.clean(), q.w, q.h, null, null, q.K, q.lm, true, {plane: p.plane});
+      r.why = m.reject || ''; r.crease = !!m.m && m.m._hl_crease != null;
+    }
+    native({type: 'paper', id: q.id, ...r, corners: p.plane ? p.corners.map(c => to3d(c, 0, q.K, p.plane)) : []});
+  } catch (e) { native({type: 'paper', id: q.id || 0, why: 'หากระดาษไม่สำเร็จ: ' + (e && e.message || e), corners: []}); }
+};
+// A scan's frames without depth are measured against a sheet of A4 under the hand when the scan says so (man.paper: its size in mm; an iPhone
+// without LiDAR, web/paper.js). Any others (a webcam) are measured against a card pressed on the palm
 // (web/card.js): the card gives the plane and the scale. With man.focal 'guess' (a webcam: K from an assumed field of
 // view) the focal length is taken from the cards when enough of them are seen at an angle.
 async function scanFromFrames(man, file) {
@@ -101,7 +121,7 @@ async function scanFromFrames(man, file) {
   if (!chosen.length) throw new Error('ไม่มีเฟรมที่ใช้ได้ (' + Object.entries(rejects).map(([a, b]) => a + ' ' + b).join(', ') + ')');
   // frames without depth: find the card first, then the focal length from the cards if it was only guessed
   let focal = null, cardsSeen = 0;
-  if (chosen.some(ch => !ch.fr.depth)) {
+  if (!man.paper && chosen.some(ch => !ch.fr.depth)) {
     for (let c = 0; c < chosen.length; c++) {
       const ch = chosen[c];
       if (ch.fr.depth) continue;
@@ -118,6 +138,7 @@ async function scanFromFrames(man, file) {
   const upOf = p => p && [p[1], -p[5], -p[9]];                  // ARKit's world stands upright: its y in the picture's axes (x right, y down, z away)
   // pass 2: measure
   const results = [];
+  let sheets = 0;                                              // frames with the sheet of paper found
   for (let c = 0; c < chosen.length; c++) {
     const ch = chosen[c], fr = ch.fr;
     say(`วัดเฟรม ${c + 1}/${chosen.length}`, 0.5 + 0.47 * c / chosen.length);
@@ -130,6 +151,13 @@ async function scanFromFrames(man, file) {
       const conf = fr.conf ? {w: dw, h: dh, data: new Uint8Array(await bin(fr.conf))} : null;
       const img = g.getImageData(0, 0, W, H).data;
       r = measureFrame(img, W, H, depth, conf, fr.K, ch.lm, up, {both, up: both ? upOf(fr.pose) : null});
+    } else if (man.paper) {
+      await grab(fr);
+      const p = findPaper(g.getImageData(0, 0, W, H).data, W, H, ch.lm, fr.K, man.paper);
+      if (!p.plane) { bump(p.why); continue; }
+      sheets++;
+      r = measureFrame(p.clean(), W, H, null, null, fr.K, ch.lm, up, {plane: p.plane});
+      if (!r.reject) r.paper = {corners: p.corners, rms: p.rms, wide: p.wide};
     } else {
       if (!ch.card) { bump('ไม่เจอบัตร'); continue; }
       const K = focal ? [focal.f, focal.f, fr.K[2], fr.K[3]] : fr.K, cp = cardPose(ch.card.corners, K);
@@ -143,7 +171,7 @@ async function scanFromFrames(man, file) {
       if (!r.reject) r.card = {corners: cc, d: cp.d, tilt: cp.tilt, rms: cp.rms};
     }
     if (r.reject) { bump(r.reject); continue; }
-    r.lm = ch.lm; r.k = ch.n; r.pose = fr.pose; r.depthW = dw; r.depthH = dh;
+    r.lm = r.lm || ch.lm; r.k = ch.n; r.pose = fr.pose; r.depthW = dw; r.depthH = dh;
     if (!results.length) { const keepCv = document.createElement('canvas'); keepCv.width = W; keepCv.height = H; keepCv.getContext('2d').drawImage(canvas, 0, 0); r.canvas = keepCv; }
     results.push(r);
     await new Promise(res => setTimeout(res, 0));
@@ -180,26 +208,32 @@ async function scanFromFrames(man, file) {
   renderShape(shape);
   drawBest(results[0], W, H, sum);
   if (up && !results.some(r => r.card)) HandScan.add(shape, sum, usedFrames);      // for the 3D hand only
-  const dist = median(results.map(r => r.dist)), mm = s => s ? s.median.toFixed(1) : '—', byCard = results.some(r => r.card);
+  const dist = median(results.map(r => r.dist)), mm = s => s ? s.median.toFixed(1) : '—', byCard = results.some(r => r.card), byPaper = results.some(r => r.paper);
   // say how many rounds each value's mean took: combineRounds leaves out a round too far from the others, and a round
   // may have no value at all (Hermes review 2026-12-19: the note said "from 3 rounds" when the mean used 2)
   const took = k => { const s = sum[k]; if (!s || s.used === perRound.length) return ''; const left = (s.dropped || []).map(i => perRound[i].round);
     return ` (เฉลี่ยแค่ ${s.used} รอบ` + (left.length ? `: ไม่นับรอบ ${left.join(', ')} ที่ห่างจากรอบอื่นมากเกินไป` : '') + ')'; };
   const allIn = perRound && ['hand_length', 'hand_width'].every(k => !sum[k] || sum[k].used === perRound.length);
   $('meta').textContent = `เวอร์ชัน ${VERSION} · ใช้ ${results.length} เฟรม จาก ${N} เฟรมที่เก็บ · ระยะกล้องถึง${byCard ? 'หลังมือ' : 'โต๊ะ'} ~${dist.toFixed(0)} มม. · ภาพ ${W}×${H}` +
-    (byCard ? ` · สเกลจากบัตร (เจอบัตรใน ${cardsSeen}/${chosen.length} เฟรม, ทางยาวโฟกัส ${focal ? Math.round(focal.f) + ' px จากบัตร ' + focal.n + ' เฟรม' : 'ใช้ค่าประมาณ ' + Math.round(results[0].K[0]) + ' px'})` : '') + (Object.keys(rejects).length ? ' · ตัดทิ้ง: ' + Object.entries(rejects).map(([a, b]) => a + ' ' + b).join(', ') : '') +
-    (up ? (sum._crease.used ? ` · ความยาวมือวัดจากรอยพับข้อมือ (เจอใน ${sum._crease.found}/${sum._crease.of} เฟรม${sum._crease.averaged ? ' ไม่ชัดพอ จึงหาจากภาพเฉลี่ยของทุกเฟรม' : ''})${sum.hand_length ? ` ตามผิวมือแบบสายวัด ถ้าวัดแนวราบแบบไม้บรรทัดจะได้ ${sum._hl_flat.toFixed(1)} มม.` : ''}` : ` · หารอยพับข้อมือไม่เจอพอ (${sum._crease.found}/${sum._crease.of} เฟรม) จึงไม่แสดงความยาวมือ`) : '') +
-    (perRound ? ` · ${allIn ? 'ค่าเฉลี่ยจาก' : 'ค่าจาก'} ${perRound.length} รอบ: ความยาวมือ ${perRound.map(p => mm(p.sum.hand_length)).join(' / ')} มม.${took('hand_length')}, ความกว้างมือ ${perRound.map(p => mm(p.sum.hand_width)).join(' / ')} มม.${took('hand_width')}` : '');
+    (byCard ? ` · สเกลจากบัตร (เจอบัตรใน ${cardsSeen}/${chosen.length} เฟรม, ทางยาวโฟกัส ${focal ? Math.round(focal.f) + ' px จากบัตร ' + focal.n + ' เฟรม' : 'ใช้ค่าประมาณ ' + Math.round(results[0].K[0]) + ' px'})` : '') + (byPaper ? ` · ไม่ใช้ LiDAR ขนาดจริงจากกระดาษ A4 (เจอใน ${sheets}/${chosen.length} เฟรม)` : '') + (Object.keys(rejects).length ? ' · ตัดทิ้ง: ' + Object.entries(rejects).map(([a, b]) => a + ' ' + b).join(', ') : '') +
+    (up ? (sum._crease.used ? ` · ความยาวมือวัดจากรอยพับข้อมือ (เจอใน ${sum._crease.found}/${sum._crease.of} เฟรม${sum._crease.averaged ? ' ไม่ชัดพอ จึงหาจากภาพเฉลี่ยของทุกเฟรม' : ''})${sum.hand_length ? ` ตามผิวมือแบบสายวัด ถ้าวัดแนวราบแบบไม้บรรทัดจะได้ ${sum._hl_flat.toFixed(1)} มม.` : ''}` : ` · เห็นรอยพับข้อมือไม่ชัดพอ (เจอใน ${sum._crease.found}/${sum._crease.of} เฟรม${perRound ? `, ได้ค่า ${perRound.filter(p => p.sum.hand_length).length}/${perRound.length} รอบ` : ''}) จึงไม่แสดงความยาวมือ`) : '') +
+    (perRound ? ` · ${allIn ? 'ค่าเฉลี่ยจาก' : 'ค่าจาก'} ${perRound.length} รอบ: ${sum.hand_length ? `ความยาวมือ ${perRound.map(p => mm(p.sum.hand_length)).join(' / ')} มม.${took('hand_length')}, ` : ''}ความกว้างมือ ${perRound.map(p => mm(p.sum.hand_width)).join(' / ')} มม.${took('hand_width')}` : '');
+  // one or two photos are no fault of the hand's: say what helps instead
+  if (man.photos && results.length < 3 && sum.hand_width) delete sum.hand_width.few;
   const warn = warnings(sum, usedFrames, perRound && perRound.map(p => p.sum), both);
+  if (man.photos && results.length < 3) warn.push(`วัดจากแค่ ${results.length} รูป · ถ่ายเพิ่มให้ครบ 3–5 รูปจะแน่ใจกว่า`);
   showWarnings([...warn, ...foldWarnings(sum)]);
+  const wide = byPaper ? median(results.filter(r => r.paper).map(r => r.paper.wide)) : 0;
+  if (byPaper && Math.abs(wide - man.paper.w) > 1) $('meta').textContent = `กระดาษดูกว้าง ${wide.toFixed(1)} มม. ไม่ใช่ ${man.paper.w}: ใช้ A4 แผ่นเดียว ไม่ซ้อนกัน ไม่พับ ค่าที่วัดอาจคลาดเพิ่มราว ${Math.max(0.5, Math.abs(wide - man.paper.w) / 3).toFixed(1)} มม. · ` + $('meta').textContent;
   const nails = Object.keys(FINGERS).map(f => [f, median(usedFrames.map(r => r.m._nail && r.m._nail[f]).filter(x => x != null))]).filter(([, x]) => x >= NAIL_MIN);
   if (nails.length) $('meta').textContent += ` · เล็บยาว (${nails.map(([f, x]) => `${TH[f]} ${x.toFixed(0)} มม.`).join(', ')}): วัดถึงปลายเนื้อนิ้ว ไม่นับเล็บ`;
   lastText = METRICS.map(([k, label]) => `${k}\t${label}\t${sum[k] ? sum[k].median.toFixed(1) : ''}`).join('\n') + `\nversion\t${VERSION}`;
-  window.__result = {version: VERSION, source: byCard ? 'card' : 'scan', summary: sum, shape, frames: results.length, total: N, dist, rejects, up, focal, warnings: warn,
+  window.__result = {version: VERSION, source: byCard ? 'card' : byPaper ? 'paper' : 'scan', summary: sum, shape, frames: results.length, total: N, dist, rejects, up, focal, warnings: warn,
     rounds: perRound && perRound.map(p => ({round: p.round, hand_length: p.sum.hand_length && +p.sum.hand_length.median.toFixed(1), hand_width: p.sum.hand_width && +p.sum.hand_width.median.toFixed(1)})),
     per: results.map(r => ({k: r.k, round: roundOf(r.k), slope: r.m._slope, deep: r.m._deep, d: +r.dist.toFixed(1), tilt: +r.tilt.toFixed(1), W: r.m.hand_width && +r.m.hand_width.toFixed(1), Wraw: r.m._hw_raw && +r.m._hw_raw.toFixed(1), sp: r.m._spread && +r.m._spread.toFixed(1),
       len: (r.lines.find(l => /^Len/.test(l[2])) || []).slice(0, 2).map(p => p.map(v => +v.toFixed(1))),     // crease (or wrist) point, fingertip (px)
       L: r.m.hand_length && +r.m.hand_length.toFixed(1), C: r.m._hl_crease && +r.m._hl_crease.toFixed(1), off: r.m._crease_off,
+      paper: r.paper && {rms: +r.paper.rms.toFixed(2), wide: +r.paper.wide.toFixed(1), corners: r.paper.corners.map(p => p.map(v => +v.toFixed(1)))},
       card: r.card && {d: +r.card.d.toFixed(1), tilt: +r.card.tilt.toFixed(1), rms: +r.card.rms.toFixed(2), corners: r.card.corners.map(p => p.map(v => +v.toFixed(2)))}, cands: (r.m._crease_cands || []).map(c => [+c.L.toFixed(1), +c.rel.toFixed(2), c.off]), hp: r.m.palm_thickness && +r.m.palm_thickness.toFixed(1)}))};
   if (leaned.length) window.__result.lean = {frames: leanFrames.length, measured: leaned.length, fingers: own ? own.measured : [], why};
   if (side) window.__result.shape = addSideShape(window.__result.shape || {}, side);

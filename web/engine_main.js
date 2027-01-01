@@ -44,6 +44,9 @@ async function scanFromFolder(base) {
 async function scanFromFrames(man, file) {
   $('out').style.display = 'none';
   if (man.kind === 'side') return sideFromFrames(man, file);          // finger thickness from the side (web/side.js)
+  // pictures with the phone leaning over the hand (Hand Match Dev from version 32): only for the fingers' thickness, never for a length or a width
+  const leanFrames = man.frames.filter(f => f.lean);
+  if (leanFrames.length) man = {...man, frames: man.frames.filter(f => !f.lean)};
   const up = man.palmUp !== false, W = man.image.w, H = man.image.h, dw = man.depth ? man.depth.w : 0, dh = man.depth ? man.depth.h : 0;
   const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
   const g = canvas.getContext('2d', {willReadFrequently: true});
@@ -149,8 +152,19 @@ async function scanFromFrames(man, file) {
   const usedFrames = results.filter(r => roundNos.includes(roundOf(r.k)));
   const sum = perRound ? combineRounds(perRound.map(p => p.sum)) : summarize(usedFrames, up, both), shape = fingerShape(usedFrames, sum);
   // the same person's side recording, kept by the app: measured finger thickness instead of the estimate
-  const side = window.webkit && window.webkit.messageHandlers ? await fetch('thickness.json').then(r => r.json()).catch(() => null) : null;
+  let side = window.webkit && window.webkit.messageHandlers ? await fetch('thickness.json').then(r => r.json()).catch(() => null) : null;
   middleSpots(sum, shape);
+  const leaned = [];
+  for (const [n, fr] of leanFrames.entries()) {
+    say(`วัดความอ้วนนิ้ว ${n + 1}/${leanFrames.length}`, 0.97 + 0.02 * n / leanFrames.length);
+    await grab(fr);
+    const mm = new Float32Array(await bin(fr.depth)).map(x => x * 1000), conf = fr.conf ? {w: dw, h: dh, data: new Uint8Array(await bin(fr.conf))} : null;
+    const r = measureFrame(g.getImageData(0, 0, W, H).data, W, H, {w: dw, h: dh, data: mm}, conf, fr.K, fr.lm, up, {lean: true});
+    if (r.reject) bump('เอียง: ' + r.reject); else { r.mask = r.height = null; leaned.push(r); }
+    await new Promise(res => setTimeout(res, 0));
+  }
+  const own = leaned.length ? leanSide(usedFrames, leaned, shape) : null;
+  if (own) side = {...own, ...(side && side.back ? {back: side.back} : {})};
   applySide(sum, side, shape);
   renderTable(sum);
   renderShape(shape);

@@ -12,6 +12,7 @@ Run it after every change to a file in web/ or mat/. It puts together, without c
   web/card.js         finds a card pressed on the palm: plane and scale without LiDAR
   web/handscan.js     palm, wrist and skin of the scanned hand, for the 3D hand
   web/side.js         finger thickness from a side recording
+  web/lean.js         finger thickness from the phone leaning over the flat hand
   web/engine_main.js  reads a scan saved by the app and posts the result to Swift
 The app loads this single file from its bundle (ResultView.swift), so the files are copied in, not linked.
 From hand3d.html it builds the app's page of the 3D hand, ios/HandMeasure/Engine/hand3d.html, in the same way, and from
@@ -51,7 +52,7 @@ css, out_html = read('web', 'style.css'), result_section(read('index.html'))
 js, main = read('web', 'measure.js'), read('web', 'engine_main.js')
 aruco = read('web', 'vendor', 'js-aruco2', 'cv.js').rstrip() + '\n' + read('web', 'vendor', 'js-aruco2', 'aruco.js').rstrip()
 mat = 'const MAT = ' + json.dumps(json.loads(read('mat', 'hm-mat-a4.json')), separators=(',', ':')) + ';\n' + read('web', 'mat.js')
-mat = mat.rstrip() + '\n\n' + read('web', 'card.js').rstrip() + '\n\n' + read('web', 'handscan.js').rstrip() + '\n\n' + read('web', 'side.js')
+mat = mat.rstrip() + '\n\n' + read('web', 'card.js').rstrip() + '\n\n' + read('web', 'handscan.js').rstrip() + '\n\n' + read('web', 'side.js').rstrip() + '\n\n' + read('web', 'lean.js')
 page = f'''<!DOCTYPE html>
 <html lang="th">
 <head>

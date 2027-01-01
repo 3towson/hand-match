@@ -37,6 +37,19 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     /// true (Hand Match Dev, from version 29.3): the outline follows the hand's edge in the picture itself (snugEdge). Hand Match keeps Vision's cut-out
     /// alone (handEdge) until the owner says so.
     let snug: Bool
+    /// true (Hand Match Dev, from version 32): after the rounds the hand stays where it is and the phone leans over it, once from the thumb's side and
+    /// once from the little finger's, for the thickness of the fingers (web/lean.js). Hand Match keeps the finger poses (FingerSideView) until the owner says so.
+    let leanAfter: Bool
+    static let leanFrames = 8                      // pictures from each side
+    /// Degrees beside the hand. Less than 30 says little about the thickness (an edge 0.5 mm off makes 2-4 mm of it at 20), and from over 50 the next finger hides more and more.
+    static let leanFrom = 33.0, leanTo = 54.0, leanAlong = 22.0
+    /// How a side of the hand is called on the screen: the hand lies palm up, fingers away from its owner.
+    static func sideName(_ side: Zone) -> String { side == .thumb ? "นิ้วโป้ง" : "นิ้วก้อย" }
+    @Published private(set) var leaning = false    // the rounds are done, the sides are being taken
+    @Published private(set) var leanSaved: [Zone: Int] = [:]
+    @Published private(set) var beside = 0.0       // degrees the phone is beside the hand now, + on the thumb's side
+    @Published private(set) var thumbRight = true  // the thumb is on the right of the screen
+    private var leanSkipped: [String: Int] = [:]   // why looked-at frames of this part were not kept, for manifest.json
     private var outline: [String: Any] = [:]       // which way the last outline came about and how long it took, for manifest.json
     @Published var round = 1                       // the placement being scanned
     @Published var roundSaved = 0                  // frames saved in this round
@@ -94,8 +107,9 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         .littleMCP, .littlePIP, .littleDIP, .littleTip,
     ]
 
-    init(palmUp: Bool, lifting: Bool = true, snug: Bool = false) {
+    init(palmUp: Bool, lifting: Bool = true, snug: Bool = false, lean: Bool = false) {
         self.palmUp = palmUp
+        self.leanAfter = lean && palmUp
         self.lifting = lifting
         self.snug = snug
         super.init()
@@ -157,6 +171,9 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         betweenRounds = false
         lifts = []
         skipped = [:]
+        leaning = false
+        leanSaved = [:]
+        leanSkipped = [:]
         tick.prepare()
         scanning = true
         message = "รอบ 1/\(ScanModel.rounds): ถือมือถือนิ่ง ๆ ตรงเหนือมือ ให้มืออยู่ในกรอบ"
@@ -197,6 +214,8 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         message = "กำลังบันทึก…"
         var extra: [String: Any] = ["lifts": lifts, "lifting": lifting]
         if snug { extra["outline"] = outline }
+        if leanAfter { extra["leaned"] = ["thumb": leanSaved[.thumb] ?? 0, "little": leanSaved[.little] ?? 0, "skipped": leanSkipped] as [String: Any] }
+        leaning = false
         w.finish(palmUp: palmUp, skipped: skipped, extra: extra) { [weak self] url in
             guard let self = self else { return }
             if let url = url {
@@ -600,7 +619,11 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
             canCapture = false
             skip("no hand")
             settling = []
-            if betweenRounds {
+            if leaning {
+                leanSkip("no hand")
+                message = "ไม่เห็นมือ ค่อย ๆ เอียง ให้เห็นทั้งมือในจอ"
+            }
+            else if betweenRounds {
                 makingTemplate = false
                 message = betweenMessage("ให้เห็นทั้งมือและข้อมือในจอ")
             }
@@ -634,6 +657,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         let guide = guidance(frame: frame, hand: hand, W: W, H: H)
         tilt = guide?.tilt ?? 0
         if let g = guide { lastZone = g.zone }
+        if leaning { lean(frame: frame, hand: hand, inside: inside, rightSide: rightSide, guide: guide); return }
         handReady = inside && wristInView && straight && rightSide && spreadOK
         canCapture = handReady && guide != nil && tilt < 8
         if makingTemplate && triedEdge && canCapture {             // this frame was looked at for the hand's edge
@@ -704,7 +728,13 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
             tick.impactOccurred()
         }
         if roundSaved >= ScanModel.straightFrames {
-            if round >= ScanModel.rounds { finish(); return }
+            if round >= ScanModel.rounds {
+                guard leanAfter else { finish(); return }
+                leaning = true
+                tick.impactOccurred(intensity: 1)
+                message = "ได้ความยาวกับความกว้างแล้ว วางมือไว้ที่เดิม แล้วเอียงมือถือไปดูนิ้วจากด้านข้าง"
+                return
+            }
             guard lifting else {                                    // straight on with the next round
                 round += 1
                 roundSaved = 0
@@ -733,7 +763,52 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     }
 
     private func skip(_ reason: String) {
-        if scanning && !betweenRounds { skipped[lastZone.key + ": " + reason, default: 0] += 1 }
+        if scanning && !betweenRounds && !leaning { skipped[lastZone.key + ": " + reason, default: 0] += 1 }
+    }
+
+    private func leanSkip(_ reason: String) { leanSkipped[reason, default: 0] += 1 }
+
+    /// The side still to be taken: the one the phone is at, as long as it is not done, else the thumb's first.
+    var leanSide: Zone {
+        let at: Zone = beside >= 0 ? .thumb : .little, other: Zone = at == .thumb ? .little : .thumb
+        if abs(beside) > 12 && (leanSaved[at] ?? 0) < ScanModel.leanFrames { return at }
+        if (leanSaved[.thumb] ?? 0) < ScanModel.leanFrames { return .thumb }
+        return (leanSaved[.little] ?? 0) < ScanModel.leanFrames ? .little : other
+    }
+
+    /// A look at the hand with the phone leaning over it. The hand lies as in the rounds; only the phone moves, so nothing here asks for a pose.
+    private func lean(frame: ARFrame, hand: [CGPoint], inside: Bool, rightSide: Bool, guide: Guide?) {
+        thumbRight = points[5].x > points[17].x
+        guard let g = guide else { leanSkip("no table"); message = "ขยับมือถือช้า ๆ ให้ระบบเห็นพื้นโต๊ะ"; return }
+        beside = g.beside
+        let side = leanSide, name = ScanModel.sideName(side), way = (side == .thumb) == thumbRight ? "ขวา" : "ซ้าย"
+        let at = side == .thumb ? g.beside : -g.beside
+        guard inside else { leanSkip("hand out of view"); message = "ให้เห็นทั้งมือในจอ เอียงแล้วหันกล้องกลับมาที่มือ"; return }
+        guard rightSide else { leanSkip("wrong side up"); message = "วางมือหงายไว้ที่เดิม ขยับแค่มือถือ"; return }
+        guard at >= ScanModel.leanFrom else {
+            leanSkip("on the way")
+            message = "มือวางนิ่งไว้ เลื่อนมือถือไปทาง\(way) (ฝั่ง\(name)) แล้วเอียงกลับมามองมือ ให้เข็มถึงแถบเขียว"
+            return
+        }
+        guard at <= ScanModel.leanTo else { leanSkip("too low"); message = "เอียงมากไป ยกมือถือขึ้นอีกนิด"; return }
+        guard abs(g.along) <= ScanModel.leanAlong else {
+            leanSkip("from the front")
+            message = g.along > 0 ? "เลื่อนมือถือเข้าหาตัวอีกนิด ให้อยู่ข้างมือพอดี" : "เลื่อนมือถือไปทางปลายนิ้วอีกนิด ให้อยู่ข้างมือพอดี"
+            return
+        }
+        guard case .normal = frame.camera.trackingState else { leanSkip("phone moving fast"); message = "ขยับมือถือช้าลง"; return }
+        if let w = writer, w.inFlight < 2, frame.timestamp - lastSaveTime > 0.25 {
+            var extra = seenLight
+            extra["lean"] = side.key
+            extra["beside"] = g.beside
+            if w.add(frame: frame, hand: hand, round: ScanModel.rounds + 1, extra: extra) {
+                leanSaved[side, default: 0] += 1
+                lastSaveTime = frame.timestamp
+                tick.impactOccurred()
+            }
+        }
+        if [Zone.thumb, .little].allSatisfy({ (leanSaved[$0] ?? 0) >= ScanModel.leanFrames }) { finish(); return }
+        message = (leanSaved[side] ?? 0) < ScanModel.leanFrames ? "ดีแล้ว ถือนิ่ง ๆ" : "ฝั่ง\(name)เสร็จ ไปอีกฝั่งต่อ มือวางไว้ที่เดิม"
     }
 
     /// The hand on screen against the outline: size ratio (the spread of the hand points follows the phone's distance
@@ -760,7 +835,8 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         return nil
     }
 
-    struct Guide { let tilt: Double; let zone: Zone }
+    /// beside: degrees from straight above the hand to its side, + on the thumb's; along: the same towards the fingertips.
+    struct Guide { let tilt: Double; let zone: Zone; let beside: Double; let along: Double }
 
     /// Camera position relative to the hand on the table, from ARKit raycasts onto the table plane.
     private func guidance(frame: ARFrame, hand: [CGPoint], W: CGFloat, H: CGFloat) -> Guide? {
@@ -796,7 +872,8 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
             else if phi < -45 && phi > -135 { raw = .little }
             else { raw = .wrist }
         }
-        return Guide(tilt: tilt, zone: raw)
+        let degrees = 180 / Double.pi
+        return Guide(tilt: tilt, zone: raw, beside: Double(atan2(simd_dot(hvec, s), height)) * degrees, along: Double(atan2(simd_dot(hvec, u), height)) * degrees)
     }
 
     /// Height (metres) of the palm surface above the table: depth at the palm centre against ARKit's estimate of

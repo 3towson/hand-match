@@ -113,8 +113,8 @@ struct ScanView: View {
     @Environment(\.dismiss) private var dismiss
     private let onDone: ((URL) -> Void)?                // Hand Match goes its own way from here (MeasureView); without it the result opens
 
-    init(palmUp: Bool, lifting: Bool = true, snug: Bool = false, onDone: ((URL) -> Void)? = nil) {
-        _model = StateObject(wrappedValue: ScanModel(palmUp: palmUp, lifting: lifting, snug: snug))
+    init(palmUp: Bool, lifting: Bool = true, snug: Bool = false, lean: Bool = false, onDone: ((URL) -> Void)? = nil) {
+        _model = StateObject(wrappedValue: ScanModel(palmUp: palmUp, lifting: lifting, snug: snug, lean: lean))
         self.onDone = onDone
     }
 
@@ -122,11 +122,18 @@ struct ScanView: View {
         ZStack {
             ARCameraView(session: model.session) { size in model.viewportSize = size }
                 .ignoresSafeArea()
-            HandGuide(points: model.template, edge: model.templateEdge, fits: model.handFits, dim: !model.scanning || model.betweenRounds)
-                .ignoresSafeArea()
+            if !model.leaning {                                 // it is the hand as seen from above
+                HandGuide(points: model.template, edge: model.templateEdge, fits: model.handFits, dim: !model.scanning || model.betweenRounds)
+                    .ignoresSafeArea()
+            }
             HandOverlay(points: model.points).ignoresSafeArea()
             VStack(spacing: 10) {
                 hud
+                if model.leaning {
+                    LeanGauge(beside: model.beside, thumbRight: model.thumbRight, thumb: model.leanSaved[.thumb] ?? 0, little: model.leanSaved[.little] ?? 0)
+                        .frame(height: 130)
+                        .allowsHitTesting(false)
+                }
                 Spacer()
                 HStack(alignment: .bottom) {
                     controls
@@ -169,9 +176,15 @@ struct ScanView: View {
                     Text(String(format: "เอียง %.0f°", model.tilt))
                     Text("·")
                 }
-                Text("รอบ \(model.round)/\(ScanModel.rounds)")
-                Text("·")
-                Text("\(model.roundSaved)/\(ScanModel.straightFrames) ภาพ")
+                if model.leaning {
+                    Text("ความอ้วนนิ้ว ฝั่ง\(ScanModel.sideName(model.leanSide))")
+                    Text("·")
+                    Text("\(model.leanSaved[model.leanSide] ?? 0)/\(ScanModel.leanFrames) ภาพ")
+                } else {
+                    Text("รอบ \(model.round)/\(ScanModel.rounds)")
+                    Text("·")
+                    Text("\(model.roundSaved)/\(ScanModel.straightFrames) ภาพ")
+                }
                 if onDone == nil {
                     Text("·")
                     Text(model.palmUp ? "หงายมือ" : "คว่ำมือ")
@@ -234,7 +247,7 @@ struct ScanView: View {
                 Button {
                     model.finish()
                 } label: {
-                    Text("เสร็จ (\(model.saved))").frame(maxWidth: .infinity)
+                    Text(model.leaning ? "ข้าม ดูผลเลย" : "เสร็จ (\(model.saved))").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(model.saved < 8)
@@ -267,5 +280,45 @@ struct ScanView: View {
         .frame(width: 150)
         .frame(maxWidth: .infinity, alignment: .leading)
         .controlSize(.large)
+    }
+}
+
+/// Where the phone is beside the hand, as seen from the fingertips' end: the hand in the middle, the needle where the phone is, and the two green stretches it has to reach. A side that
+/// is done has a tick.
+struct LeanGauge: View {
+    let beside: Double              // degrees, + on the thumb's side
+    let thumbRight: Bool
+    let thumb: Int
+    let little: Int
+
+    var body: some View {
+        Canvas { ctx, size in
+            let foot = CGPoint(x: size.width / 2, y: size.height - 14), r = min(size.width / 2 - 30, size.height - 34)
+            func at(_ degrees: Double, _ r: CGFloat) -> CGPoint {
+                CGPoint(x: foot.x + r * CGFloat(sin(degrees * .pi / 180)), y: foot.y - r * CGFloat(cos(degrees * .pi / 180)))
+            }
+            func arc(_ a: Double, _ b: Double) -> Path {
+                var p = Path()
+                p.move(to: at(a, r))
+                for k in 1...24 { p.addLine(to: at(a + (b - a) * Double(k) / 24, r)) }
+                return p
+            }
+            ctx.stroke(arc(-75, 75), with: .color(.white.opacity(0.5)), style: StrokeStyle(lineWidth: 6, lineCap: .round))
+            for right in [true, false] {
+                let isThumb = right == thumbRight, done = (isThumb ? thumb : little) >= ScanModel.leanFrames, sign: Double = right ? 1 : -1
+                ctx.stroke(arc(sign * ScanModel.leanFrom, sign * ScanModel.leanTo), with: .color(done ? .gray : .green), style: StrokeStyle(lineWidth: 16, lineCap: .butt))
+                let name = ScanModel.sideName(isThumb ? .thumb : .little)
+                ctx.draw(Text(done ? "✓ " + name : name).font(.caption.bold()).foregroundColor(.white), at: at(sign * 66, r + 4), anchor: right ? .leading : .trailing)
+            }
+            let needle = max(-75, min(75, thumbRight ? beside : -beside))
+            var line = Path()
+            line.move(to: foot)
+            line.addLine(to: at(needle, r + 8))
+            ctx.stroke(line, with: .color(.yellow), style: StrokeStyle(lineWidth: 5, lineCap: .round))
+            ctx.fill(Path(roundedRect: CGRect(x: foot.x - 34, y: foot.y - 8, width: 68, height: 16), cornerRadius: 8), with: .color(Color(red: 0.93, green: 0.74, blue: 0.62)))
+        }
+        .background(.black.opacity(0.45))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .accessibilityHidden(true)
     }
 }

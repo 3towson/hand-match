@@ -72,7 +72,7 @@ enum ScanStore {
               manifest["palmUp"] as? Bool ?? false, let frames = manifest["frames"] as? [[String: Any]] else { return [] }
         var rounds: [Int: [[String: Any]]] = [:]
         for f in frames {
-            guard let round = f["round"] as? Int, f["depth"] is String, f["jpg"] is String, (f["lm"] as? [Any])?.count == 21 else { continue }
+            guard f["lean"] == nil, let round = f["round"] as? Int, f["depth"] is String, f["jpg"] is String, (f["lm"] as? [Any])?.count == 21 else { continue }
             rounds[round, default: []].append(f)
         }
         rounds = rounds.filter { $0.value.count >= 6 }

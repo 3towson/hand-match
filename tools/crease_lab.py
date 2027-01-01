@@ -2,7 +2,10 @@
 
     python tools/crease_lab.py dump                    # every scan under scans/ (as tools/compare_scans.py finds them); 2-4 minutes
     python tools/crease_lab.py dump --engine <commit> scans/<folder> ...
+    python tools/crease_lab.py dump --add scans/<folder>          # only these, next to what is kept already
+    python tools/crease_lab.py show <scan name> ...               # these scans, round by round: every line of the wrist, which one counts and why; a picture of each wrist
     python tools/crease_lab.py try [--short] [--engine <commit>]  # which line each round gives by several rules, from what dump kept; under a minute
+    python tools/crease_lab.py first [--engine <commit>]          # rules that take the line nearest the palm of those where the crease should be, against the rule as it is
 
 dump runs the app's page on the scans and writes scans/_lab/<scan>.json: per frame what findCrease saw (_crease_profile, _crease_wide, _crease_sides, the lines
 it offers), the other sizes and the tracked points, and per round one picture of the wrist from above (the mean of the frames, brightness only, 0.5 mm a
@@ -89,7 +92,7 @@ def open_page(commit):
     return page.replace(a, a.replace('{\n', '')).replace(z, z.replace('}\n', ''))
 
 
-def dump(tops, commit, jobs):
+def dump(tops, commit, jobs, add=False):
     page = open_page(commit)
     seen, scans = set(), []
     for s in [os.path.abspath(s) for top in (tops or [os.path.join(ROOT, 'scans')]) for s in find(top, bool(tops))]:
@@ -99,6 +102,11 @@ def dump(tops, commit, jobs):
     os.makedirs(LAB, exist_ok=True)
     print(f'{len(scans)} scans, {n} browsers', flush=True)
     every = {}
+    if add:
+        for f in sorted(os.listdir(LAB)):
+            if f.endswith('.json'):
+                every[f[:-5]] = json.load(open(os.path.join(LAB, f), encoding='utf-8'))
+        print(f'{len(every)} kept already')
     with ProcessPoolExecutor(n) as ex:
         for part in ex.map(run, [(scans[i::n], page) for i in range(n)]):
             for scan, data in part:
@@ -127,12 +135,15 @@ LOOK = '''s => { const val = (v, f) => v.map(x => x == null ? NaN : x / f), roun
   for (const f of s.frames) { if (!f.L) continue; const L = val(f.L, 100), d = val(f.d, 1e5);
     const m = {...f.num, _crease_profile: L.map((x, i) => [x, d[i]]), _crease_wide: f.wide && f.wide.map(w => w && val(w, 1e5)), _crease_sides: f.sides && f.sides.map(q => val(q, 100)), _crease_cands: f.cands.map(c => ({L: c[0], rel: c[1], off: c[2]})), _cover: f.num._cover ?? null};
     (rounds[f.round] = rounds[f.round] || []).push({tilt: f.tilt, m}); }
-  const look = all => { const straight = all.filter(r => r.tilt < 10), ms = (straight.length >= 5 ? straight : all).map(r => r.m), mid = k => { const v = ms.map(m => m[k]).filter(x => x > 0); return v.length ? median(v) : null; };
+  const look = (all, n) => { const straight = all.filter(r => r.tilt < 10), ms = (straight.length >= 5 ? straight : all).map(r => r.m), mid = k => { const v = ms.map(m => m[k]).filter(x => x > 0); return v.length ? median(v) : null; };
     const c = votedCrease(ms), hc = ms.filter(m => m._hl_crease > 0), voted = c && hc.length >= Math.max(3, 0.4 * ms.length) ? median(c.map(x => x.L)) : null, use = ms.filter(m => m._crease_wide && m._crease_sides);
-    return {n: ms.length, seen: hc.length, cover: ms.some(m => m._cover != null), voted, averaged: averagedCrease(ms.map(m => m._crease_profile)), bent: bentCrease(ms), strip: averagedLines(ms.map(m => m._crease_profile)).map(p => [p.L, p.d, p.clear]),
+    const line = darkestLine(ms), strip = voted ?? averagedCrease(ms.map(m => m._crease_profile)), fold = (s.folds || {})[n] || s.fold, width = (s.widths || {})[n] || s.size, place = creasePlace(ms, fold, width);
+    // the line that counts in a scan without a lift, as summarize has it
+    const counts = !line || place == null ? strip : strip == null ? (Math.abs(line.L - place) <= BENT.near ? line.L : null) : Math.abs(line.L - strip) > 4 && Math.abs(line.L - place) < Math.abs(strip - place) ? line.L : strip;
+    return {counts, dark: line && line.L, place, size: fold > 0 && width > 0 ? CREASE_BY_SIZE * Math.sqrt(fold * width) : null, offers: ms.map(m => (m._crease_cands || []).map(c => [c.L, c.rel])), n: ms.length, seen: hc.length, cover: ms.some(m => m._cover != null), voted, averaged: averagedCrease(ms.map(m => m._crease_profile)), bent: bentCrease(ms), strip: averagedLines(ms.map(m => m._crease_profile)).map(p => [p.L, p.d, p.clear]),
       wide: use.length >= 5 ? bentLines(use).map(p => [p.L, p.d]) : [], outline: use.length ? outlineCrease(use.map(m => m._crease_sides)) : null, sides: sidesAt(use.map(m => m._crease_sides)), width: mid('hand_width'), middle: mid('middle_length'), index: mid('index_length'), ring: mid('ring_length'), wrist: mid('hand_length'), fw: mid('middle_width'),
       from: Math.min(...ms.flatMap(m => m._crease_profile.map(p => p[0]))), to: Math.max(...ms.flatMap(m => m._crease_profile.map(p => p[0])))}; };
-  return {rounds: Object.fromEntries(Object.entries(rounds).map(([n, r]) => [n, look(r)])), all: Object.keys(rounds).length > 1 ? look(Object.values(rounds).flat()) : null}; }'''
+  return {rounds: Object.fromEntries(Object.entries(rounds).map(([n, r]) => [n, look(r, n)])), all: Object.keys(rounds).length > 1 ? look(Object.values(rounds).flat()) : null}; }'''
 # where the arm is so much wider than at its narrowest, both sides together and each alone: [[share, mm from the fingertip by both, by one side, by the other], ...], and the narrowest places
 SIDES = '''window.sidesAt = frames => { if (!frames.length) return null; const from = Math.ceil(Math.min(...frames.map(f => f[0][0]))), to = Math.max(...frames.map(f => f[f.length - 1][0])), x = []; for (let L = from; L < to; L++) x.push(L);
   const at = (f, L, k) => { const i = f.findIndex(p => p[0] >= L); if (i < 0 || !i && f[0][0] > L) return NaN; if (f[i][0] === L) return f[i][k]; const t = (L - f[i - 1][0]) / (f[i][0] - f[i - 1][0]); return f[i - 1][k] * (1 - t) + f[i][k] * t; };
@@ -143,12 +154,11 @@ SIDES = '''window.sidesAt = frames => { if (!frames.length) return null; const f
   return out; }'''
 
 
-def rules(commit, short):
-    import math
-    import numpy as np
+def rounds(commit):
+    """what every kept round shows, by the engine's own functions: [{scan, round, hand, ...}], one per round and one ('all') for all frames of a scan; and the kept scans"""
     from playwright.sync_api import sync_playwright
     page, every = open_page(commit), json.load(gzip.open(LAB + '.json.gz', 'rt', encoding='utf-8'))
-    rows = []                                                      # one per round
+    rows = []
     with sync_playwright() as p:
         exe, port = os.environ.get('CHROME'), serve()
         b = p.chromium.launch(executable_path=exe) if exe else p.chromium.launch()
@@ -160,8 +170,9 @@ def rules(commit, short):
         for name, s in sorted(every.items()):
             if 'error' in s or not s.get('up') or not s['frames']:
                 continue
-            got = pg.evaluate(LOOK, {'frames': s['frames']})
-            fold = (s['summary'].get('middle_fold') or {})
+            fold, keys = s['summary'].get('middle_fold') or {}, sorted({f['round'] for f in s['frames'] if f['L'] and f['round'] is not None})
+            per = lambda k: {str(r): (s['summary'].get(k) or {}).get('rounds', [])[i] for i, r in enumerate(keys)} if len((s['summary'].get(k) or {}).get('rounds') or []) == len(keys) else {}
+            got = pg.evaluate(LOOK, {'frames': s['frames'], 'folds': per('middle_fold'), 'widths': per('hand_width'), 'fold': fold.get('mm'), 'size': (s['summary'].get('hand_width') or {}).get('mm')})
             extra = s['summary']['hand_length']['mm'] - s['flat'] if s['summary'].get('hand_length') and s.get('flat') else None
             lifted = bool(s.get('lifts'))
             n = len(got['rounds'])
@@ -169,6 +180,13 @@ def rules(commit, short):
                 r.update(scan=name, round=k, hand=s['person'] or name, known=bool(s['person']), lifted=lifted, tape=(s['owner'] or [None])[0], extra=extra, fold=(fold['rounds'][i] if k != 'all' and fold.get('rounds') and len(fold['rounds']) == n else fold.get('mm')))
                 rows.append(r)
         b.close()
+    return rows, every
+
+
+def rules(commit, short):
+    import math
+    import numpy as np
+    rows, _ = rounds(commit)
     now = lambda r: r['voted'] if r['voted'] is not None else r['averaged']
     one = [r for r in rows if r['round'] != 'all' and r['n'] >= 5]
     usual = {}
@@ -347,13 +365,126 @@ def rules(commit, short):
         print(f'   {name:36s} {len(pooled)} scans: none {len(pooled) - len(d)}, over 4 off {sum(abs(x) > 4 for x in d)}')
 
 
+def show(names, commit):
+    """scans round by round. All places are mm from the line that counts, + towards the arm; nothing is a size"""
+    import numpy as np
+    from PIL import Image, ImageDraw
+    rows, every = rounds(commit)
+    usual = {}
+    for r in rows:
+        if r['round'] != 'all' and r['known'] and r['counts'] is not None and r['scan'] not in names:
+            usual.setdefault(r['hand'], []).append(r['counts'])
+    for name in names:
+        s, mine = every[name], [r for r in rows if r['scan'] == name]
+        print(f"\n{name}, app {s.get('app')}, {mine[0]['hand'] if mine and mine[0]['known'] else 'no name'}: {len(mine)} rows" if mine else f'\n{name}: {s.get("error", "no frames")}')
+        for r in mine:
+            c = r['counts'] if r['counts'] is not None else r['place']
+            if c is None:
+                print(f"   #{r['round']}: no line and no place"); continue
+            off, v = lambda x: '   -' if x is None else f'{x - c:+.1f}', usual.get(r['hand'])
+            print(f"   #{r['round']}: {'NO LINE, all from the place' if r['counts'] is None else 'counts'}; {r['seen']}/{r['n']} frames with a line{', something worn' if r['cover'] else ''}; that hand's usual line {off(float(np.median(v)) if v else None)}"
+                  f" | vote {off(r['voted'])} average {off(r['averaged'])} darkest over the wrist {off(r['dark'])} | place {off(r['place'])}: outline {off(r['outline'])} size {off(r['size'])} tracked wrist {off(r['wrist'])}")
+            for what in ('strip', 'wide'):
+                lines = [(q[0], q[1]) for q in r[what]]
+                top = max((d for _, d in lines), default=1)
+                print(f"       {what:5s} " + ' '.join(f'{L - c:+.1f}({d / top:.2f})' for L, d in lines if d >= 0.25 * top) + f'   darkest {top * 1000:.1f}')
+            by = {}
+            for o in r['offers']:
+                for L, rel in o:
+                    by.setdefault(round((L - c) / 2) * 2, []).append(rel)
+            print('       offers of the frames (place: frames, usual share of the darkest): ' + ' '.join(f'{k:+d}: {len(x)}, {np.median(x):.2f};' for k, x in sorted(by.items()) if len(x) >= 2))
+            pic = (s.get('pictures') or {}).get(str(r['round']))
+            if pic:
+                a = np.array([[np.nan if x is None else x / 10 for x in row] for row in pic['rows']], float)
+                k = 28                                             # against the mean of 14 mm each way, so that a faint line shows in the shade too
+                mean = np.array([np.nanmean(a[max(0, i - k):i + k + 1], axis=0) if np.isfinite(a[max(0, i - k):i + k + 1]).any() else np.full(a.shape[1], np.nan) for i in range(len(a))])
+                d = np.nan_to_num((a - mean) / (mean + 16) * 1100 + 150, nan=0).clip(0, 255).astype('uint8')
+                im = Image.fromarray(d).resize((a.shape[1] * 10, len(a) * 5), Image.BICUBIC).convert('RGB')
+                big = Image.new('RGB', (im.width + 190, im.height), 'white'); big.paste(im, (0, 0)); g = ImageDraw.Draw(big)
+                for j, (label, L, colour) in enumerate((('counts', r['counts'], 'red'), ('vote', r['voted'], 'green'), ('darkest', r['dark'], 'blue'), ('place', r['place'], 'orange'), ('usual', float(np.median(v)) if v else None, 'black'))):
+                    if L is not None:
+                        y = (L - pic['from']) / pic['step'] * 5
+                        g.line([(im.width, y), (im.width + 12 + 34 * j, y)], fill=colour, width=3); g.text((im.width + 14 + 34 * j, y - 6), label, fill=colour)
+                out = os.path.join(LAB, f"{name}_{r['round']}.png"); big.save(out)
+                print(f'       picture (fingers at the top, 10 pixels a mm): {os.path.relpath(out, ROOT)}')
+
+
+def first(commit):
+    """the line nearest the palm of those near the place where the crease should be and dark enough against the darkest of the wrist, against the rule as it is"""
+    import numpy as np
+    rows, _ = rounds(commit)
+    one = [r for r in rows if r['round'] != 'all' and r['n'] >= 5 and not r['cover'] and r['place'] is not None]
+    usual = {}
+    for r in one:
+        if r['counts'] is not None:
+            usual.setdefault(r['hand'], []).append(r['counts'])
+    usual = {h: float(np.median(v)) for h, v in usual.items()}
+    one = [r for r in one if r['hand'] in usual]
+    print(f'{len(one)} rounds of {len({r["scan"] for r in one})} scans, {len({r["hand"] for r in one if r["known"]})} hands with a name')
+    print('\nwhere other lines lie (wide), mm from the line that counts, + towards the arm: rounds, usual darkness against it')
+    for a in range(-20, 22, 2):
+        v = [d / max(e for M, e, *_ in r['wide'] if abs(M - r['counts']) <= 2) for r in one if r['counts'] is not None and any(abs(M - r['counts']) <= 2 for M, *_ in r['wide']) for L, d, *_ in r['wide'] if a <= L - r['counts'] < a + 2 and abs(L - r['counts']) > 2]
+        if v:
+            print(f'   {a:+3d} to {a + 2:+3d}: {len(v):4d}  {np.median(v):.2f} (largest {max(v):.2f})')
+    def rule(what, ahead, back, share, least):
+        def f(r):
+            near = [(L, d) for L, d, *_ in r[what] if r['place'] - ahead <= L <= r['place'] + back and d >= least]
+            near = [L for L, d in near if d >= share * max(e for _, e, *_ in r[what])]      # against the darkest of the whole wrist
+            return min(near) if near else r['counts']
+        return f
+    def nearest(what, reach, share, least):
+        # nearest to the place, of the lines at most `reach` from it and at least `share` as dark as the darkest of the whole wrist
+        def f(r):
+            near = [(L, d) for L, d, *_ in r[what] if abs(L - r['place']) <= reach and d >= least]
+            near = [L for L, d in near if d >= share * max(e for _, e, *_ in r[what])]
+            return min(near, key=lambda L: abs(L - r['place'])) if near else r['counts']
+        return f
+    def weighed(what, sigma, least):
+        # darkness and place together
+        def f(r):
+            near = [(L, d * np.exp(-0.5 * ((L - r['place']) / sigma) ** 2)) for L, d, *_ in r[what] if abs(L - r['place']) <= 2.5 * sigma and d >= least]
+            return max(near, key=lambda q: q[1])[0] if near else r['counts']
+        return f
+    def line(name, f, more=False):
+        x = [(f(r), r) for r in one]
+        d = [(v - usual[r['hand']], r) for v, r in x if v is not None]
+        moved = [(v - r['counts'], r) for v, r in x if v is not None and r['counts'] is not None and abs(v - r['counts']) > 2]
+        print(f"   {name:44s} none {len(x) - len(d):3d}  over 4 from the usual line {sum(abs(e) > 4 for e, _ in d):3d}  moved over 2: {len(moved):3d} ({sum(e < 0 for e, _ in moved)} to the palm, {len({r['scan'] for _, r in moved})} scans)")
+        if more:
+            for e, r in moved:
+                print(f"        {r['scan']} #{r['round']} {r['hand'] if r['known'] else '-'}: {e:+.1f}, then {r['counts'] + e - usual[r['hand']]:+.1f} from the usual line (was {r['counts'] - usual[r['hand']]:+.1f})")
+    print('\nrules, each round alone')
+    line('as it is', lambda r: r['counts'])
+    for what, least in (('strip', 0.004), ('wide', 0.005)):
+        for ahead in (4, 6, 8):
+            for back in (4, 6, 8):
+                for share in (0.35, 0.5, 0.65, 0.8):
+                    line(f'{what}, {ahead} before to {back} after, share {share}', rule(what, ahead, back, share, least))
+    for what, least in (('strip', 0.004), ('wide', 0.005)):
+        for share in (0.35, 0.5, 0.65, 0.8):
+            line(f'{what}, nearest the place, share {share}', nearest(what, 10, share, least))
+        for sigma in (3, 4, 5, 6):
+            line(f'{what}, darkness and place, sigma {sigma}', weighed(what, sigma, least))
+    print('\nwhat moves with the middle one of each')
+    line('wide, nearest the place, share 0.5', nearest('wide', 10, 0.5, 0.005), True)
+    line('wide, darkness and place, sigma 4', weighed('wide', 4, 0.005), True)
+    line('strip, 6 before to 6 after, share 0.5', rule('strip', 6, 6, 0.5, 0.004), True)
+    line('wide, 6 before to 6 after, share 0.5', rule('wide', 6, 6, 0.5, 0.005), True)
+
+
 if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8')
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('what', choices=['dump', 'try'])
+    ap.add_argument('what', choices=['dump', 'show', 'try', 'first'])
     ap.add_argument('scans', nargs='*')
     ap.add_argument('--engine', help='a git version instead of the working copy')
+    ap.add_argument('--add', action='store_true', help='dump: keep the scans that are kept already')
     ap.add_argument('--short', action='store_true', help='try: without the long table of rules (5) and what comes after it')
     ap.add_argument('--jobs', type=int, default=min(8, max(1, (os.cpu_count() or 2) // 2)))
     a = ap.parse_args()
-    dump(a.scans, a.engine, a.jobs) if a.what == 'dump' else rules(a.engine, a.short)
+    if a.what == 'dump':
+        dump(a.scans, a.engine, a.jobs, a.add)
+    elif a.what == 'show':
+        show([os.path.basename(x.replace('\\', '/').rstrip('/')) for x in a.scans], a.engine)
+    else:
+        first(a.engine) if a.what == 'first' else rules(a.engine, a.short)

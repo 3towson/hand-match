@@ -18,6 +18,7 @@ struct ErrorsView: View {
             }
             ForEach(["hand_length", "hand_width", "index_fold", "middle_fold", "ring_fold", "little_fold"], id: \.self) { key in
                 part(key)
+                part(key, paper: true)
             }
             if !rows.isEmpty {
                 Text("นิ้วโป้ง: แอปยังไม่วัดถึงเส้นพับ ค่าที่วัดจริงกรอกเก็บไว้ได้")
@@ -46,8 +47,8 @@ struct ErrorsView: View {
     private var older: Int { Set(rows.filter { $0.version != AppVersion.now }.map { $0.scan }).count }
 
     @ViewBuilder
-    private func part(_ key: String) -> some View {
-        let these = rows.filter { $0.key == key }
+    private func part(_ key: String, paper: Bool = false) -> some View {
+        let these = rows.filter { $0.key == key && $0.paper == paper }
         let people = Array(Set(these.map { $0.person })).sorted()
         if !these.isEmpty {
             Section {
@@ -57,7 +58,7 @@ struct ErrorsView: View {
                     line("\(person) (\(own.count) สแกน)", own, bold: false)
                 }
             } header: {
-                Text(People.label(key))
+                Text(People.label(key) + (paper ? " · วัดบนกระดาษ A4" : ""))
             } footer: {
                 Text("คลาด = ค่าจากแอป ลบ ค่าที่วัดจริง · % เทียบกับค่าที่วัดจริง · เฉลี่ยจากทุกสแกน ควรสแกนคนละจำนวนเท่ากัน")
             }

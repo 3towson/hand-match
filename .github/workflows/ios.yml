@@ -61,3 +61,23 @@ jobs:
           name: HandMatch-ipa
           path: ios/HandMatch.ipa
           retention-days: 30
+
+  # ios/HandMeasureTests on a simulator. Apart from the build, so that nobody waits for it to get the app file.
+  test:
+    runs-on: macos-15-intel
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: brew install xcodegen && mkdir -p Support && xcodegen generate
+
+      - name: Test on a simulator
+        working-directory: ios
+        run: |
+          set -o pipefail
+          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print([d['udid'] for v in json.load(sys.stdin)['devices'].values() for d in v if d['name'].startswith('iPhone')][-1])")
+          xcodebuild -project HandMeasure.xcodeproj -scheme HandMeasure -destination "id=$ID" -derivedDataPath build-test \
+            test > test.log 2>&1 || { grep -E "error:|failed|fatal" test.log | sort -u | head -60; tail -60 test.log; exit 1; }
+          grep -E "Test Case|Executed" test.log

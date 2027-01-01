@@ -51,6 +51,11 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     @Published private(set) var thumbRight = true  // the thumb is on the right of the screen
     private var leanSkipped: [String: Int] = [:]   // why looked-at frames of this part were not kept, for manifest.json
     private var outline: [String: Any] = [:]       // which way the last outline came about and how long it took, for manifest.json
+    /// On a sheet of A4 (from version 30.1) the outline lies on the table, not on the screen: template and templateEdge are these points of the world as
+    /// the camera sees them now (showPinned). Fixed to the screen it was up to 8% of the hand off during a round, with the phone in a hand; so 1.7%
+    /// (five scans of the iPhone XR, ARKit's own camera positions). `taken`: the hand on screen when it was made, which says how far the phone is.
+    private var pinned: (points: [simd_float3], edge: [simd_float3], taken: [CGPoint])?
+    private var lastPin = 0.0
     @Published var round = 1                       // the placement being scanned
     @Published var roundSaved = 0                  // frames saved in this round
     @Published var betweenRounds = false           // a round is done: waiting for the hand to be put down again
@@ -134,6 +139,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
 
     func run() {
         guard supported else { message = Paper.cannotScan; return }
+        if pinned != nil { clearTemplate() }                       // the world starts anew: nothing says where the old outline lies in it
         let config = ARWorldTrackingConfiguration()
         if Paper.mode { forgetPaper() } else { config.frameSemantics = [.sceneDepth] }
         config.planeDetection = [.horizontal]
@@ -171,6 +177,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     func clearTemplate() {
         template = nil
         templateEdge = nil
+        pinned = nil
         makingTemplate = false
         handFits = false
     }
@@ -248,6 +255,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
 
     func session(_ session: ARSession, didUpdate frame: ARFrame) {
         let t = frame.timestamp
+        showPinned(frame)
         guard !busy, t - lastTime >= 0.12, viewportSize.width > 0 else { return }
         busy = true
         lastTime = t
@@ -694,10 +702,11 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         if makingTemplate && triedEdge && canCapture {             // this frame was looked at for the hand's edge
             template = points
             templateEdge = edge?.map(toView)
+            pin(frame, hand, edge)
             makingTemplate = false
         }
         let noTable = Paper.mode ? "ก้มกล้องลง ถือให้ตรงเหนือมือ" : "ส่ายมือถือช้า ๆ ให้ระบบเห็นพื้นโต๊ะ"
-        let outlineHint = template.flatMap { ScanModel.fitHint(ScanModel.fit(points, $0)) }
+        let outlineHint: String? = template == nil ? nil : self.outlineHint(frame, W: W, H: H, display: display)
         handFits = template != nil && outlineHint == nil
 
         // what keeps a scan or its next round from starting, worst first
@@ -876,6 +885,19 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         return nil
     }
 
+    /// What to do so the hand fits the outline. One that lies on the table stays with the hand as the phone moves: the phone's distance is then told by
+    /// the hand's size on screen when the outline was made, and a hand beside the outline has moved on the sheet. (Both as of this frame: the
+    /// outline on screen is already ahead of it.)
+    private func outlineHint(_ frame: ARFrame, W: CGFloat, H: CGFloat, display: CGAffineTransform) -> String? {
+        guard let pinned = pinned else { return template.flatMap { ScanModel.fitHint(ScanModel.fit(points, $0)) } }
+        let scale = ScanModel.fit(points, pinned.taken).scale
+        if scale > 1.15 { return "มือถือใกล้ไป ยกขึ้นอีกนิด" }
+        if scale < 0.85 { return "มือถือไกลไป ลดลงอีกนิด" }
+        let lies = onScreen(pinned.points, frame, W: W, H: H, display: display)
+        if ScanModel.tracked(frame) && ScanModel.fit(points, lies).offset > 0.08 { return "มือเลื่อนออกจากกรอบ วางมือกลับให้ตรงกรอบ" }
+        return nil
+    }
+
     /// beside: degrees from straight above the hand to its side, + on the thumb's; along: the same towards the fingertips.
     struct Guide { let tilt: Double; let zone: Zone; let beside: Double; let along: Double }
 
@@ -1006,8 +1028,14 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
                 self.corners = found
             }
         }
+        let seen = onScreen(corners, frame, W: W, H: H, display: display)
+        sheet = seen.count == 4 ? seen : []
+    }
+
+    /// Points of the world as the camera sees them in this frame, in view coordinates; those behind the camera are left out.
+    private func onScreen(_ world: [simd_float3], _ frame: ARFrame, W: CGFloat, H: CGFloat, display: CGAffineTransform) -> [CGPoint] {
         let k = frame.camera.intrinsics, toCamera = frame.camera.transform.inverse, view = viewportSize
-        let seen: [CGPoint] = corners.compactMap { (p: simd_float3) -> CGPoint? in
+        return world.compactMap { (p: simd_float3) -> CGPoint? in
             let c = toCamera * simd_float4(p.x, p.y, p.z, 1)
             let z = -c.z
             guard z > 0.05 else { return nil }
@@ -1015,7 +1043,33 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
             let n = CGPoint(x: CGFloat(x) / W, y: CGFloat(y) / H).applying(display)
             return CGPoint(x: n.x * view.width, y: n.y * view.height)
         }
-        sheet = seen.count == 4 ? seen : []
+    }
+
+    /// Lays the outline just made on the table: every point of it 12 mm above the sheet, between the edge of a finger and that of the palm.
+    private func pin(_ frame: ARFrame, _ hand: [CGPoint], _ edge: [CGPoint]?) {
+        pinned = nil
+        guard Paper.mode, ScanModel.tracked(frame), let y = tableY.map({ $0 + 0.012 }) else { return }
+        // the edge comes with a point for every pixel of the camera's picture, three or four times as many as the screen has
+        let thin = edge.map { e in stride(from: 0, to: e.count, by: 3).map { e[$0] } } ?? []
+        let points = hand.compactMap { ScanModel.onLevel(frame, $0, y: y) }, ring = thin.compactMap { ScanModel.onLevel(frame, $0, y: y) }
+        guard points.count == hand.count, ring.count == thin.count else { return }
+        pinned = (points: points, edge: ring, taken: self.points)
+        outline["pinned"] = true
+    }
+
+    /// Moves the outline on screen so that it stays where it lies on the table, 30 times a second. While ARKit does not know where the phone is, it stays.
+    private func showPinned(_ frame: ARFrame) {
+        guard let pinned = pinned, viewportSize.width > 0, frame.timestamp - lastPin > 0.03, ScanModel.tracked(frame) else { return }
+        lastPin = frame.timestamp
+        let image = frame.capturedImage, W = CGFloat(CVPixelBufferGetWidth(image)), H = CGFloat(CVPixelBufferGetHeight(image))
+        let display = frame.displayTransform(for: .portrait, viewportSize: viewportSize)
+        let points = onScreen(pinned.points, frame, W: W, H: H, display: display)
+        guard points.count == 21 else { return }
+        // a phone that hardly moved: nothing to draw again
+        if let now = template, now.count == 21, zip(now, points).allSatisfy({ hypot($0.x - $1.x, $0.y - $1.y) < 0.4 }) { return }
+        let edge = onScreen(pinned.edge, frame, W: W, H: H, display: display)
+        template = points
+        templateEdge = edge.count >= 3 ? edge : nil
     }
 
     /// The hand's size (wrist to middle knuckle plus index to little knuckle, metres) if it lay on the table: the same for every frame of a

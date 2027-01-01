@@ -30,7 +30,7 @@ struct HomeView: View {
                             .font(.headline)
                     }
                     .disabled(!Paper.canScan || name.isEmpty)
-                    if onPaper {
+                    if Paper.offered {                                  // with LiDAR too (the owner, 2027-01-01)
                         Button {
                             showPhotos = true
                         } label: {
@@ -108,7 +108,7 @@ struct HomeView: View {
                     }
                 }
             }
-            .navigationTitle("Hand Match Dev")
+            .navigationTitle(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Hand Match Dev")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Text("เวอร์ชัน \(AppVersion.now)").font(.footnote).foregroundStyle(.secondary)
@@ -144,7 +144,7 @@ struct HomeView: View {
                 } icon: { Image(systemName: "doc") }
             } else {
                 Label {
-                    Text("**มี LiDAR** วางมือบนโต๊ะแล้วสแกนได้เลย ไม่ต้องใช้กระดาษ")
+                    Text("**มี LiDAR** วางมือบนโต๊ะแล้วสแกนได้เลย ไม่ต้องใช้กระดาษ · **วัดจากรูปถ่าย** ได้ด้วย แต่ต้องวางมือบนกระดาษ A4 เปล่า และแม่นน้อยกว่าสแกน")
                 } icon: { Image(systemName: "checkmark.circle") }
             }
         }

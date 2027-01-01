@@ -127,10 +127,14 @@ enum ScanStore {
         return out
     }
 
+    /// Measured on a sheet of A4, from photos or without LiDAR: no depth was saved with its pictures.
+    static func onPaper(_ dir: URL) -> Bool { !FileManager.default.fileExists(atPath: dir.appendingPathComponent("d000.bin").path) }
+
     /// Whose hand, its length and how far off it is, for the list of scans.
     static func summary(of dir: URL) -> String? {
         let person = People.name(of: dir)
         var parts: [String] = person.isEmpty ? [] : [person]
+        if onPaper(dir) { parts.append("บนกระดาษ A4") }
         if let length = values(of: dir).first(where: { $0.key == "hand_length" }) {
             parts.append(String(format: "ความยาวมือ %.1f มม.", length.mm))
             if let real = People.real(person)["hand_length"] { parts.append(String(format: "คลาด %+.1f", length.mm - real)) }

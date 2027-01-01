@@ -879,14 +879,16 @@ function averagedLines(profiles) {                                // [{L, d: dar
 const WIDE = [-16, -12, -8, -4, 0, 4, 8, 12, 16];                 // mm from the middle of the wrist, each column 4 wide
 const BENT = {step: 1, dark: 0.0095, rival: 0.87, near: 4};       // mm; darkness as in averagedCrease; another line at most this share as dark; mm from the outline's place
 function bentCrease(frames) {                                     // frames: the measured values (m) of each
+  const best = darkestLine(frames);
+  if (!best || best.lines.some(p => Math.abs(p.L - best.L) > 4 && p.d > BENT.rival * best.d)) return null;
+  const place = outlineCrease(frames.map(m => m._crease_sides).filter(Boolean));
+  return place != null && Math.abs(best.L - place) <= BENT.near ? best.L : null;
+}
+function darkestLine(frames) {                                   // {L, d, lines: all of them}, or null where none is dark enough or a sleeve covers the wrist
   const use = frames.filter(m => m._crease_wide && m._crease_sides);
   if (use.length < 5 || frames.some(m => m._cover != null)) return null;
-  const peaks = bentLines(use);
-  if (!peaks.length) return null;
-  const best = peaks.reduce((p, q) => q.d > p.d ? q : p);
-  if (best.d < BENT.dark || peaks.some(p => Math.abs(p.L - best.L) > 4 && p.d > BENT.rival * best.d)) return null;
-  const place = outlineCrease(use.map(m => m._crease_sides));
-  return place != null && Math.abs(best.L - place) <= BENT.near ? best.L : null;
+  const lines = bentLines(use), best = lines.reduce((p, q) => !p || q.d > p.d ? q : p, null);
+  return best && best.d >= BENT.dark ? {...best, lines} : null;
 }
 function bentLines(use) {                                         // [{L, d: darkness}] of every line
   const STEP = 0.25, C = WIDE.length, MID = (C - 1) / 2, reach = Math.round(BENT.step / STEP);
@@ -935,6 +937,16 @@ function outlineCrease(frames) {                                  // frames: [[m
   }
   return out.length >= 3 ? median(out) : null;
 }
+// Where the crease should be by what the scan shows besides lines, each from another part of the hand: the outline of the arm (outlineCrease), the size of the hand, its middle
+// finger up to the fold at the base and its width (the crease lies CREASE_BY_SIZE times their geometric mean from the fingertip: the middle of 15 hands), and the tracked wrist. The
+// middle of the three, so that one of them may be far off. On 254 rounds of those hands (tools/crease_lab.py try): sd 1.5 mm, none over 8 off; of 89 pairs of the crease and another
+// line at least 0.6 as dark it is nearer to the crease in all (the outline alone in 85, the size alone in 88, the tracked wrist alone in 83).
+const CREASE_BY_SIZE = 2.232;
+function creasePlace(frames, fold, width) {                       // frames: the measured values (m) of each
+  const sides = frames.map(m => m._crease_sides).filter(Boolean), wrist = frames.map(m => m.hand_length).filter(x => x > 0);
+  const v = [sides.length ? outlineCrease(sides) : null, fold > 0 && width > 0 ? CREASE_BY_SIZE * Math.sqrt(fold * width) : null, wrist.length ? median(wrist) : null].filter(x => x != null);
+  return v.length ? median(v) : null;
+}
 // How far the last fold at a finger's base is from the fingertip (FOLD), from the pictures of one placement together: the skin round the base (alongFinger's fold) lined up by the
 // distance from the tip and averaged, as averagedCrease does for the wrist. {median, p25, p75, n, slant} or null; the range and n are the single pictures that show it at that place.
 function baseFold(skins, of, f) {
@@ -962,7 +974,12 @@ function baseFold(skins, of, f) {
   const own = maps.map(m => { const v = along(m.map(c => box(c, 2)), last.slant).slice(last.i - R, last.i + R + 1), d = Math.max(...v.filter(x => !isNaN(x))); return d > FOLD.dark / 2 ? last.L + (v.indexOf(d) - R) * S : NaN; }).filter(x => !isNaN(x));
   return own.length < Math.max(3, 0.4 * of) ? null : {median: last.L, p25: Math.min(last.L, pct(own, 25)), p75: Math.max(last.L, pct(own, 75)), n: own.length, slant: last.slant};
 }
-function summarize(results, up) {
+// both (scans whose hand is not lifted between the rounds, Hand Match Dev from version 31): the line found in the strip (vote, average) is checked against the darkest line over the
+// whole wrist (darkestLine), which is looked for in another way. Without a lift every round shows the hand in the same place, so a wrong line is in all of them and no other
+// round can outvote it. Where the two differ by over 4 mm, the one nearer to where the rest of the hand says the crease is (creasePlace) counts; where the strip has none, the dark line
+// is offered if it lies within BENT.near of that place. 260 rounds of 103 older scans, each taken by itself: 3 rounds 10-19 mm off and 3 without a line -> none of either, all others
+// as before. The numbers in it come from the same scans, so that is its best case.
+function summarize(results, up, both) {
   const out = {};
   // Hand length and hand width, the two values that matter most, come only from frames looking nearly straight down
   // when there are 5 or more: on the owner's scans, frames tilted over 20° gave a crease length about 2.6 mm shorter
@@ -978,6 +995,7 @@ function summarize(results, up) {
   }
   // seen in too few frames to be sure of, by the crease's own rule: a fuller round counts instead (combineRounds), else it is said (warnings)
   if (out.hand_width && out.hand_width.n < Math.max(3, 0.4 * lwFrames.length)) out.hand_width.few = lwFrames.length;
+  for (const f of ['index', 'middle', 'ring', 'little']) out[f + '_fold'] = up ? baseFold(results.map(r => r.m._along && r.m._along[f] && r.m._along[f].fold).filter(Boolean), results.length, f) : null;
   let crease = votedCrease(lwFrames.map(r => r.m)), averaged = null;
   const hc = lwFrames.map(r => r.m._hl_crease).filter(x => x != null && isFinite(x));
   out._crease = {found: hc.length, of: lwFrames.length};
@@ -997,6 +1015,19 @@ function summarize(results, up) {
     out._hl_vision = out.hand_length;
     out.hand_length = null;
   }
+  let bent = null;
+  if (both && up) {
+    const ms = lwFrames.map(r => r.m), line = darkestLine(ms), strip = out.hand_length && out.hand_length.median;
+    const place = line && creasePlace(ms, out.middle_fold && out.middle_fold.median, out.hand_width && out.hand_width.median);
+    if (line && place != null) {
+      if (strip == null) bent = Math.abs(line.L - place) <= BENT.near ? line.L : null;
+      else if (Math.abs(line.L - strip) > 4) {
+        const better = Math.abs(line.L - place) < Math.abs(strip - place);
+        out._crease.other = better ? strip : line.L;                // the line not taken
+        if (better) { out.hand_length = {median: line.L, p25: line.L, p75: line.L, n: lwFrames.length}; out._crease.averaged = true; }
+      }
+    }
+  } else if (!out.hand_length) bent = bentCrease(lwFrames.map(r => r.m));
   const tape = L => {                                          // the frames were compared along the table; the result is the tape's
     const extra = lwFrames.map(r => r.m._skin_extra && r.m._skin_extra(L.median)).filter(x => x > 0), e = (extra.length >= 3 ? median(extra) : SKIN_EXTRA) + TAPE_EXTRA;
     return {median: L.median + e, p25: L.p25 + e, p75: L.p75 + e, n: L.n};
@@ -1004,11 +1035,7 @@ function summarize(results, up) {
   if (out.hand_length) {
     out._hl_flat = out.hand_length.median;
     out.hand_length = tape(out.hand_length);
-  } else {                                                     // no more than an offer: combineRounds takes it when another round says the same
-    const flat = bentCrease(lwFrames.map(r => r.m));
-    if (flat != null) out._bent = {flat, length: tape({median: flat, p25: flat, p75: flat, n: lwFrames.length})};
-  }
-  for (const f of ['index', 'middle', 'ring', 'little']) out[f + '_fold'] = up ? baseFold(results.map(r => r.m._along && r.m._along[f] && r.m._along[f].fold).filter(Boolean), results.length, f) : null;
+  } else if (bent != null) out._bent = {flat: bent, length: tape({median: bent, p25: bent, p75: bent, n: lwFrames.length})};      // no more than an offer: combineRounds takes it when another round says the same
   const thumbs = results.map(r => r.m._thumb_base).filter(x => x > 0);
   out._thumb_base = thumbs.length >= Math.max(3, 0.4 * results.length) ? median(thumbs) : null;
   out._down = !up;
@@ -1065,7 +1092,7 @@ function combineRounds(sums) {
   out._crease = {found: sums.reduce((a, s) => a + s._crease.found, 0), of: sums.reduce((a, s) => a + s._crease.of, 0)};
   // one good round is enough for the value, but when the width was missing in most frames of the scan it is said all the same
   if (out.hand_width && sums.reduce((a, s) => a + (s.hand_width ? s.hand_width.n : 0), 0) < Math.max(3, 0.4 * out._crease.of)) out.hand_width.few = out._crease.of;
-  if (used.length) { out._crease.used = true; out._crease.averaged = used.some(s => s._crease.averaged); out._crease.bent = used.some(s => s._crease.bent); }
+  if (used.length) { out._crease.used = true; out._crease.averaged = used.some(s => s._crease.averaged); out._crease.bent = used.some(s => s._crease.bent); out._crease.other = used.some(s => s._crease.other != null); }
   const flats = sums.map(s => s._hl_flat).filter((x, i) => x != null && out.hand_length && !out.hand_length.dropped.includes(i));
   if (flats.length) out._hl_flat = flats.reduce((a, b) => a + b, 0) / flats.length;
   if (!out.hand_length) out._hl_vision = (sums.find(s => s._hl_vision) || {})._hl_vision || null;
@@ -1089,6 +1116,7 @@ function warnings(sum, frames, rounds) {
     ? 'ไม่ได้ความยาวมือ เพราะแขนเสื้อ นาฬิกา หรือสายรัดอยู่ชิดหรือบังรอยพับข้อมือ · ถอดหรือถลกขึ้นไปอย่างน้อย 5 ซม. จากรอยพับ แล้วสแกนใหม่'
     : frames.filter(r => r.m._glare).length > frames.length / 2 ? 'ไม่ได้ความยาวมือ เพราะแสงจ้าจนมองไม่เห็นรอยพับข้อมือ · หลบแดดหรือไฟที่ส่องตรง ปิดไฟฉาย แล้วสแกนใหม่'
     : 'ไม่ได้ความยาวมือ เพราะเห็นรอยพับข้อมือไม่ชัด · ให้ข้อมือตรงและอยู่ในภาพ เพิ่มแสงหรือเปิดไฟฉาย แล้วสแกนใหม่');
+  if (sum.hand_length && sum._crease && sum._crease.other) out.push('เห็นเส้นที่ข้อมือ 2 เส้น แอปใช้เส้นที่เข้ากับรูปมือมากกว่า · ดูในภาพว่าเส้นสีเหลืองทับรอยพับแรกของข้อมือ ถ้าไม่ใช่ให้สแกนใหม่');
   if (sum.hand_length && sum._crease && sum._crease.bent) out.push('รอยพับข้อมือจาง ความยาวมือครั้งนี้ใช้รอยที่เห็นแค่ลาง ๆ อาจคลาดได้ 2–3 มม. · สแกนใหม่อีกครั้งจะแน่ใจกว่า');
   if (!sum.hand_width) out.push('ไม่ได้ความกว้างมือ · กางนิ้วออกเล็กน้อย ให้นิ้วโป้งห่างจากฝ่ามือ แล้วสแกนใหม่');
   else if (sum.hand_width.few) out.push(`ความกว้างมือมาจากแค่ ${sum.hand_width.n} จาก ${sum.hand_width.few} เฟรม · กางนิ้วออกเล็กน้อย แล้วสแกนใหม่จะแน่ใจกว่า`);

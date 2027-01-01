@@ -143,9 +143,11 @@ async function scanFromFrames(man, file) {
   const inRound = n => results.filter(r => roundOf(r.k) === n).length;
   let roundNos = [...new Set(results.map(r => roundOf(r.k)))].sort((a, b) => a - b);
   if (roundNos.some(n => inRound(n) >= 6)) roundNos = roundNos.filter(n => inRound(n) >= 6);
-  const perRound = roundNos.length > 1 ? roundNos.map(n => ({round: n, sum: summarize(results.filter(r => roundOf(r.k) === n), up)})) : null;
+  // the hand stayed where it was (Hand Match Dev from version 29.2): see summarize. ?both: the same for older scans, for the tools
+  const both = man.lifting === false || new URLSearchParams(location.search).has('both');
+  const perRound = roundNos.length > 1 ? roundNos.map(n => ({round: n, sum: summarize(results.filter(r => roundOf(r.k) === n), up, both)})) : null;
   const usedFrames = results.filter(r => roundNos.includes(roundOf(r.k)));
-  const sum = perRound ? combineRounds(perRound.map(p => p.sum)) : summarize(usedFrames, up), shape = fingerShape(usedFrames, sum);
+  const sum = perRound ? combineRounds(perRound.map(p => p.sum)) : summarize(usedFrames, up, both), shape = fingerShape(usedFrames, sum);
   // the same person's side recording, kept by the app: measured finger thickness instead of the estimate
   const side = window.webkit && window.webkit.messageHandlers ? await fetch('thickness.json').then(r => r.json()).catch(() => null) : null;
   middleSpots(sum, shape);

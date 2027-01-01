@@ -4,6 +4,8 @@
     python tools/compare_scans.py                   # every scan under scans/, against the engine on main
     python tools/compare_scans.py --old HEAD~1 scans/pull-1219c/Scans/2026-12-19_08-31-02 ...
     python tools/compare_scans.py --jobs 4          # fewer browsers at once (8 keep a laptop busy for 2-3 minutes)
+    python tools/compare_scans.py --both --changes  # as if the hand had stayed where it was (Hand Match Dev from version 31, see summarize); prints only what changed, no sizes
+    python tools/compare_scans.py --old <commit> --new <commit>      # two versions in git, whatever is checked out
 
 Per scan: hand length and width old -> new, and the rounds of the new one. If scans/tape.txt has hand_length or
 hand_width (lines with the result key and mm; the last one counts), the errors against it too; a scan more than 5 mm
@@ -51,8 +53,9 @@ def serve_page(html):
     return lambda route: route.fulfill(body=html, content_type='text/html; charset=utf-8')
 
 
-def run(jobs):
-    """jobs: (scan folder, version, that version's engine.html) -> (scan folder, version, result or None, error)."""
+def run(given):
+    """jobs: (scan folder, version, that version's engine.html) -> (scan folder, version, result or None, error). With `both` the new one is asked for ?both."""
+    jobs, both = given
     from playwright.sync_api import sync_playwright
     port, out = serve(), []
     with sync_playwright() as p:
@@ -62,11 +65,11 @@ def run(jobs):
             pg = b.new_page(viewport={'width': 430, 'height': 900})
             pg.add_init_script(SEEDED)
             pg.route(re.compile(r'/engine\.html'), serve_page(html))
-            pg.goto(f'http://127.0.0.1:{port}/{ENGINE}?scan=/{os.path.relpath(scan, ROOT).replace(os.sep, "/")}/')
+            pg.goto(f'http://127.0.0.1:{port}/{ENGINE}?{"both&" if version == "new" and both else ""}scan=/{os.path.relpath(scan, ROOT).replace(os.sep, "/")}/')
             t0, r = time.time(), [None, None]
             while time.time() - t0 < 400 and not (r[0] or r[1]):
                 time.sleep(0.25)
-                r = pg.evaluate('''() => [window.__result ? {rounds: window.__result.rounds, summary: Object.fromEntries(['hand_length', 'hand_width'].map(k =>
+                r = pg.evaluate('''() => [window.__result ? {rounds: window.__result.rounds, warn: window.__result.warnings, all: Object.fromEntries(Object.entries(window.__result.summary).filter(([, v]) => v && v.median > 0).map(([k, v]) => [k, v.median])), summary: Object.fromEntries(['hand_length', 'hand_width'].map(k =>
                     [k, window.__result.summary[k] ? window.__result.summary[k].median : null]))} : null, window.__error || null]''')
             pg.close()
             out.append((scan, version, r[0], None if r[0] else r[1] or 'timed out'))
@@ -74,10 +77,40 @@ def run(jobs):
     return out
 
 
+def changes(scans, res):
+    same, moved, said = 0, 0, {}
+    for s in scans:
+        (o, eo), (w, ew) = res[s, 'old'], res[s, 'new']
+        name = os.path.basename(s)
+        if not o or not w:
+            print(f'{name}: no result ({"both" if not o and not w else "old only" if w else "NEW only"}): {(ew or eo)[:90]}')
+            continue
+        diff = {k: 'new' if k not in o['all'] else 'GONE' if k not in w['all'] else f'{w["all"][k] - o["all"][k]:+.1f}' for k in {**o['all'], **w['all']} if abs(w['all'].get(k, 1e9) - o['all'].get(k, 1e9)) > 0.05}
+        out = []
+        if w.get('rounds') and o.get('rounds'):                    # every round against the middle of the scan's new rounds
+            v = sorted(r['hand_length'] for r in w['rounds'] if r['hand_length'])
+            mid = v[len(v) // 2] if v else 0
+            t = [' / '.join('none' if not r['hand_length'] else f'{r["hand_length"] - mid:+.1f}' for r in x['rounds']) for x in (o, w)]
+            out = [f'rounds {t[0]} -> {t[1]}'] if t[0] != t[1] else []
+        for v, r in (('old', o), ('new', w)):
+            for t in r['warn'] or []:
+                said.setdefault(re.sub(r'[\d.]+', 'n', t)[:70], {'old': 0, 'new': 0})[v] += 1
+        same += not diff and not out
+        moved += bool(diff or out)
+        if diff or out:
+            print(f'{name}: ' + '  '.join([f'{k} {x}' for k, x in sorted(diff.items())] + out))
+    print(f'{same} scans with every value the same (within 0.05 mm), {moved} with a change')
+    for t, n in said.items():
+        print(f'   warned in {n["old"]} -> {n["new"]} scans: {t}')
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('scans', nargs='*', help='scan folders, or folders that hold scans (default: scans/)')
-    ap.add_argument('--old', default='main', help='the git version to compare with (default: main)')
+    ap.add_argument('--old', default='main', help='the git version to compare with (default: main), or kept: the results tools/crease_lab.py dump left in scans/_lab')
+    ap.add_argument('--new', help='a git version instead of the working copy')
+    ap.add_argument('--both', action='store_true', help='the new engine with ?both')
+    ap.add_argument('--changes', action='store_true', help='only what changed, as differences in mm')
     ap.add_argument('--jobs', type=int, default=min(8, max(1, (os.cpu_count() or 2) // 2)), help='browsers at once')
     a = ap.parse_args()
     scans = [os.path.abspath(s) for top in (a.scans or [os.path.join(ROOT, 'scans')]) for s in find(top, bool(a.scans))]
@@ -85,19 +118,28 @@ def main():
         raise SystemExit('no scans found; put them in scans/ (see tools/test_engine.py)')
     if any(os.path.relpath(s, ROOT).startswith('..') for s in scans):
         raise SystemExit('the scans must be inside the repository folder (put them under scans/)')
-    old = subprocess.run(['git', 'show', f'{a.old}:{ENGINE}'], cwd=ROOT, capture_output=True)
+    kept = {}
+    if a.old == 'kept':                                            # what tools/crease_lab.py dump wrote: half the time
+        for s in scans:
+            f = os.path.join(ROOT, 'scans', '_lab', os.path.basename(s) + '.json')
+            d = json.load(open(f, encoding='utf-8')) if os.path.isfile(f) else {'error': 'not in the dump'}
+            kept[s, 'old'] = (None, d['error']) if 'error' in d else ({'rounds': d['rounds'], 'warn': d['warnings'], 'all': {k: v['mm'] for k, v in d['summary'].items() if v['mm'] > 0}, 'summary': {k: (d['summary'].get(k) or {}).get('mm') for k in KEYS}}, None)
+    old = subprocess.run(['git', 'show', f'{"HEAD" if kept else a.old}:{ENGINE}'], cwd=ROOT, capture_output=True)
     if old.returncode:
         raise SystemExit(f'git has no {ENGINE} at {a.old}: {old.stderr.decode("utf-8", "replace").strip()}')
-    html = {'old': old.stdout.decode('utf-8'), 'new': open(os.path.join(ROOT, ENGINE), encoding='utf-8').read()}
-    if html['old'] == html['new'].replace('\r\n', '\n'):
+    new = subprocess.run(['git', 'show', f'{a.new}:{ENGINE}'], cwd=ROOT, capture_output=True, check=True).stdout.decode('utf-8') if a.new else open(os.path.join(ROOT, ENGINE), encoding='utf-8').read()
+    html = {'old': old.stdout.decode('utf-8'), 'new': new}
+    if not kept and html['old'] == html['new'].replace('\r\n', '\n'):
         print(f'NOTE: engine.html is the same as at {a.old}, so every difference below should be 0 (run tools/make_engine.py after a change)')
-    jobs, res = [(s, v, html[v]) for s in scans for v in ('old', 'new')], {}
+    jobs, res = [(s, v, html[v]) for s in scans for v in ('old', 'new') if (s, v) not in kept], kept
     n = min(a.jobs, len(jobs))
     print(f'{len(scans)} scans, {n} browsers', flush=True)
     with ProcessPoolExecutor(n) as ex:
-        for part in ex.map(run, [jobs[i::n] for i in range(n)]):
+        for part in ex.map(run, [(jobs[i::n], a.both) for i in range(n)]):
             for scan, version, r, err in part:
                 res[scan, version] = (r, err)
+    if a.changes:
+        return changes(scans, res)
     ref, rows, f = tape(), [], lambda x: '   —  ' if x is None else f'{x:6.1f}'
     for s in scans:
         (o, eo), (w, ew) = res[s, 'old'], res[s, 'new']

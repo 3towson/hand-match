@@ -31,14 +31,14 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     /// to about 2 mm (2026-12-17), so it is the placements that have to be averaged. It need not come back to the same
     /// place: once it lies still the app makes a new outline and starts the round by itself.
     static let rounds = 3
-    /// false (Hand Match Dev, from version 29.2): the rounds follow each other by themselves and the hand stays where it is, because lifting it
-    /// is a burden (the owner, 2026-12-31). Hand Match keeps the lift until he says so. What that costs: CLAUDE.md, version 29.2.
+    /// false (Hand Match Dev from version 29.2, Hand Match from 37.1): the rounds follow each other by themselves and the hand stays where it is, because lifting it
+    /// is a burden (the owner, 2026-12-31). What that costs: CLAUDE.md, version 29.2.
     let lifting: Bool
-    /// true (Hand Match Dev, from version 29.3): the outline follows the hand's edge in the picture itself (snugEdge). Hand Match keeps Vision's cut-out
-    /// alone (handEdge) until the owner says so.
+    /// true (Hand Match Dev from version 29.3, Hand Match from 37.1): the outline follows the hand's edge in the picture itself (snugEdge), not Vision's
+    /// cut-out alone (handEdge).
     let snug: Bool
-    /// true (Hand Match Dev, from version 32): after the rounds the hand stays where it is and the phone leans over it, once from the thumb's side and
-    /// once from the little finger's, for the thickness of the fingers (web/lean.js). Hand Match keeps the finger poses (FingerSideView) until the owner says so.
+    /// true (Hand Match Dev in version 32 only, given up in 33): after the rounds the hand stays where it is and the phone leans over it, once from the thumb's side and
+    /// once from the little finger's, for the thickness of the fingers (web/lean.js).
     let leanAfter: Bool
     static let leanFrames = 8                      // pictures from each side
     /// Degrees beside the hand. Less than 30 says little about the thickness (an edge 0.5 mm off makes 2-4 mm of it at 20), and from over 50 the next finger hides more and more.
@@ -64,7 +64,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     @Published var handReady = false
     @Published var finishedURL: URL? = nil
     @Published var torchOn = false
-    @Published var supported = Paper.canScan                 // with LiDAR, or in Hand Match Dev without it on a sheet of paper
+    @Published var supported = Paper.canScan                 // with LiDAR, or without it on a sheet of paper
 
     var viewportSize: CGSize = .zero
     /// Why looked-at frames were not saved during the scan, as "zone: reason" → count, written to manifest.json as

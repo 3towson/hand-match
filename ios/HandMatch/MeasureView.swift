@@ -2,37 +2,55 @@ import SwiftUI
 import ARKit
 import UIKit
 
-/// Measuring one's hand, from laying it down to its sizes: what to do, the scan (ScanView), the calculation out of sight (engine.html), the result,
-/// and for those who want it the thickness of the fingers (FingerSideCamera). Closing it at any point leaves the hand as it was.
+/// Measuring one's hand, from laying it down to its sizes: what to do, the scan (ScanView; without LiDAR on a sheet of A4) or photos on a sheet of A4
+/// (PhotoScanView), the calculation out of sight (engine.html), the result. Closing it at any point leaves the hand as it was.
+/// The hand is measured as in Hand Match Dev (the owner, 2027-01-02, from version 37.1).
 struct MeasureView: View {
+    enum Way: String, Identifiable {
+        case camera                                     // LiDAR where the phone has it, else a sheet of A4 (Paper.mode)
+        case photos                                     // ordinary photos of the hand on a sheet of A4, on any phone
+        var id: String { rawValue }
+    }
+
+    let way: Way
     /// Called when a new hand has been kept, before the screen closes.
     let done: () -> Void
 
     private enum Step: Equatable {
         case prepare
         case camera
+        case photos
         case working
         case ready
         case failed
     }
 
     @Environment(\.dismiss) private var dismiss
-    @State private var step = Step.prepare
+    @State private var step: Step
     @State private var scan: URL?
     @State private var bridge: EngineBridge?            // to the engine page measuring the scan now
     @State private var notes: [String] = []             // what the engine says about this scan
-    @State private var takingFingers = false
-    @State private var fingersTaken = false
     private static let patience = 150                   // seconds for one calculation; a scan takes about 20
 
-    init(done: @escaping () -> Void) { self.done = done }
+    init(way: Way, done: @escaping () -> Void) {
+        self.way = way
+        self.done = done
+        _step = State(initialValue: way == .photos ? .photos : .prepare)        // what to do for photos stands on their own screen
+    }
 
     var body: some View {
         ZStack {
             if step == .camera {
                 // inside a navigation stack because ScanView opens the result of the other app that way
                 NavigationStack {
-                    ScanView(palmUp: true) { url in
+                    ScanView(palmUp: true, lifting: false, snug: true) { url in
+                        scan = url
+                        measure()
+                    }
+                }
+            } else if step == .photos {
+                NavigationStack {
+                    PhotoScanView { url in
                         scan = url
                         measure()
                     }
@@ -50,12 +68,6 @@ struct MeasureView: View {
             }
         }
         .tint(Color.violet)
-        .fullScreenCover(isPresented: $takingFingers, onDismiss: {
-            // also after a recording that was broken off: the fingers it gave count
-            if !ScanStore.list(in: ScanStore.sideRoot).isEmpty { measure() }
-        }) {
-            FingerSideCamera(scan: scan) { fingersTaken = true }
-        }
     }
 
     // MARK: the calculation
@@ -81,20 +93,18 @@ struct MeasureView: View {
         bridge = nil
         let hand = b.scanDir.appendingPathComponent("hand.json")
         guard !failed, FileManager.default.fileExists(atPath: hand.path) else {
-            if notes.isEmpty { notes = ["คำนวณไม่สำเร็จ ลองสแกนใหม่อีกครั้ง"] }
+            if notes.isEmpty { notes = ["คำนวณไม่สำเร็จ ลองใหม่อีกครั้ง"] }
             UINotificationFeedbackGenerator().notificationOccurred(.error)
             step = .failed
             return
         }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
-        if fingersTaken || hasFingers { finish() } else { step = .ready }
+        step = .ready
     }
 
-    private var hasFingers: Bool { ScanStore.side(of: "me") != nil }
-
     private func finish() {
-        guard let scan = scan, HandStore.keep(from: scan, fingers: hasFingers) else {
-            notes = ["เก็บค่ามือไม่สำเร็จ ลองสแกนใหม่อีกครั้ง"]
+        guard let scan = scan, HandStore.keep(from: scan) else {
+            notes = ["เก็บค่ามือไม่สำเร็จ ลองใหม่อีกครั้ง"]
             step = .failed
             return
         }
@@ -105,8 +115,7 @@ struct MeasureView: View {
     private func again() {
         HandStore.clearPictures()
         scan = nil
-        fingersTaken = false
-        step = .camera
+        step = way == .photos ? .photos : .camera
     }
 
     // MARK: the screens between
@@ -165,7 +174,7 @@ struct MeasureView: View {
 
     private var prepare: some View {
         VStack(spacing: 22) {
-            title("สแกนมือขวา", "วางมือแบบในภาพ แล้วถือมือถือเหนือมือ")
+            title("สแกนมือขวา", Paper.mode ? "เครื่องนี้ไม่มี LiDAR จึงใช้กระดาษ A4 เปล่า 1 แผ่นช่วยวัด" : "วางมือแบบในภาพ แล้วถือมือถือเหนือมือ")
             Image(uiImage: UIImage(named: "pose-flat.png") ?? UIImage())
                 .resizable()
                 .scaledToFit()
@@ -173,10 +182,15 @@ struct MeasureView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 20))
                 .accessibilityLabel("หงายมือขวาบนโต๊ะ นิ้วเหยียดตรงและห่างกันเล็กน้อย")
             VStack(spacing: 14) {
-                tip("hand.raised", "หงายมือบนโต๊ะแข็งสีเดียวที่ต่างจากสีมือ ข้อมือตรง นิ้วไม่ติดกัน")
+                if Paper.mode {
+                    tip("doc", "วางกระดาษ A4 เปล่าแผ่นเดียวบนโต๊ะแข็งที่ไม่ใช่สีขาว ไม่ซ้อน ไม่พับ")
+                    tip("hand.raised", "หงายมือแนบกระดาษ ให้รอยพับข้อมืออยู่บนกระดาษ นิ้วเหยียดตรง ไม่ติดกัน")
+                } else {
+                    tip("hand.raised", "หงายมือบนโต๊ะแข็งสีเดียวที่ต่างจากสีมือ ข้อมือตรง นิ้วไม่ติดกัน")
+                }
                 tip("applewatch.slash", "ถอดแหวนกับนาฬิกา ถลกแขนเสื้อให้เห็นข้อมือ")
-                tip("arrow.up.and.down", "ถือมือถือตรงเหนือมือ 30–35 ซม. ในที่สว่าง")
-                tip("3.circle", "ถ่าย 3 รอบ ระหว่างรอบยกมือขึ้นแล้ววางใหม่ แอปจะบอกทุกขั้น")
+                tip("arrow.up.and.down", Paper.mode ? "ถือมือถือตรงเหนือมือ 30–35 ซม. ในที่สว่าง ให้เห็นกระดาษทั้งแผ่น" : "ถือมือถือตรงเหนือมือ 30–35 ซม. ในที่สว่าง")
+                tip("3.circle", "แอปถ่าย 3 รอบต่อกันเอง วางมือไว้ที่เดิมจนครบ มือถือสั่นแรงเมื่อขึ้นรอบใหม่")
             }
             Label("ภาพใช้คำนวณในเครื่องนี้แล้วลบทิ้ง เก็บไว้แค่ขนาดมือ", systemImage: "lock.shield")
                 .font(.footnote)
@@ -221,7 +235,7 @@ struct MeasureView: View {
     private var failed: some View {
         VStack(spacing: 22) {
             Image(systemName: "hand.raised.slash").font(.system(size: 52)).foregroundStyle(.orange).padding(.top, 40)
-            title("ยังวัดมือไม่ได้", "ลองจัดตามนี้แล้วสแกนใหม่")
+            title("ยังวัดมือไม่ได้", way == .photos ? "ลองจัดตามนี้แล้วถ่ายรูปใหม่" : "ลองจัดตามนี้แล้วสแกนใหม่")
             remarks
         }
     }
@@ -249,16 +263,9 @@ struct MeasureView: View {
         case .prepare:
             wide("เปิดกล้อง", "camera.viewfinder") { step = .camera }.buttonStyle(.borderedProminent)
         case .ready:
-            VStack(spacing: 10) {
-                wide("ลองจับเมาส์", "computermouse") { finish() }.buttonStyle(.borderedProminent)
-                wide("วัดความอ้วนนิ้วเพิ่ม", "hand.point.up.left") { takingFingers = true }.buttonStyle(.bordered)
-                Text("ถ่ายนิ้วทีละท่า ใช้เวลาหลายนาที ถ้าข้ามไป ความอ้วนนิ้วจะประมาณจากความกว้าง")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            }
+            wide("ลองจับเมาส์", "computermouse") { finish() }.buttonStyle(.borderedProminent)
         case .failed:
-            wide("สแกนใหม่", "arrow.counterclockwise") { again() }.buttonStyle(.borderedProminent)
+            wide(way == .photos ? "ใช้รูปใหม่" : "สแกนใหม่", "arrow.counterclockwise") { again() }.buttonStyle(.borderedProminent)
         default:
             EmptyView()
         }

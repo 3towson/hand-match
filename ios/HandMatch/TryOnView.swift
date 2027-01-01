@@ -1,6 +1,5 @@
 import SwiftUI
 import WebKit
-import ARKit
 
 /// The whole app but the camera: the try-on page (fit.html, built from web/fit/), and on its word the measurement in front of it.
 struct TryOnView: View {
@@ -11,22 +10,23 @@ struct TryOnView: View {
             .ignoresSafeArea(edges: .bottom)
             .background(Color.white.ignoresSafeArea())
             .preferredColorScheme(.light)                       // the page has no dark side
-            .fullScreenCover(isPresented: $bridge.measuring, onDismiss: HandStore.clearPictures) {
-                MeasureView { bridge.handChanged() }
+            .fullScreenCover(item: $bridge.measuring, onDismiss: HandStore.clearPictures) { way in
+                MeasureView(way: way) { bridge.handChanged() }
             }
     }
 }
 
 /// What the page asks for ("fit" messages, `native` in web/fit/app.js) and what it is told.
 final class TryOnBridge: NSObject, ObservableObject, WKScriptMessageHandler, WKNavigationDelegate {
-    @Published var measuring = false
+    @Published var measuring: MeasureView.Way?
     weak var web: WKWebView?
     private let knock = UIImpactFeedbackGenerator(style: .light)
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let body = message.body as? [String: Any], let type = body["type"] as? String else { return }
         switch type {
-        case "scan": measuring = true
+        case "scan": measuring = .camera
+        case "photos": measuring = .photos
         case "forget": HandStore.forget()
         case "tap": knock.impactOccurred()
         case "open":                                    // where a mouse's sizes come from: opens in the browser, the page stays
@@ -50,8 +50,8 @@ struct TryOnPage: UIViewRepresentable {
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(LocalSchemeHandler(scanDir: HandStore.dir), forURLScheme: "hm")
         config.userContentController.add(bridge, name: "fit")
-        let lidar = ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)
-        let about = "window.__fitApp = {lidar: \(lidar), version: '\(AppVersion.now)'};"
+        let lidar = Paper.hasLiDAR
+        let about = "window.__fitApp = {lidar: \(lidar), paper: \(!lidar && Paper.canScan), photos: \(Paper.offered), version: '\(AppVersion.now)'};"
         config.userContentController.addUserScript(WKUserScript(source: about, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = bridge

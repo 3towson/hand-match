@@ -15,8 +15,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_engine import SEEDED, serve  # noqa: E402
 
 # A round of n pictures of a wrist whose palm begins at 180 mm. lines: [mm from the fingertip in the arm's middle, darkness, lean and bow to the little finger's side, lean and bow to the
-# thumb's side, width]; slim: the arm's width; step: [mm, how much darker from there on]; bare: mm of bare arm past the tracked wrist point; dim, noise: the light
-WRIST_JS = '''({lines = [], n = 12, slim = 54, step = null, bare = 46, noise = 0.03, off = 0}) => {
+# thumb's side, width]; slim: the arm's width; step: [mm, how much darker from there on]; fade: [mm of its middle, how long, how much darker at its end, mm nearer the fingers per mm to the thumb's side]; heel: [how much darker the palm's heel gets towards 172 mm, over how many mm, the arm's light after it]; bare: mm of bare arm past the tracked wrist point; dim, noise: the light
+WRIST_JS = '''({lines = [], n = 12, slim = 54, step = null, fade = null, heel = null, bare = 46, noise = 0.03, off = 0}) => {
   const S = WRIST.along, nx = 2 * WRIST.half + 1, wob = a => (Math.random() - 0.5) * a, texture = Array.from({length: 4000}, () => wob(1));
   return Array.from({length: n}, () => {
     const wrist = 164 + wob(3), from = Math.round((wrist - WRIST.palm) / S) * S, nL = Math.round((WRIST.palm + bare) / S) + 1, lab = new Float32Array(nL * nx * 3), on = new Uint8Array(nL * nx), at = wob(0.8);
@@ -26,6 +26,8 @@ WRIST_JS = '''({lines = [], n = 12, slim = 54, step = null, bare = 46, noise = 0
       let l = 0.25 * (1 + 0.15 * Math.sin(L / 9)) * (1 - 0.25 * (2 * x / wide) ** 4);
       for (const [L0, dark, a = 0, b = 0, c = 0, d = 0, w = 0.6] of lines) { const y = x < 0 ? L0 + a * x + b * x * x : L0 + c * x + d * x * x; l *= 1 - dark * Math.exp(-((L - y) ** 2) / 2 / w / w); }
       if (step) l *= 1 - step[1] / (1 + Math.exp(-(L - step[0]) / 0.4));
+      if (heel) l *= L < 172 ? 1 - heel[0] * Math.max(0, 1 - (172 - L) / heel[1]) : heel[2];
+      if (fade) { const u = Math.max(0, Math.min(1, 0.5 + (L - fade[0] + fade[3] * x) / fade[1])); l *= 1 - fade[2] * u * u * (3 - 2 * u); }
       l *= 1 + noise * (wob(1) + 0.4 * texture[(Math.round(L * 2) * 37 + Math.round(x) * 101 + 40000) % 4000]);
       on[o] = 1; lab[o * 3] = 116 * Math.cbrt(l) - 16; lab[o * 3 + 1] = 18; lab[o * 3 + 2] = 20;
     }
@@ -36,6 +38,13 @@ SAME = 'let seed = 77; Math.random = () => (seed = (seed * 48271) % 2147483647) 
 FIND = f'''opt => {{ {SAME} const c = creaseTogether(({WRIST_JS})(opt)); return c && c.L; }}'''
 SUM = f'''opt => {{ {SAME} const make = {WRIST_JS}; const one = o => summarize(make(o).map(w => {{ const own = creaseTogether([w]); return {{tilt: 2, m: {{hand_length: 170, hand_width: 80, _wrist: w, ...(own ? {{_hl_crease: own.L}} : {{}})}}}}; }}), true);
   const s = combineRounds(opt.map(one)); renderTable(s); return {{L: s.hand_length && s._hl_flat, tape: s.hand_length && s.hand_length.median, W: s.hand_width && s.hand_width.median, used: !!s._crease.used, table: document.getElementById('tb').textContent}}; }}'''
+WHY = f'''opt => {{ {SAME} const fr = ({WRIST_JS})(opt).map(w => ({{tilt: 2, m: {{hand_length: 170, hand_width: 80, _wrist: w, ...((creaseTogether([w]) || {{}}).shadow ? {{_shadow: true}} : {{}})}}}})); return warnings(summarize(fr, true), fr); }}'''
+# a simulated hand on paper, the arm and the wrist in the shade (35% of the light, from 12 mm inside the palm on): what changes of the width, what is left of the wrist's picture, and no sleeve
+SHADED = f'''n => {{ {SAME} ''' + '''const p = SIM.cases(1, {}, n)[0], h = SIM.build(p), R = SIM.rng(p.seed), f = SIM.render(h, SIM.camera(R), R), r0 = measureFrame(f.img, f.W, f.H, f.depth, null, f.K, f.lm, true); if (r0.reject) return [];
+  const u = unit2(v2(f.lm[0], f.lm[9])), px = Math.hypot(f.lm[9][0] - f.lm[0][0], f.lm[9][1] - f.lm[0][1]) / 95, img = Uint8ClampedArray.from(f.img), lin = v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4, back = v => v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055;
+  for (let y = 0; y < f.H; y++) for (let x = 0; x < f.W; x++) { const d = ((x - f.lm[0][0]) * u[0] + (y - f.lm[0][1]) * u[1]) / px - 12, g = 0.35 + 0.65 / (1 + Math.exp(Math.max(-30, Math.min(30, -d / 0.7)))); if (g > 0.999) continue; const o = (y * f.W + x) * 4; for (let c = 0; c < 3; c++) img[o + c] = 255 * back(g * lin(img[o + c] / 255)); }
+  const [a, b] = [f.img, img].map(i => measureFrame(i, f.W, f.H, null, null, f.K, f.lm, true, {plane: r0.plane})), area = r => r.m._wrist ? r.m._wrist.on.reduce((s, v) => s + v, 0) : 0;
+  return [{reject: a.reject || b.reject || null, cover: b.m ? b.m._cover ?? null : null, seen: b.m ? +(area(b) / area(a)).toFixed(2) : 0, W: b.m ? +(b.m._hw_raw - a.m._hw_raw).toFixed(2) : 0}]; }'''
 # a simulated hand measured from above against the known table: as it is, with the tracked knuckles moved to the fingertips, and with the tracked fingertips moved back
 KNUCKLES = f'''n => {{ {SAME} ''' + '''const p = SIM.cases(1, {}, n)[0], h = SIM.build(p), R = SIM.rng(p.seed), out = [];
   for (let k = 0; k < 3; k++) {
@@ -69,7 +78,7 @@ def main():
         pg.add_script_tag(url=f'http://127.0.0.1:{port}/tools/sim_hand.js')
 
         bent = [180, 0.12, 0.1, 0, 0.35, 0]                          # as on the first iPhone XR scans: farther up the arm on the thumb's side
-        palm, second = [169, 0.2, 0.1, 0, 0.2, 0], [186, 0.1, 0, 0, 0.1, 0]
+        palm, second, far = [169, 0.2, 0.1, 0, 0.2, 0], [186, 0.1, 0, 0, 0.1, 0], [198, 0.07]
         cases = [('a straight crease', dict(lines=[[180, 0.12]]), 180),
                  ('a bent one', dict(lines=[bent]), 180),
                  ('a bent one, faint', dict(lines=[[180, 0.08, 0.1, 0, 0.35, 0]]), 180),
@@ -80,6 +89,14 @@ def main():
                  ('a wide arm', dict(lines=[bent, palm], slim=64), 180),
                  ('a slim arm', dict(lines=[bent, palm], slim=44), 180),
                  ('a shadow over the arm from 192 mm on', dict(lines=[bent], step=[192, 0.4]), 180),
+                 ('a shadow over wrist and arm from the palm on, sharp', dict(lines=[bent], step=[164, 0.6]), 180),
+                 ('the same with a palm line and a second fold', dict(lines=[bent, palm, far], step=[164, 0.6]), 180),
+                 ('the edge of a shadow 1 mm beside the crease', dict(lines=[bent], step=[179, 0.6]), None),
+                 ('the same with a second fold 18 mm up the arm', dict(lines=[bent, far], step=[179, 0.6]), None),
+                 ('a shadow that slowly grows darker up the arm, to a seventh of the light', dict(lines=[bent], fade=[185, 75, 0.86, 0.6]), 180),
+                 ('the same the other way round, with a palm line and a second fold', dict(lines=[bent, palm, far], fade=[190, 60, 0.8, -0.5]), 180),
+                 ('the heel of the palm grows darker towards the crease: no shadow', dict(lines=[bent], heel=[0.3, 14, 0.9]), 180),
+                 ('no crease in such a shadow', dict(fade=[185, 75, 0.86, 0.6]), None),
                  ('a single picture', dict(lines=[bent, palm], n=1), 180),
                  ('no crease', dict(), None),
                  ('no crease, but the palm line', dict(lines=[palm]), None),
@@ -98,7 +115,12 @@ def main():
                 check(6 < s['tape'] - s['L'] < 7.5, f'the hand length shown is a tape\'s on the skin, {s["tape"] - s["L"]:.1f} mm more')
         check('รอยพับข้อมือ' in s['table'], 'without a crease the table says why')
 
+        why = pg.evaluate(WHY, dict(lines=[bent], step=[179, 0.6]))
+        check(any('เงา' in w for w in why), f'the edge of a shadow on the crease is named: {why}')
+
         for n in range(4):
+            for r in pg.evaluate(SHADED, n):
+                check(r['reject'] is None and r['cover'] is None and r['seen'] > 0.9 and abs(r['W']) < 0.6, f'simulated hand {n} with the arm in the shade: {r}')
             for r in pg.evaluate(KNUCKLES, n):
                 if any('reject' in r[k] or not r[k]['W'] for k in ('as', 'moved', 'tips')):
                     check(False, f'simulated hand {n}: {r}')

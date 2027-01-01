@@ -266,7 +266,7 @@ struct PhotoScanView: View {
                     HStack { ProgressView(); Text("กำลังหากระดาษและมือ…").foregroundStyle(.secondary) }
                 case .good(let crease):
                     Label("ใช้ได้", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                    if !crease { Text("ไม่เห็นรอยพับข้อมือชัด ความยาวมืออาจไม่ได้จากรูปนี้").font(.caption).foregroundStyle(.secondary) }
+                    if !crease { Text("ไม่เห็นรอยพับข้อมือชัด (มักเพราะมีเงาที่ข้อมือ) ความยาวมืออาจไม่ได้จากรูปนี้").font(.caption).foregroundStyle(.secondary) }
                     if !photo.knowsLens { Text("รูปนี้ไม่มีข้อมูลเลนส์ (มักเพราะส่งผ่านแชต) อาจคลาดเพิ่มราว 1 มม.").font(.caption).foregroundStyle(.secondary) }
                 case .bad(let why):
                     Label(why, systemImage: "xmark.circle.fill").foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)

@@ -49,10 +49,21 @@ final class PhotoScanTests: XCTestCase {
         let bridge = EngineBridge(scanDir: dir)
         bridge.onStatus = { _ in answered.fulfill() }
         let host = UIHostingController(rootView: EngineWebView(scanDir: dir, bridge: bridge))
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+        // in the app's own scene: a page in a window that is in none counts as out of sight, and iOS puts it to sleep
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
         window.rootViewController = host
         window.makeKeyAndVisible()
-        wait(for: [answered], timeout: 60)
+        let start = Date()
+        if XCTWaiter().wait(for: [answered], timeout: 150) != .completed {
+            let asked = expectation(description: "asked")
+            bridge.web?.evaluateJavaScript("document.readyState + ' | ' + (window.__error || '') + ' | ' + document.body.innerText.slice(0, 300)") { said, error in
+                XCTFail("no answer; the page: \(said ?? error ?? "nothing")")
+                asked.fulfill()
+            }
+            wait(for: [asked], timeout: 20)
+        }
+        print("the result page answered after \(Date().timeIntervalSince(start)) s: \(bridge.notes)")
         XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("result.txt").path))
     }
 }

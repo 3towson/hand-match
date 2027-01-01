@@ -1,4 +1,7 @@
 // ------------------------------------------------------------------ finger thickness from the leaned phone
+// NOT USED BY THE APP from version 33 on (tools only: tools/lean_scan.py, ?lean in engine.html). Seven scans of two hands made for it (2027-01-01): three fingers of four are refused, and
+// what is left was 2.1 mm of circumference off on average where the usual share of the width gives 2.0 on the same scans, thickness/width of one finger 0.92-1.06 from scan to scan. How thick
+// fingers are for their width differs by less between people than that.
 // The hand stays flat on the table, palm up, as in the scan; after the rounds from straight above the phone leans to the thumb's side and to the little finger's (30-50 degrees;
 // frames with 'lean' in the manifest). Seen from an angle q beside it a finger shows an outline w with w^2 = P + Q cos 2q + R sin 2q: P the mean of its two axes squared, Q how much
 // wider than thick it lies, R how far it has rolled over. Three views give all three. The two leaned views alone stand at right angles to each other, and the mean of their squares is

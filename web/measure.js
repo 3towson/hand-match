@@ -5,7 +5,7 @@
 // The version the owner sees in the app and next to every result, and the only place it is set (tools/make_engine.py
 // copies it into the app). The first number goes up when measured values change, the second when only the rest of the
 // app does. Every app file handed out gets a new one and a row in docs/VERSIONS-TH.md, with its errors on real scans.
-const VERSION = '32';
+const VERSION = '33';
 const $ = id => document.getElementById(id);
 const statusEl = $('status'), progEl = $('prog');
 const say = (t, p) => { statusEl.textContent = t; if (p != null) progEl.style.width = Math.round(p * 100) + '%'; };
@@ -395,6 +395,8 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     const lo = Math.max(0.35 * dEst, dEst - 16), strip = (a, b) => Array.from({length: 8}, (_, k) => { const t2 = a + (b - a) * k / 7; return labAt(p[0] + u[0] * t2, p[1] + u[1] * t2); });
     const mean = v => [0, 1, 2].map(i => v.reduce((t, c) => t + c[i], 0) / v.length), inside = strip(lo, dEst - 5), ins = mean(inside), outs = mean(strip(dEst + 6, dEst + 14)), df = sub(outs, ins);
     if (norm(df) < 12) return dEst;
+    // Half way in Lab is the best of six edges tried on 80 scans of two hands (tools/edge_lab.py): a finger's width comes out the same within 0.3-0.4 mm (sd) on all tables, 0.4-0.9 with
+    // edges taken in light. Left: a green mat makes fingers 0.3-0.6 mm narrower (their dark rim counts as half table), beige and wood 0.6 mm wider.
     // lightness, a and b count by how steady each is on both sides: a shadow beside the finger changes the lightness step
     // by step, and with equal weights that pulled the half-way point out of the finger
     const near = strip(dEst + 3, dEst + 14), spread = i => (inside.reduce((t, c) => t + (c[i] - ins[i]) ** 2, 0) + near.reduce((t, c) => t + (c[i] - outs[i]) ** 2, 0)) / 16;

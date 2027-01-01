@@ -298,7 +298,7 @@ struct ResultView: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
             } else {
-                // the thickness of the fingers comes with the scan (ScanModel.lean, from version 32); the five finger poses are in the list of recordings on the home screen
+                // the thickness of the fingers is worked out from their width (BASE_K, MID_THICK in web/engine_main.js); the five finger poses are in the list of recordings on the home screen
                 step("ดูมือ 3D", "hand.raised.fill") { showHand = true }
                     .buttonStyle(.borderedProminent)
             }

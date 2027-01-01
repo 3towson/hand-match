@@ -36,12 +36,11 @@ struct HomeView: View {
                 }
 
                 Section("วิธีสแกน") {
-                    Label("ก่อนเริ่ม: ถอดแหวนและนาฬิกา ถลกแขนเสื้อให้พ้นข้อมืออย่างน้อย 5 ซม. ใช้โต๊ะแข็งสีเดียว ไม่ใช่เบาะ ผ้านุ่ม กระจก หรือโต๊ะที่มันเงา", systemImage: "checklist")
+                    Label("ก่อนเริ่ม: ถอดแหวนและนาฬิกา ถลกแขนเสื้อให้พ้นข้อมืออย่างน้อย 5 ซม. ใช้โต๊ะแข็งสีเดียว แผ่นรองสีดำดีที่สุด แผ่นรองตัดสีเขียวทำให้นิ้วออกมาแคบกว่าจริง ไม่ใช่เบาะ ผ้านุ่ม กระจก หรือโต๊ะที่มันเงา", systemImage: "checklist")
                     Label("หงายมือขวาบนโต๊ะแข็งเรียบที่สีต่างจากมือ แขนท่อนล่างวางราบแนวเดียวกับมือ ข้อมือตรง นิ้วเหยียดตรง ห่างกันนิดเดียวพอไม่ติดกัน อย่ากางกว้าง", systemImage: "1.circle")
                     Label("ถือมือถือตรงเหนือมือราว 30–35 ซม. ให้เห็นทั้งมือและข้อมือ แล้วกด ถ่ายกรอบมือ", systemImage: "2.circle")
                     Label("กด เริ่มสแกน แล้วถือนิ่ง ๆ แอปถ่ายต่อกันเอง 3 รอบ รอบละ 12 ภาพ ไม่ต้องยกมือ มือถือสั่นแรงทุกครั้งที่ขึ้นรอบใหม่", systemImage: "3.circle")
                     Label("มือต้องแนบโต๊ะและนิ่งตลอด เปิดไฟให้สว่าง ให้เห็นรอยพับข้อมือชัด", systemImage: "4.circle")
-                    Label("ครบ 3 รอบแล้วมือวางไว้ที่เดิม เอียงมือถือไปดูนิ้วจากฝั่งนิ้วโป้งกับฝั่งนิ้วก้อย ให้เข็มถึงแถบเขียว ข้างละ \(ScanModel.leanFrames) ภาพ เพื่อวัดความอ้วนนิ้ว (ข้ามได้)", systemImage: "5.circle")
                 }
                 .font(.subheadline)
 
@@ -99,7 +98,7 @@ struct HomeView: View {
             }
             .fullScreenCover(isPresented: $showScan, onDismiss: reload) {
                 NavigationStack {
-                    ScanView(palmUp: palmUp, lifting: false, snug: true, lean: true)
+                    ScanView(palmUp: palmUp, lifting: false, snug: true)
                 }
             }
             .onAppear(perform: reload)

@@ -59,8 +59,9 @@ def main():
         for n, side in ((5, 'thumb'), (6, 'little')):
             pg.evaluate(ROUND, [n, 1, FRAMES, side])
         lean = pg.evaluate(MEASURE, [[1, 2, 3, 5, 6], False])
-        check('the phone leaning to both sides after the rounds: length and width as without', lean['error'] is None and abs(lean['length'] - good['length']) < 0.02 and abs(lean['width'] - good['width']) < 0.02, f"{lean['error']} {(lean['length'] or 0) - good['length']:+.3f} {(lean['width'] or 0) - good['width']:+.3f}")
-        check('... and the fingers measured from there, the thumb too', lean['way'] == 'scan' and all(k in lean['thick'] for k in ('index_circ', 'middle_circ', 'ring_circ', 'little_circ', 'thumb_circ')) and 'thumb_circ' not in good['thick'], f"{sorted(lean['thick'])}, above only: {sorted(good['thick'])}, {lean['lean']}")
+        check('a scan of version 32, with the phone leaning to both sides after the rounds: length and width as without', lean['error'] is None and abs(lean['length'] - good['length']) < 0.02 and abs(lean['width'] - good['width']) < 0.02, f"{lean['error']} {(lean['length'] or 0) - good['length']:+.3f} {(lean['width'] or 0) - good['width']:+.3f}")
+        check('... and the fingers too: those pictures are left out', lean['thick'] == good['thick'] and lean['lean'] is None, f"{lean['lean']}")
+        check('the circumference from two hands where the hand was not lifted, from one where it was (Hand Match)', all(0.97 < good['thick'][f + '_circ'] / lifted['thick'][f + '_circ'] < 0.982 for f in ('index', 'middle', 'ring', 'little')) and 'index_thickness2' not in lifted['thick'], f"{[round(good['thick'][f + '_circ'] / lifted['thick'][f + '_circ'], 3) for f in ('index', 'middle', 'ring', 'little')]}")
         other = [u.rsplit('/', 1)[1] for u in asked if not u.endswith(('engine.html', 'sim_hand.js'))]
         check('asked for nothing but the scan', not [u for u in other if 'history' in u], sorted(set(other)))
         check('no error on the page', not errors, errors)

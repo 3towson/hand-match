@@ -38,15 +38,19 @@ async function scanFromFolder(base) {
   const man = await (await fetch(base + 'manifest.json')).json();
   return scanFromFrames(man, async name => (await fetch(base + name)).blob());
 }
-const MID_THICK = 0.86;
+// The fingers' circumference and thickness from their width, in scans without a lift (Hand Match Dev): what the two hands there is a tape for have on average. At the base circumference over
+// pi x width is 0.994 on one and 0.939 on the other (67 and 13 scans, each the same within 0.02-0.03; CIRC_K is the first hand's alone), in the middle the thickness is 0.89 and 0.82 of the
+// width (0.87 and 0.90 at the joint in Nag et al. 2003, 95 women).
+const BASE_K = 0.966, MID_THICK = 0.86;
 // A scan's frames without depth (a webcam, or an iPhone without LiDAR) are measured against a card pressed on the palm
 // (web/card.js): the card gives the plane and the scale. With man.focal 'guess' (a webcam: K from an assumed field of
 // view) the focal length is taken from the cards when enough of them are seen at an angle.
 async function scanFromFrames(man, file) {
   $('out').style.display = 'none';
   if (man.kind === 'side') return sideFromFrames(man, file);          // finger thickness from the side (web/side.js)
-  // pictures with the phone leaning over the hand (Hand Match Dev from version 32): only for the fingers' thickness, never for a length or a width
-  const leanFrames = man.frames.filter(f => f.lean);
+  // pictures with the phone leaning over the hand (Hand Match Dev 32): left out. On seven scans of two hands the thickness they gave was no nearer to the tape than BASE_K and MID_THICK
+  // (web/lean.js); ?lean takes them all the same, for the tools
+  const leanFrames = man.frames.filter(f => f.lean), useLean = new URLSearchParams(location.search).has('lean');
   if (leanFrames.length) man = {...man, frames: man.frames.filter(f => !f.lean)};
   const up = man.palmUp !== false, W = man.image.w, H = man.image.h, dw = man.depth ? man.depth.w : 0, dh = man.depth ? man.depth.h : 0;
   const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
@@ -156,7 +160,7 @@ async function scanFromFrames(man, file) {
   let side = window.webkit && window.webkit.messageHandlers ? await fetch('thickness.json').then(r => r.json()).catch(() => null) : null;
   middleSpots(sum, shape);
   const leaned = [];
-  for (const [n, fr] of leanFrames.entries()) {
+  for (const [n, fr] of useLean ? leanFrames.entries() : []) {
     say(`วัดความอ้วนนิ้ว ${n + 1}/${leanFrames.length}`, 0.97 + 0.02 * n / leanFrames.length);
     await grab(fr);
     const mm = new Float32Array(await bin(fr.depth)).map(x => x * 1000), conf = fr.conf ? {w: dw, h: dh, data: new Uint8Array(await bin(fr.conf))} : null;
@@ -165,9 +169,10 @@ async function scanFromFrames(man, file) {
     await new Promise(res => setTimeout(res, 0));
   }
   const why = {}, own = leaned.length ? leanSide(usedFrames, leaned, shape, why) : null;
+  if (both) for (const f of ['index', 'middle', 'ring', 'little']) { const w = sum[f + '_width'], how = 'คิดจากความกว้างนิ้ว ด้วยสัดส่วนเฉลี่ยจากสายวัดของมือจริง 2 คน';
+    if (w) for (const [k, by] of [['_circ', BASE_K * Math.PI], ['_thickness', 2 * BASE_K - 1]]) if (sum[f + k]) sum[f + k] = {...sum[f + k], median: by * w.median, p25: by * w.p25, p75: by * w.p75, rounds: w.rounds && w.rounds.map(x => by * x), how}; }
   if (own) side = {...own, ...(side && side.back ? {back: side.back} : {})};
   applySide(sum, side, shape);
-  // not seen from a side: what the two hands there is a tape for have on average (thickness over width in the middle 0.89 and 0.82; 0.87 and 0.90 at the joint in Nag et al. 2003, 95 women)
   if (both) for (const f of ['index', 'middle', 'ring', 'little']) { const w = sum[f + '_width2'], k = MID_THICK;
     if (w && !sum[f + '_thickness2']) sum[f + '_thickness2'] = {median: k * w.median, p25: k * w.p25, p75: k * w.p75, n: w.n, how: 'ประมาณจากความกว้าง (นิ้วคนทั่วไปหนาราว 0.86 ของความกว้าง)', est: true}; }
   renderTable(sum);
@@ -195,7 +200,7 @@ async function scanFromFrames(man, file) {
       len: (r.lines.find(l => /^Len/.test(l[2])) || []).slice(0, 2).map(p => p.map(v => +v.toFixed(1))),     // crease (or wrist) point, fingertip (px)
       L: r.m.hand_length && +r.m.hand_length.toFixed(1), C: r.m._hl_crease && +r.m._hl_crease.toFixed(1), off: r.m._crease_off,
       card: r.card && {d: +r.card.d.toFixed(1), tilt: +r.card.tilt.toFixed(1), rms: +r.card.rms.toFixed(2), corners: r.card.corners.map(p => p.map(v => +v.toFixed(2)))}, cands: (r.m._crease_cands || []).map(c => [+c.L.toFixed(1), +c.rel.toFixed(2), c.off]), hp: r.m.palm_thickness && +r.m.palm_thickness.toFixed(1)}))};
-  if (leanFrames.length) window.__result.lean = {frames: leanFrames.length, measured: leaned.length, fingers: own ? own.measured : [], why};
+  if (leaned.length) window.__result.lean = {frames: leanFrames.length, measured: leaned.length, fingers: own ? own.measured : [], why};
   if (side) window.__result.shape = addSideShape(window.__result.shape || {}, side);
   $('out').style.display = 'block';
   say('เสร็จแล้ว ใส่ค่าที่วัดเองในตารางเพื่อดูความคลาด', 1);

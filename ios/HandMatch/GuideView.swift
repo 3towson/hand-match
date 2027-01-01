@@ -111,7 +111,7 @@ struct ScanChrome: View {
             }
             .frame(minHeight: 50)
             if look.scanning || look.saving { rounds } else { checks }
-            if look.nearSkin && !look.scanning && !look.saving {
+            if look.nearSkin && hint.kind != .trouble && !look.scanning && !look.saving {        // one thing at a time, and the card stays off the fingers
                 Label("สีโต๊ะใกล้สีมือ ปูกระดาษขาวหรือแผ่นสีเข้มรองมือ จะวัดได้แม่นกว่า", systemImage: "exclamationmark.triangle.fill")
                     .font(.footnote)
                     .foregroundStyle(Color.warnInk)
@@ -120,8 +120,7 @@ struct ScanChrome: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
-        .background(.white.opacity(0.95), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-        .shadow(color: .black.opacity(0.3), radius: 15, y: 8)
+        .background { RoundedRectangle(cornerRadius: 26, style: .continuous).fill(.white).shadow(color: .black.opacity(0.3), radius: 15, y: 8) }
         .accessibilityElement(children: .combine)
     }
 
@@ -154,7 +153,7 @@ struct ScanChrome: View {
 
     /// What has to be right before the scan, each ticked as soon as it is.
     private var checks: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: look.paper ? 5 : 7) {
             check("เห็นมือ", look.whole)
             if look.paper { check("กระดาษ", look.sheet.count == 4) }
             check("ถือตรง", look.level)
@@ -163,15 +162,15 @@ struct ScanChrome: View {
     }
 
     private func check(_ name: String, _ on: Bool) -> some View {
-        HStack(spacing: 5) {
+        HStack(spacing: look.paper ? 4 : 5) {
             Image(systemName: on ? "checkmark" : "circle").font(.caption2.bold()).frame(width: 13)
             Text(name).font(.footnote.weight(.semibold))
         }
         .lineLimit(1)
         .minimumScaleFactor(0.8)
         .foregroundStyle(on ? Color.goodInk : Color.soft)
-        .padding(.leading, 8)
-        .padding(.trailing, 11)
+        .padding(.leading, look.paper ? 5 : 8)         // four of them on a narrow phone
+        .padding(.trailing, look.paper ? 8 : 11)
         .padding(.vertical, 5)
         .background(on ? Color.goodWash : Color.wash, in: Capsule())
         .animation(.easeOut(duration: 0.2), value: on)
@@ -226,17 +225,26 @@ struct ScanChrome: View {
         .accessibilityValue(lit ? "เปิดอยู่" : "")
     }
 
+    /// Its place is kept during the scan: else the torch would slide under the thumb that has just pressed.
     @ViewBuilder private var main: some View {
         if look.scanning {
             if enough {
-                Button { act(.enough) } label: { Text("ใช้ภาพเท่าที่ได้").font(.headline).padding(.horizontal, 22).frame(height: 54) }
+                Button { act(.enough) } label: { Text("ใช้ภาพเท่าที่ได้").font(.headline).frame(width: 172, height: 66) }
                     .foregroundStyle(Color.violet)
                     .background(.white, in: Capsule())
+            } else {
+                Text("กำลังสแกน").font(.title3.bold()).frame(width: 172, height: 66)
+                    .foregroundStyle(.white.opacity(0.62))
+                    .background(Color.white.opacity(0.2), in: Capsule())
+                    .overlay(Capsule().strokeBorder(.white.opacity(0.2), lineWidth: 1))
+                    .accessibilityHidden(true)          // the card says it
             }
-        } else if !look.saving {
+        } else if look.saving {
+            Color.clear.frame(width: 172, height: 66)
+        } else {
             let on = look.ready && !look.starting
             Button { act(.start) } label: {
-                Text("เริ่มสแกน").font(.title3.bold()).padding(.horizontal, 30).frame(height: 66)
+                Text("เริ่มสแกน").font(.title3.bold()).frame(width: 172, height: 66)
             }
             .foregroundStyle(.white.opacity(on ? 1 : 0.62))
             .background(on ? AnyShapeStyle(LinearGradient(colors: [Color(red: 0.49, green: 0.35, blue: 0.97), .violet], startPoint: .top, endPoint: .bottom))

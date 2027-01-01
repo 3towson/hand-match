@@ -10,8 +10,8 @@ struct PreparePage: View {
 
     var body: some View {
         Page {
-            HandStage(paper: paper)
-                .frame(height: 318)
+            GeometryReader { g in HandStage(paper: paper, width: 223 * g.size.height / 318, top: 52 * g.size.height / 318) }
+                .containerRelativeFrame(.vertical) { high, _ in min(318, max(210, high - 300)) }       // smaller where the three lines would not fit
                 .overlay(alignment: .topLeading) { tag("ถือเหนือมือ 30–35 ซม.", "iphone").padding(16) }
                 .overlay(alignment: .bottomTrailing) { tag(paper ? "ข้อมืออยู่บนกระดาษ" : "เห็นข้อมือด้วย", nil).padding(16) }
                 .overlay(alignment: .topTrailing) { CloseButton(action: close).padding(12) }
@@ -146,21 +146,22 @@ struct ResultPage: View {
 
     var body: some View {
         Page {
-            HandStage(width: 262, top: 30) {
+            let small = !notes.isEmpty                  // what the engine has to say must be in sight without scrolling
+            HandStage(width: small ? 155 : 262, top: small ? 18 : 30) {
                 GeometryReader { g in
                     let k = g.size.width / 720
                     SizeLine(from: CGPoint(x: 272 * k, y: 57 * k), to: CGPoint(x: 272 * k, y: 773 * k))
                     SizeLine(from: CGPoint(x: 80 * k, y: 478 * k), to: CGPoint(x: 410 * k, y: 478 * k))
                 }
             }
-            .frame(height: 338)
+            .frame(height: small ? 202 : 338)
             .overlay(alignment: .topTrailing) { CloseButton(action: close).padding(12) }
             VStack(spacing: 4) {
                 Label("ได้ขนาดมือแล้ว", systemImage: "checkmark.circle.fill")
                     .labelStyle(Ticked())
                     .font(.title.bold())
                     .foregroundStyle(Color.ink)
-                Text("พร้อมลองจับเมาส์ด้วยมือนี้").foregroundStyle(Color.soft)
+                Text(notes.isEmpty ? "พร้อมลองจับเมาส์ด้วยมือนี้" : "ลองจับเมาส์ได้ แต่ขนาดอาจคลาด").foregroundStyle(Color.soft)
             }
             HStack(spacing: 12) {
                 size("ความยาวมือ", "arrow.up.and.down", length)

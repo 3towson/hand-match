@@ -46,6 +46,7 @@ final class ScreensTests: XCTestCase {
     @MainActor func testPicturesOfEveryScreen() throws {
         try keep("1-before", PreparePage(paper: false, close: {}, go: {}))
         try keep("1-before-a4", PreparePage(paper: true, close: {}, go: {}))
+        try keep("1-before-small", PreparePage(paper: true, close: {}, go: {}), small: true)
 
         var look = ScanLook()
         try keep("2-camera-empty", camera(look))
@@ -63,7 +64,11 @@ final class ScreensTests: XCTestCase {
         look.lit = false
         look.trouble = "มืดไป รอยพับข้อมือจะไม่ชัด กดปุ่ม ไฟฉาย หรือเปิดไฟห้อง"
         try keep("2-camera-dark", camera(look))
-        look = ScanLook(points: look.points, outline: look.points, whole: true, level: true, lit: true, scanning: true, going: true, round: 2, inRound: 7)
+        look.trouble = nil
+        look.lit = true
+        try keep("2-camera-near-skin", camera(look))
+        let tip = at(full), long = GhostHand.length * full.height / 1000
+        look = ScanLook(points: look.points, outline: look.points, edge: GhostHand.edge.map { CGPoint(x: tip.x + CGFloat($0.0) * long, y: tip.y + CGFloat($0.1) * long) }, whole: true, level: true, lit: true, scanning: true, going: true, round: 2, inRound: 7)
         try keep("3-scanning", camera(look))
         look.going = false
         look.fits = false
@@ -83,7 +88,9 @@ final class ScreensTests: XCTestCase {
 
         try keep("4-working", WorkingPage(part: 0.45, close: {}))
         try keep("5-result", ResultPage(length: 190, width: 85, notes: [], close: {}, again: {}, go: {}))
-        try keep("5-result-notes", ResultPage(length: 190, width: 85, notes: ["พื้นใต้มือดูเอียง หรือมีของแบนวางใกล้มือ ความยาวมืออาจคลาด ลองวางมือบนโต๊ะโล่ง ๆ แล้วสแกนใหม่"], close: {}, again: {}, go: {}))
+        let noted = ResultPage(length: 190, width: 85, notes: ["พื้นใต้มือดูเอียง หรือมีของแบนวางใกล้มือ ความยาวมืออาจคลาด ลองวางมือบนโต๊ะโล่ง ๆ แล้วสแกนใหม่"], close: {}, again: {}, go: {})
+        try keep("5-result-notes", noted)
+        try keep("5-result-small", noted, small: true)
         try keep("6-failed", FailedPage(notes: ["ไม่เห็นรอยพับข้อมือ ถลกแขนเสื้อขึ้นอีกนิด แล้วให้แสงส่องถึงข้อมือ", "นิ้วชี้กับนิ้วกลางติดกัน กางนิ้วออกเล็กน้อย"], close: {}, again: {}))
     }
 
@@ -126,11 +133,13 @@ final class ScreensTests: XCTestCase {
         return on.map { CGPoint(x: tip.x + ($0.0 - 272) * k, y: tip.y + ($0.1 - 55) * k) }
     }
 
-    @MainActor private func keep<V: View>(_ name: String, _ view: V) throws {
+    /// `small`: as on the smallest iPhone there is (SE).
+    @MainActor private func keep<V: View>(_ name: String, _ view: V, small: Bool = false) throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         let host = UIHostingController(rootView: view.tint(Color.violet))
         window.rootViewController = host
+        if small { window.frame = CGRect(x: 0, y: 0, width: 375, height: 667) }
         window.makeKeyAndVisible()
         window.layoutIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.7))

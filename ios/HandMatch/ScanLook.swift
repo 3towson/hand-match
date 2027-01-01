@@ -27,7 +27,6 @@ struct ScanLook: Equatable {
 
     static let bubble: CGFloat = 32         // radius of the ring the phone has to be in: 8 degrees
     var tilted: Bool { points.count == 21 && whole && !level && beyond != nil }
-
     var hint: ScanHint {
         if saving { return ScanHint(.ready, "ได้ครบแล้ว", "ยกมือออกได้เลย") }
         if scanning {
@@ -179,7 +178,7 @@ struct GhostHand: View {
     }
 
     /// The edge of web/sample-hand.png in thousandths of its hand length, from the middle fingertip.
-    private static let edge: [(Int, Int)] = [
+    static let edge: [(Int, Int)] = [
         (-3, 1), (18, 4), (25, 8), (31, 14), (38, 28), (43, 84), (54, 272), (53, 397), (54, 411), (64, 430), (71, 432), (77, 429), (86, 408), (99, 325), (110, 269), (138, 143), (150,
         102), (163, 91), (184, 86), (205, 95), (214, 107), (216, 163), (208, 295), (189, 455), (192, 511), (191, 546), (195, 574), (206, 602), (241, 650), (259, 671), (273, 680),
         (294, 681), (322, 677), (350, 667), (384, 642), (426, 602), (447, 585), (503, 546), (524, 536), (545, 536), (558, 543), (570, 556), (575, 577), (572, 591), (561, 611), (481,

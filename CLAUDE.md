@@ -144,11 +144,11 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
 
 ## State (2026-12-15)
 
-- Version 34 (2027-01-01, branch `claude/project-thread-6nbxzo`, from 33; differences in mm): the first wrist crease also where it is fainter than the second, **in Hand Match Dev only** (`both`). Not on the iPhone yet.
+- Version 34 (2027-01-01, branch `claude/project-thread-6nbxzo`, from 33; differences in mm): the first wrist crease also where it is fainter than the second, **in Hand Match Dev only** (`both`). On the iPhone 13 Pro since that evening, no scan with it seen yet.
   - Why: the owner saw 33 use the second line. Of his 16 scans with 33 (14 of the first hand, 2 of the second) two, both on worn wood, were 8.2 and 7.7 too long: the first line there is only half to three quarters as dark as the second, about 7 further up the arm, so neither `findCrease`'s vote nor the darkest line took it.
     The code for the length was the same in 31 and 32; the table and light brought it out.
   - `firstCrease` (web/measure.js, `FIRST`): where the outline of the arm and the hand's own size put the crease at the same place (within 3), a line over the whole wrist within 4 of that place and at least half as dark as the darkest one counts, when it is 3 or more nearer the fingers than the line found so far. `summarizeRounds` takes those two places as the middle of the rounds.
-    The two scans: +8.2 -> +0.8 and +7.7 -> -0.8. Of 335 rounds of 129 scans only the 5 wrong rounds of these two change their line; None of 104 older scans changes its line. Best case again: the limits come from these scans.
+    The two scans: +8.2 -> +0.8 and +7.7 -> -0.8. Of 335 rounds of 129 scans only the 5 wrong rounds of these two change their line; none of 104 older scans changes its line. Best case again: the limits come from these scans.
   - A length seen in one round of several only is said on the result page.
   - **The plane under the hand**: 16-38-10 was 5.7 short because a laptop's deck beside the hand was fitted as table (5.6 degrees off the phone's own sense of up); on black glass (a tablet, three scans that day) LiDAR reads far too deep and the length came out 1.8 to 4.5 too long. The slope between LiDAR's plane and gravity (`m._slope`, from the frames' `pose`) is
     1.3 in the middle of 132 scans, about 1.2 of it fixed in this phone's LiDAR, 90% under 3.2. Now a warning (`SLOPE`: 5 and more, or 3 with 0.07 of the ground beside the fingers 12 too deep or not seen, `m._deep`; 0.07 for the sake of one scan, the iPad of 28 Dec, +10); values are not touched. It names 12 of 102 scans, among them all six that

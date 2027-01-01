@@ -1008,8 +1008,8 @@ function shadowEdge(light, on, n, nx) {
 // Tried on 80 LiDAR scans of four hands measured without their depth (2026-12-31): of 230 rounds that the strip gives a length, 228 the same crease (sd 0.6 mm), one other round is the strip's
 // mistake and one gets none; single frames nearly as good. The numbers were chosen on the first half of them.
 // Shadows: where the arm is lit unevenly (its darkest place under fall of its lightest; 0.67 and more in 250 rounds without a shadow on it) or no line is found, every picture is first set
-// against its own light (even: mm, sigma). Shadows drawn over the wrists of 75 real scans of four hands (2027-01-01), edge -12 to 18 mm from the crease: with edges 2 to 15 mm wide 26% of the answers
-// were more than 2 mm off before and 3% now, and 53% are right (an edge within 6 mm of the crease gives no length); where the light falls slowly over 25 to 75 mm 90% are right, 30% before.
+// against its own light (even: mm, sigma). Shadows drawn over the wrists of 75 real scans of four hands (2027-01-01), edge -12 to 18 mm from the crease: with edges 2 to 15 mm wide 28% of the
+// pictures gave a length more than 2 mm off before, 3% now; 56% give the right one (70% before), the rest none (an edge near the crease). Where the light falls slowly over 25 to 75 mm 89% are right, 31% before.
 const TOGETHER = {line: 0.6, near: 1.5, far: 5, half: 20, slope: [-0.3, 0.5], bow: [-0.01, -0.005, 0, 0.005, 0.01], deep: [-0.02, 0.05], apart: 3, gap: 2, free: 0.8, slim: [1.1, 1.25], share: 0.9, dark: 0.02, faint: 0.013, even: 3, fall: 0.6};
 function creaseTogether(patches, even, least = TOGETHER.dark) {                             // {L: mm along the table from the middle fingertip, dark}, {shadow: true} or null
   patches = patches.filter(Boolean);

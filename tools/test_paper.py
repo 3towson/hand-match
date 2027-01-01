@@ -100,6 +100,7 @@ def work(job):
             if not m:
                 continue
             m['mask'] = np.frombuffer(base64.b64decode(m['mask']), np.uint8).reshape(m['roi']['mh'], m['roi']['mw'])
+            m['points'], m['crease'] = fr['lm'], fr['lm'][0]              # (only for things worn, which are not painted here)
             F = paint.Frame(np.asarray(Image.open(os.path.join(scan, fr['jpg'])).convert('RGB')), m)
             shape, (X0, Y0, X1, Y1), lm = F.img.shape[:2], F.box, np.array(fr['lm'])
             for kind in tables:

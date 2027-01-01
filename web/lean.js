@@ -9,10 +9,9 @@ const LEAN_THUMB = 15;
 // From a side the next finger hides the one behind it towards its base. Its outline then ends at the neighbour and comes out narrower: a change of more than this against the width
 // from above, from one spot to the next 5 mm on, is no finger's own (thickness over width changes by up to 0.05 there, and half of that shows at 45 degrees).
 const LEAN_STEP = 0.035;
-// The hand has to lie as it did for the rounds: a finger lifted or bent towards the phone is nearer to it, and comes out wider than it is (scans of December 2026 in which the phone leaned:
-// outlines up to 1.2 of the width, while the same fingers came out 5-13% shorter). A lean sideways changes no length along a finger, so the distance from its end to its creases
-// is the test, finger by finger, and the distance between the outer knuckles for the whole picture (LiDAR's height of the palm is no test: from above it scatters by 5-12 mm itself).
-const LEAN_LONG = 0.08, LEAN_SPAN = 0.13;      // the span came out 1.00-1.09 of the one from above in 18 leaned frames of hands that lay still
+// The hand has to lie as it did for the rounds: the distance between the outer knuckles says so. Nothing else does: LiDAR's height of the palm scatters by 5-12 mm from above already, and the
+// length of a finger changes by up to 15% with the side and with how far the phone is towards the wrist or the fingertips, because the finger rises towards the palm (simulated hands lying still).
+const LEAN_SPAN = 0.13;      // it came out 1.00-1.09 of the one from above in 18 leaned frames of hands that lay still
 // Thickness over width of a finger of a grown-up, over its middle: 0.76-0.95 on the two hands there is a tape for. Outside this the views are wrong, not the finger.
 const LEAN_USUAL = [0.7, 1.04];
 // How far a finger can look different from its two sides, as a share of its mean (R / P): over this the two views do not belong to one finger lying still.
@@ -27,12 +26,8 @@ function leanSide(straight, leaned, shape, why = {}) {
   const fingers = {}, rad = Math.PI / 180, mid = v => v.length ? median(v) : null, span = mid(straight.map(r => r.m._span).filter(Boolean));
   const flat = leaned.filter(r => !span || !r.m._span || Math.abs(r.m._span / span - 1) <= LEAN_SPAN);
   if (flat.length < leaned.length) why.hand = `turned or lifted in ${leaned.length - flat.length}/${leaned.length}`;
-  // from the finger's end to its creases, mm
-  const long = a => a && a.creases && a.creases[1] ? a.creases[1].d : null;
   for (const f of ['index', 'middle', 'ring', 'little', 'thumb']) {
     const thumb = f === 'thumb', from = thumb ? LEAN_THUMB : LEAN_FROM, along = r => thumb ? r.m._thumb_along : r.m._along && r.m._along[f];
-    const own = thumb ? null : mid(straight.map(r => long(along(r))).filter(Boolean));
-    const still = flat.filter(r => { const l = own && long(along(r)); return !l || Math.abs(l / own - 1) <= LEAN_LONG; });
     // the median outline at every spot, from one side: {d: [mm from the tip, mm, degrees]}
     const look = (frames, side) => { const at = {};
       for (const r of frames) for (const [d, w, q] of (along(r) || {widths: []}).widths) if (!side || q * side >= from) (at[d] = at[d] || []).push([w, q]);
@@ -40,7 +35,7 @@ function leanSide(straight, leaned, shape, why = {}) {
       return Object.fromEntries(Object.entries(at).filter(([, v]) => v.length >= need).map(([d, v]) => [d, {w: median(v.map(x => x[0])), q: median(v.map(x => x[1])), sd: (pct(v.map(x => x[0]), 75) - pct(v.map(x => x[0]), 25)) / 1.35}])); };
     const above = look(straight), ds = Object.keys(above).map(Number).sort((a, b) => a - b), sides = {};
     for (const side of [1, -1]) {
-      const seen = look(still, side), ok = {}; let before = null, gap = 0;
+      const seen = look(flat, side), ok = {}; let before = null, gap = 0;
       for (const d of ds) {
         if (d < 10) continue;                                // the rounded tip and the nail
         const r = seen[d] && seen[d].w / above[d].w;
@@ -49,8 +44,7 @@ function leanSide(straight, leaned, shape, why = {}) {
       }
       if (Object.keys(ok).length >= 4) sides[side] = ok;
     }
-    if (still.length < flat.length) why[f] = `length ${still.length}/${flat.length}`;
-    const got = Object.values(sides); if (!got.length) { why[f] = (why[f] || '') + ' not seen'; continue; }
+    const got = Object.values(sides); if (!got.length) { why[f] = 'not seen'; continue; }
     // how far the finger has rolled, from the spots seen from both sides; used where only one side sees it
     const solve = (views, roll) => { const rows = views.map(v => { const s = Math.sin(2 * v.q * rad); return [1 + (roll == null ? 0 : roll * s), Math.cos(2 * v.q * rad), ...(roll == null ? [s] : []), v.w * v.w]; }), n = rows[0].length - 1;
       const A = Array.from({length: n}, (_, i) => Array.from({length: n + 1}, (_, j) => rows.reduce((t, r) => t + r[i] * r[j], 0)));

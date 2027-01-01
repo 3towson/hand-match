@@ -17,7 +17,7 @@ PRESS, CURL, SPREAD, LEAN = [.8, .88, .94, .84], [3, 8, 14, 6, 0], [45, 38, 50, 
 SEE = '''([n, opt, lean]) => { const p = SIM.cases(1, opt, n)[0]; p.folds = Object.fromEntries([['index', 88], ['middle', 97], ['ring', 90], ['little', 71]].map(([f, l]) => [f, [{at: 0.26 * l * p.s, d: 0.2}, {at: 0.51 * l * p.s, d: 0.2}]]));
   const h = SIM.build(p), R = SIM.rng(p.seed), rad = Math.PI / 180, out = {up: [], thumb: [], little: [], bad: []};
   for (const [name, side, count] of [['up', 0, 5], ['thumb', 180, 5], ['little', 0, 5]]) for (let k = 0; k < count; k++) {
-    const t = name === 'up' ? R.r(0, 6) : R.r(...lean), d = name === 'up' ? R.r(0, 360) : side + R.r(-12, 12), D = R.r(340, 410);
+    const t = name === 'up' ? R.r(0, 6) : R.r(...lean), d = name === 'up' ? R.r(0, 360) : side + R.r(-25, 25), D = R.r(340, 410);
     const cam = {x: -Math.sin(t * rad) * Math.cos(d * rad) * D + R.r(-10, 10), y: 110 - Math.sin(t * rad) * Math.sin(d * rad) * D, h: Math.cos(t * rad) * D, tilt: t, dir: d, roll: R.r(-8, 8)};
     const f = SIM.render(h, cam, R), r = measureFrame(f.img, f.W, f.H, f.depth, null, f.K, f.lm, true, name === 'up' ? undefined : {lean: true});
     if (r.reject) out.bad.push(name + ': ' + r.reject); else { r.mask = r.height = null; out[name].push(r); } }
@@ -68,7 +68,7 @@ def main():
     def check(ok, text, *more):
         print('ok   ' if ok else 'FAIL ', text, *more)
         if not ok: failed.append(text)
-    for spot, lim, most in (('mid', 0.4, 1.2), ('base', 0.6, 1.8)):
+    for spot, lim, most in (('mid', 0.35, 1.2), ('base', 0.6, 1.8)):
         v = [r['got'] - r['want'] for r in rows if r['spot'] == spot and r['got'] is not None and r['how'] and 'ประมาณ' not in r['how']]
         check(len(v) >= 30 and size(v) < lim and max(map(abs, v)) < most, f'thickness, {spot}: every finger, within {lim} on average, {most} at most', f'mean {sum(v) / len(v):+.2f}, size {size(v):.2f}, most {max(v, key=abs):+.2f}, {len(v)} of 32')
     c = [r['circ'] for r in rows if r['circ'] is not None]

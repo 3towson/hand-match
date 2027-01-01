@@ -6,6 +6,9 @@
 // apart (fitFinger in measure.js, 7-10 mm too thick). Nothing but the phone moves: no pose to understand, and no finger that will not stretch alone.
 const LEAN_FROM = 25;         // degrees beside a finger from which on a picture counts as leaned; the thumb points outwards, so the same lean is less beside it (LEAN_THUMB)
 const LEAN_THUMB = 15;
+// With the phone far towards the wrist or the fingertips as well, a picture looks along the finger and its thick joints stand before its thinner parts: on a real hand, 37-50 degrees towards
+// the wrist, outlines came out 1.05-1.12 of the width where at most 1.0 is possible (December 2026).
+const LEAN_ALONG = 38, LEAN_ALONG_THUMB = 50;      // the thumb points outwards: a lean to the hand's side is half along it
 // From a side the next finger hides the one behind it towards its base. Its outline then ends at the neighbour and comes out narrower: a change of more than this against the width
 // from above, from one spot to the next 5 mm on, is no finger's own (thickness over width changes by up to 0.05 there, and half of that shows at 45 degrees).
 const LEAN_STEP = 0.035;
@@ -30,7 +33,7 @@ function leanSide(straight, leaned, shape, why = {}) {
     const thumb = f === 'thumb', from = thumb ? LEAN_THUMB : LEAN_FROM, along = r => thumb ? r.m._thumb_along : r.m._along && r.m._along[f];
     // the median outline at every spot, from one side: {d: [mm from the tip, mm, degrees]}
     const look = (frames, side) => { const at = {};
-      for (const r of frames) for (const [d, w, q] of (along(r) || {widths: []}).widths) if (!side || q * side >= from) (at[d] = at[d] || []).push([w, q]);
+      for (const r of frames) for (const [d, w, q, a] of (along(r) || {widths: []}).widths) if (!side || q * side >= from && Math.abs(a) <= (thumb ? LEAN_ALONG_THUMB : LEAN_ALONG)) (at[d] = at[d] || []).push([w, q]);
       const need = Math.max(3, 0.4 * Math.max(0, ...Object.values(at).map(v => v.length)));
       return Object.fromEntries(Object.entries(at).filter(([, v]) => v.length >= need).map(([d, v]) => [d, {w: median(v.map(x => x[0])), q: median(v.map(x => x[1])), sd: (pct(v.map(x => x[0]), 75) - pct(v.map(x => x[0]), 25)) / 1.35}])); };
     const above = look(straight), ds = Object.keys(above).map(Number).sort((a, b) => a - b), sides = {};
@@ -51,7 +54,8 @@ function leanSide(straight, leaned, shape, why = {}) {
       for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (i !== j) { const k = A[j][i] / A[i][i]; for (let l = i; l <= n; l++) A[j][l] -= k * A[i][l]; }
       const x = A.map((r, i) => r[n] / r[i]); return {P: x[0], Q: x[1], R: roll == null ? x[2] : roll * x[0]}; };
     const both = ds.filter(d => sides[1] && sides[-1] && sides[1][d] && sides[-1][d]), full = both.map(d => { const s = solve([above[d], sides[1][d], sides[-1][d]]); return s.R / s.P; }), roll = full.length ? median(full) : 0;
-    if (thumb && !both.length) { why[f] = 'one side only'; continue; }                                           // it lies on its side: its two axes need all three views
+    // One side alone cannot tell a thinner finger from one that has rolled a little (a real little finger: 0.82 instead of 0.92), and the thumb lies on its side: both need all three views
+    if (!both.length) { why[f] = 'one side only'; continue; }
     if (!thumb && Math.abs(roll) > LEAN_ROLL) { why[f] = `roll ${roll.toFixed(2)}`; continue; }
     const wide = {}, thick = {};
     for (const d of ds) {

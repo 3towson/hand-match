@@ -1361,6 +1361,11 @@ function besideDeg(q, axis, to, h, K, pl) {
   const c = to3d(q, h, K, pl), at = d => sub(to3d([q[0] + d[0], q[1] + d[1]], h, K, pl), c), a = at(axis), s = cross(a, pl.n), k = dot(s, at(to)) < 0 ? -1 : 1;
   return Math.atan2(-k * dot(c, s) / norm(s), Math.abs(dot(c, pl.n))) * 180 / Math.PI;
 }
+// The same along the finger: how far the phone is towards the end the axis points to (- towards its other end).
+function alongDeg(q, axis, h, K, pl) {
+  const c = to3d(q, h, K, pl), a = sub(to3d([q[0] + axis[0], q[1] + axis[1]], h, K, pl), c);
+  return Math.atan2(-dot(c, a) / norm(a), Math.abs(dot(c, pl.n))) * 180 / Math.PI;
+}
 function obliqueCos(q, axis, h, K, pl) {
   const c = to3d(q, h, K, pl), a = sub(to3d([q[0] + axis[0], q[1] + axis[1]], h, K, pl), c), al = norm(a) || 1;
   const a3 = a.map(x => x / al), cl = norm(c), r = c.map(x => x / cl), rp = sub(r, a3.map(x => x * dot(r, a3)));
@@ -1886,7 +1891,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
       const slope = (c[1] + 2 * c[2] * q.d / mm) / mm * mmpx;  // the cut is square to the straight axis, not to the curve
       // the phone leaned over: what is square in the picture is not square on the table (up to 15 degrees off, 3% too wide), so there the distance across is taken on the table
       if (lean) { const P = d => to3d(on(d, off(c, d)), hm, K, pl), s = cross(sub(P(q.d + 3), P(q.d - 3)), pl.n), dir = unit2(v2(on(q.d + 3, off(c, q.d + 3)), on(q.d - 3, off(c, q.d - 3)))), at = lerp2(q.e1, q.e2, 0.5);
-        return [q.d, Math.abs(dot(sub(to3d(q.e2, hm, K, pl), to3d(q.e1, hm, K, pl)), s)) / norm(s) * obliqueCos(at, dir, hm, K, pl), besideDeg(at, dir, v2(lm[17], lm[5]), hm, K, pl)]; }
+        return [q.d, Math.abs(dot(sub(to3d(q.e2, hm, K, pl), to3d(q.e1, hm, K, pl)), s)) / norm(s) * obliqueCos(at, dir, hm, K, pl), besideDeg(at, dir, v2(lm[17], lm[5]), hm, K, pl), alongDeg(at, dir, hm, K, pl)]; }
       return [q.d, dist3(to3d(q.e1, hm, K, pl), to3d(q.e2, hm, K, pl)) * obliqueCos(lerp2(q.e1, q.e2, 0.5), u, hm, K, pl) / Math.hypot(1, slope), besideDeg(lerp2(q.e1, q.e2, 0.5), u, v2(lm[17], lm[5]), hm, K, pl)];
     });
     // lightness along the middle line; a crease, or on the back of the hand the folds over a joint, is dark across the finger, and the middle joint often has two
@@ -3888,7 +3893,8 @@ function applySide(sum, side, shape) {
       // at the same place as the scan's width (middleSpots, baseShare); both count from the end of the flesh
       if (at && own) { const t = sideAt(s.thickness, own, 2.5); at = {at: own, width: w && w.median, thickness: t, est: t == null}; }
       if (at && at.thickness != null && !at.est) put(f + key, at.thickness, from);
-      else if (at && s.ratio != null && w) put(f + key, (at.est && at.thickness != null ? at.thickness / at.width : spot === 'base' ? sideRatio(s, at.at, spot) : s.ratio) * w.median, 'ภาพด้านข้างมองไม่ถึงจุดนี้: คิดจากสัดส่วนหนาต่อกว้างที่วัดได้ของนิ้วนี้', {est: true});
+      // leaned views: a base hidden by the neighbours came out 3-6 mm of circumference too small (December 2026), so it keeps the estimate from its width; the thumb has no other value
+      else if (at && s.ratio != null && w && (side.way !== 'lean' || f === 'thumb')) put(f + key, (at.est && at.thickness != null ? at.thickness / at.width : spot === 'base' ? sideRatio(s, at.at, spot) : s.ratio) * w.median, 'ภาพด้านข้างมองไม่ถึงจุดนี้: คิดจากสัดส่วนหนาต่อกว้างที่วัดได้ของนิ้วนี้', {est: true});
     }
     const w = f === 'thumb' && !(s.base && s.base.width != null) ? null : sum[f + '_width'], t = sum[f + '_thickness'];
     if (w && t && t.how) { const round = x => ramanujan(w.median / 2, x / 2);
@@ -4014,6 +4020,9 @@ async function drawSide(man, side, canvas, grab) {
 // apart (fitFinger in measure.js, 7-10 mm too thick). Nothing but the phone moves: no pose to understand, and no finger that will not stretch alone.
 const LEAN_FROM = 25;         // degrees beside a finger from which on a picture counts as leaned; the thumb points outwards, so the same lean is less beside it (LEAN_THUMB)
 const LEAN_THUMB = 15;
+// With the phone far towards the wrist or the fingertips as well, a picture looks along the finger and its thick joints stand before its thinner parts: on a real hand, 37-50 degrees towards
+// the wrist, outlines came out 1.05-1.12 of the width where at most 1.0 is possible (December 2026).
+const LEAN_ALONG = 38, LEAN_ALONG_THUMB = 50;      // the thumb points outwards: a lean to the hand's side is half along it
 // From a side the next finger hides the one behind it towards its base. Its outline then ends at the neighbour and comes out narrower: a change of more than this against the width
 // from above, from one spot to the next 5 mm on, is no finger's own (thickness over width changes by up to 0.05 there, and half of that shows at 45 degrees).
 const LEAN_STEP = 0.035;
@@ -4038,7 +4047,7 @@ function leanSide(straight, leaned, shape, why = {}) {
     const thumb = f === 'thumb', from = thumb ? LEAN_THUMB : LEAN_FROM, along = r => thumb ? r.m._thumb_along : r.m._along && r.m._along[f];
     // the median outline at every spot, from one side: {d: [mm from the tip, mm, degrees]}
     const look = (frames, side) => { const at = {};
-      for (const r of frames) for (const [d, w, q] of (along(r) || {widths: []}).widths) if (!side || q * side >= from) (at[d] = at[d] || []).push([w, q]);
+      for (const r of frames) for (const [d, w, q, a] of (along(r) || {widths: []}).widths) if (!side || q * side >= from && Math.abs(a) <= (thumb ? LEAN_ALONG_THUMB : LEAN_ALONG)) (at[d] = at[d] || []).push([w, q]);
       const need = Math.max(3, 0.4 * Math.max(0, ...Object.values(at).map(v => v.length)));
       return Object.fromEntries(Object.entries(at).filter(([, v]) => v.length >= need).map(([d, v]) => [d, {w: median(v.map(x => x[0])), q: median(v.map(x => x[1])), sd: (pct(v.map(x => x[0]), 75) - pct(v.map(x => x[0]), 25)) / 1.35}])); };
     const above = look(straight), ds = Object.keys(above).map(Number).sort((a, b) => a - b), sides = {};
@@ -4059,7 +4068,8 @@ function leanSide(straight, leaned, shape, why = {}) {
       for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (i !== j) { const k = A[j][i] / A[i][i]; for (let l = i; l <= n; l++) A[j][l] -= k * A[i][l]; }
       const x = A.map((r, i) => r[n] / r[i]); return {P: x[0], Q: x[1], R: roll == null ? x[2] : roll * x[0]}; };
     const both = ds.filter(d => sides[1] && sides[-1] && sides[1][d] && sides[-1][d]), full = both.map(d => { const s = solve([above[d], sides[1][d], sides[-1][d]]); return s.R / s.P; }), roll = full.length ? median(full) : 0;
-    if (thumb && !both.length) { why[f] = 'one side only'; continue; }                                           // it lies on its side: its two axes need all three views
+    // One side alone cannot tell a thinner finger from one that has rolled a little (a real little finger: 0.82 instead of 0.92), and the thumb lies on its side: both need all three views
+    if (!both.length) { why[f] = 'one side only'; continue; }
     if (!thumb && Math.abs(roll) > LEAN_ROLL) { why[f] = `roll ${roll.toFixed(2)}`; continue; }
     const wide = {}, thick = {};
     for (const d of ds) {

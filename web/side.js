@@ -763,7 +763,8 @@ function applySide(sum, side, shape) {
       // at the same place as the scan's width (middleSpots, baseShare); both count from the end of the flesh
       if (at && own) { const t = sideAt(s.thickness, own, 2.5); at = {at: own, width: w && w.median, thickness: t, est: t == null}; }
       if (at && at.thickness != null && !at.est) put(f + key, at.thickness, from);
-      else if (at && s.ratio != null && w) put(f + key, (at.est && at.thickness != null ? at.thickness / at.width : spot === 'base' ? sideRatio(s, at.at, spot) : s.ratio) * w.median, 'ภาพด้านข้างมองไม่ถึงจุดนี้: คิดจากสัดส่วนหนาต่อกว้างที่วัดได้ของนิ้วนี้', {est: true});
+      // leaned views: a base hidden by the neighbours came out 3-6 mm of circumference too small (December 2026), so it keeps the estimate from its width; the thumb has no other value
+      else if (at && s.ratio != null && w && (side.way !== 'lean' || f === 'thumb')) put(f + key, (at.est && at.thickness != null ? at.thickness / at.width : spot === 'base' ? sideRatio(s, at.at, spot) : s.ratio) * w.median, 'ภาพด้านข้างมองไม่ถึงจุดนี้: คิดจากสัดส่วนหนาต่อกว้างที่วัดได้ของนิ้วนี้', {est: true});
     }
     const w = f === 'thumb' && !(s.base && s.base.width != null) ? null : sum[f + '_width'], t = sum[f + '_thickness'];
     if (w && t && t.how) { const round = x => ramanujan(w.median / 2, x / 2);

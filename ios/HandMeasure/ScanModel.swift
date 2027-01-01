@@ -42,7 +42,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     let leanAfter: Bool
     static let leanFrames = 8                      // pictures from each side
     /// Degrees beside the hand. Less than 30 says little about the thickness (an edge 0.5 mm off makes 2-4 mm of it at 20), and from over 50 the next finger hides more and more.
-    static let leanFrom = 33.0, leanTo = 54.0, leanAlong = 22.0
+    static let leanFrom = 33.0, leanTo = 54.0, leanAlong = 20.0
     /// How a side of the hand is called on the screen: the hand lies palm up, fingers away from its owner.
     static func sideName(_ side: Zone) -> String { side == .thumb ? "นิ้วโป้ง" : "นิ้วก้อย" }
     @Published private(set) var leaning = false    // the rounds are done, the sides are being taken

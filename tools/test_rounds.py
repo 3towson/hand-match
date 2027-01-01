@@ -25,7 +25,7 @@ ROUND = '''async ([round, size, frames, lean]) => { const all = window.__taken |
 MEASURE = '''async ([rounds, lifting]) => { const t = window.__taken, frames = t.frames.filter(f => rounds.includes(f.round)); window.sent.length = 0; window.__error = null;
   await window.runFrames({palmUp: true, lifting, lifts: [], image: {w: 1920, h: 1440}, depth: {w: 256, h: 192}, frames}, async n => t.files[n]);
   const m = window.sent.find(m => m.type === 'result'), s = window.__result && window.__result.summary;
-  return {hand: !!(m && m.hand), length: s && s.hand_length && s.hand_length.median, width: s && s.hand_width && s.hand_width.median, rounds: s && s.hand_length && s.hand_length.rounds, how: s && s.index_thickness2 && s.index_thickness2.how, thick: s && Object.fromEntries(Object.entries(s).filter(([k, v]) => v && /_(thickness2?|circ)$/.test(k)).map(([k, v]) => [k, +v.median.toFixed(1)])), way: window.__result && window.__result.shape.index && window.__result.shape.index.from.thickness, warn: m && m.warn, error: window.__error}; }'''
+  return {hand: !!(m && m.hand), length: s && s.hand_length && s.hand_length.median, width: s && s.hand_width && s.hand_width.median, rounds: s && s.hand_length && s.hand_length.rounds, how: s && s.index_thickness2 && s.index_thickness2.how, thick: s && Object.fromEntries(Object.entries(s).filter(([k, v]) => v && /_(thickness2?|circ)$/.test(k)).map(([k, v]) => [k, +v.median.toFixed(1)])), way: window.__result && window.__result.shape.index && window.__result.shape.index.from.thickness, warn: m && m.warn, error: window.__error, lean: window.__result && window.__result.lean}; }'''
 
 
 def main():
@@ -60,7 +60,7 @@ def main():
             pg.evaluate(ROUND, [n, 1, FRAMES, side])
         lean = pg.evaluate(MEASURE, [[1, 2, 3, 5, 6], False])
         check('the phone leaning to both sides after the rounds: length and width as without', lean['error'] is None and abs(lean['length'] - good['length']) < 0.02 and abs(lean['width'] - good['width']) < 0.02, f"{lean['error']} {(lean['length'] or 0) - good['length']:+.3f} {(lean['width'] or 0) - good['width']:+.3f}")
-        check('... and the fingers measured from there, the thumb too', lean['way'] == 'scan' and all(k in lean['thick'] for k in ('index_circ', 'middle_circ', 'ring_circ', 'little_circ', 'thumb_circ')) and 'thumb_circ' not in good['thick'], f"{sorted(lean['thick'])}, above only: {sorted(good['thick'])}")
+        check('... and the fingers measured from there, the thumb too', lean['way'] == 'scan' and all(k in lean['thick'] for k in ('index_circ', 'middle_circ', 'ring_circ', 'little_circ', 'thumb_circ')) and 'thumb_circ' not in good['thick'], f"{sorted(lean['thick'])}, above only: {sorted(good['thick'])}, {lean['lean']}")
         other = [u.rsplit('/', 1)[1] for u in asked if not u.endswith(('engine.html', 'sim_hand.js'))]
         check('asked for nothing but the scan', not [u for u in other if 'history' in u], sorted(set(other)))
         check('no error on the page', not errors, errors)

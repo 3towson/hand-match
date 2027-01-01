@@ -55,6 +55,11 @@ function besideDeg(q, axis, to, h, K, pl) {
   const c = to3d(q, h, K, pl), at = d => sub(to3d([q[0] + d[0], q[1] + d[1]], h, K, pl), c), a = at(axis), s = cross(a, pl.n), k = dot(s, at(to)) < 0 ? -1 : 1;
   return Math.atan2(-k * dot(c, s) / norm(s), Math.abs(dot(c, pl.n))) * 180 / Math.PI;
 }
+// The same along the finger: how far the phone is towards the end the axis points to (- towards its other end).
+function alongDeg(q, axis, h, K, pl) {
+  const c = to3d(q, h, K, pl), a = sub(to3d([q[0] + axis[0], q[1] + axis[1]], h, K, pl), c);
+  return Math.atan2(-dot(c, a) / norm(a), Math.abs(dot(c, pl.n))) * 180 / Math.PI;
+}
 function obliqueCos(q, axis, h, K, pl) {
   const c = to3d(q, h, K, pl), a = sub(to3d([q[0] + axis[0], q[1] + axis[1]], h, K, pl), c), al = norm(a) || 1;
   const a3 = a.map(x => x / al), cl = norm(c), r = c.map(x => x / cl), rp = sub(r, a3.map(x => x * dot(r, a3)));
@@ -580,7 +585,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
       const slope = (c[1] + 2 * c[2] * q.d / mm) / mm * mmpx;  // the cut is square to the straight axis, not to the curve
       // the phone leaned over: what is square in the picture is not square on the table (up to 15 degrees off, 3% too wide), so there the distance across is taken on the table
       if (lean) { const P = d => to3d(on(d, off(c, d)), hm, K, pl), s = cross(sub(P(q.d + 3), P(q.d - 3)), pl.n), dir = unit2(v2(on(q.d + 3, off(c, q.d + 3)), on(q.d - 3, off(c, q.d - 3)))), at = lerp2(q.e1, q.e2, 0.5);
-        return [q.d, Math.abs(dot(sub(to3d(q.e2, hm, K, pl), to3d(q.e1, hm, K, pl)), s)) / norm(s) * obliqueCos(at, dir, hm, K, pl), besideDeg(at, dir, v2(lm[17], lm[5]), hm, K, pl)]; }
+        return [q.d, Math.abs(dot(sub(to3d(q.e2, hm, K, pl), to3d(q.e1, hm, K, pl)), s)) / norm(s) * obliqueCos(at, dir, hm, K, pl), besideDeg(at, dir, v2(lm[17], lm[5]), hm, K, pl), alongDeg(at, dir, hm, K, pl)]; }
       return [q.d, dist3(to3d(q.e1, hm, K, pl), to3d(q.e2, hm, K, pl)) * obliqueCos(lerp2(q.e1, q.e2, 0.5), u, hm, K, pl) / Math.hypot(1, slope), besideDeg(lerp2(q.e1, q.e2, 0.5), u, v2(lm[17], lm[5]), hm, K, pl)];
     });
     // lightness along the middle line; a crease, or on the back of the hand the folds over a joint, is dark across the finger, and the middle joint often has two

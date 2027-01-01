@@ -4,7 +4,7 @@
     python tools/test_lean.py --print      # every finger of every hand, mm
 
 Every hand lies flat and is seen from straight above and from both sides (tools/sim_hand.js, press: how flat it is). Checked: thickness and circumference at the base and in the middle of
-every finger and the thumb's, one side alone, and that views from straight above alone give nothing. The simulated skin, light and LiDAR are a guess, and a real finger is no ellipse: this
+every finger and the thumb's, and that one side alone or views from straight above alone give nothing. The simulated skin, light and LiDAR are a guess, and a real finger is no ellipse: this
 checks the geometry, not a real hand.
 """
 import os, sys
@@ -16,8 +16,8 @@ from test_engine import ROOT, SEEDED, serve  # noqa: E402
 PRESS, CURL, SPREAD, LEAN = [.8, .88, .94, .84], [3, 8, 14, 6, 0], [45, 38, 50, 42], [(32, 50), (28, 38), (40, 52)]
 SEE = '''([n, opt, lean]) => { const p = SIM.cases(1, opt, n)[0]; p.folds = Object.fromEntries([['index', 88], ['middle', 97], ['ring', 90], ['little', 71]].map(([f, l]) => [f, [{at: 0.26 * l * p.s, d: 0.2}, {at: 0.51 * l * p.s, d: 0.2}]]));
   const h = SIM.build(p), R = SIM.rng(p.seed), rad = Math.PI / 180, out = {up: [], thumb: [], little: [], bad: []};
-  for (const [name, side, count] of [['up', 0, 5], ['thumb', 180, 5], ['little', 0, 5]]) for (let k = 0; k < count; k++) {
-    const t = name === 'up' ? R.r(0, 6) : R.r(...lean), d = name === 'up' ? R.r(0, 360) : side + R.r(-25, 25), D = R.r(340, 410);
+  for (const [name, side, count] of [['up', 0, 5], ['thumb', 180, 6], ['little', 0, 6]]) for (let k = 0; k < count; k++) {
+    const t = name === 'up' ? R.r(0, 6) : R.r(...lean), d = name === 'up' ? R.r(0, 360) : side + R.r(-20, 20), D = R.r(340, 410);
     const cam = {x: -Math.sin(t * rad) * Math.cos(d * rad) * D + R.r(-10, 10), y: 110 - Math.sin(t * rad) * Math.sin(d * rad) * D, h: Math.cos(t * rad) * D, tilt: t, dir: d, roll: R.r(-8, 8)};
     const f = SIM.render(h, cam, R), r = measureFrame(f.img, f.W, f.H, f.depth, null, f.K, f.lm, true, name === 'up' ? undefined : {lean: true});
     if (r.reject) out.bad.push(name + ': ' + r.reject); else { r.mask = r.height = null; out[name].push(r); } }
@@ -62,21 +62,20 @@ def main():
     for h in res:
         if h['bad']: print('hand', h['n'], h['bad'])
         if show:
-            print('hand', h['n'], h['p'], 'one side alone, thickness/width:', h['one'], 'thumb:', h['thumb'], 'not used:', h['why'])
+            print('hand', h['n'], h['p'], 'thumb:', h['thumb'], 'not used:', h['why'])
             for r in h['rows']: print(f"   {r['f']:6} {r['spot']:4} want {r['want']:5.1f} got {r['got'] and round(r['got'], 1)} {'(worked out)' if r['est'] else ''} circ {r['circ'] and round(r['circ'], 1)} sides {r['sides']} roll {r['roll']}")
 
     def check(ok, text, *more):
         print('ok   ' if ok else 'FAIL ', text, *more)
         if not ok: failed.append(text)
-    for spot, lim, most in (('mid', 0.35, 1.2), ('base', 0.6, 1.8)):
+    for spot, lim, most, least in (('mid', 0.35, 1.2, 28), ('base', 0.6, 1.8, 12)):              # a base hidden from both sides is not worked out: the app keeps the estimate from the width
         v = [r['got'] - r['want'] for r in rows if r['spot'] == spot and r['got'] is not None and r['how'] and 'ประมาณ' not in r['how']]
-        check(len(v) >= 30 and size(v) < lim and max(map(abs, v)) < most, f'thickness, {spot}: every finger, within {lim} on average, {most} at most', f'mean {sum(v) / len(v):+.2f}, size {size(v):.2f}, most {max(v, key=abs):+.2f}, {len(v)} of 32')
-    c = [r['circ'] for r in rows if r['circ'] is not None]
-    check(len(c) >= 30 and size(c) < 1.5, 'circumference at the base within 1.5 on average', f'mean {sum(c) / len(c):+.2f}, size {size(c):.2f}, most {max(c, key=abs):+.2f}')
+        check(len(v) >= least and size(v) < lim and max(map(abs, v)) < most, f'thickness, {spot}: within {lim} on average, {most} at most', f'mean {sum(v) / len(v):+.2f}, size {size(v):.2f}, most {max(v, key=abs):+.2f}, {len(v)} of 32')
+    c = [r['circ'] for r in rows if r['circ'] is not None and r['how'] and 'ประมาณ' not in r['how']]
+    check(len(c) >= 12 and size(c) < 1.5, 'circumference at the base within 1.5 on average', f'mean {sum(c) / len(c):+.2f}, size {size(c):.2f}, most {max(c, key=abs):+.2f}')
     t = [x - h['p']['press'] for h in res if h['thumb'] for x in h['thumb']['share'][4:10] if x is not None]
     check(len(t) >= 20 and size(t) < 0.06, 'the thumb: thickness over width of its first 30 mm within 0.06', f'size {size(t) if t else None}, {len(t)} spots')
-    one = [x - h['p']['press'] for h in res for s in h['one'].values() if s for x in s.values() if x is not None]
-    check(len(one) >= 40 and size(one) < 0.05, 'one side alone: thickness over width in the middle within 0.05', f'size {size(one):.3f}, {len(one)} of 64')
+    check(not any(h['one'].values()), 'nothing from one side alone: a finger that has rolled a little looks thinner or thicker from there')
     check(all(h['none'] is None for h in res), 'nothing from pictures taken straight from above')
     print('FAILED: ' + '; '.join(failed) if failed else 'all good')
     sys.exit(1 if failed else 0)

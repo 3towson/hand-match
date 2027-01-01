@@ -7,6 +7,7 @@ const SIM = (() => {
   const rng = seed => { let a = seed | 0; const u = () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
     return {u, n: () => Math.sqrt(-2 * Math.log(1 - u())) * Math.cos(2 * Math.PI * u()), r: (lo, hi) => lo + (hi - lo) * u()}; };
   // Hand p: s length scale, w width scale, t thickness scale, curl how far the fingertips rise off the table (mm),
+  // press (optional) the whole hand pressed to this share of its height, so that every finger is thinner than wide by it,
   // spread index-little angle (deg), skin / table colours, crease darkness, crease2 a second crease 9 mm down the arm, palmLine a line 11 mm up in the palm.
   // folds (optional) lines across the fingers on the palm side: {index: [{at: mm from the fingertip along the table, d: darkness, slant}], ...}. With it the skin round the bases is
   // shaded as one smooth round finger: the step where these round cones meet the ball of the knuckle is as dark as a fold (10%), which no real hand has.
@@ -78,7 +79,7 @@ const SIM = (() => {
     const dx = px - ba[0] * q, dy = py - ba[1] * q, dz = pz - ba[2] * q; return Math.sqrt(dx * dx + dy * dy + dz * dz) - c.ra - rr * q; };
   // One frame: cam {x, y, h, tilt (deg), dir (deg), roll (deg)} -> image, depth, landmarks as the app saves them
   function render(hand, cam, R) {
-    const p = hand.p, f = 1450, K = [f, f, 959.5, 719.5];
+    const p = hand.p, k0 = p.press || 1, f = 1450, K = [f, f, 959.5, 719.5];
     for (const c of hand.cones) { c.ba = [0, 1, 2].map(i => c.b[i] - c.a[i]); c.l2 = c.ba.reduce((q, v) => q + v * v, 0); c.rr = c.rb - c.ra; const l = Math.sqrt(c.l2), g = c.rr / l; c.slide = g / Math.sqrt(Math.max(1e-6, 1 - g * g)) / l; }
     const th = cam.tilt * Math.PI / 180, ph = cam.dir * Math.PI / 180, ro = cam.roll * Math.PI / 180, C = [cam.x, cam.y, cam.h];
     const zc = [Math.sin(th) * Math.cos(ph), Math.sin(th) * Math.sin(ph), -Math.cos(th)];
@@ -90,21 +91,21 @@ const SIM = (() => {
     for (let ty = 0; ty < H; ty += TS) for (let tx = 0; tx < W; tx += TS) {
       // the cones this tile can see: distance from the tile's middle ray to the cone's axis
       const dm = dir(tx + TS / 2, ty + TS / 2), dl = norm(dm), near = [], margin = 6 + TS * 0.8 * cam.h / f;
-      for (const c of hand.cones) { let best = 1e9; for (let q = 0; q <= 1.0001; q += 0.05) { const P = [c.a[0] + c.ba[0] * q - C[0], c.a[1] + c.ba[1] * q - C[1], c.a[2] + c.ba[2] * q - C[2]], s0 = dot(P, dm) / (dl * dl); best = Math.min(best, Math.hypot(P[0] - dm[0] * s0, P[1] - dm[1] * s0, P[2] - dm[2] * s0) - c.ra - c.rr * q); } if (best < margin + Math.sqrt(c.l2) * 0.025) near.push(c); }
+      for (const c of hand.cones) { let best = 1e9; for (let q = 0; q <= 1.0001; q += 0.05) { const P = [c.a[0] + c.ba[0] * q - C[0], c.a[1] + c.ba[1] * q - C[1], (c.a[2] + c.ba[2] * q) * k0 - C[2]], s0 = dot(P, dm) / (dl * dl); best = Math.min(best, Math.hypot(P[0] - dm[0] * s0, P[1] - dm[1] * s0, P[2] - dm[2] * s0) - c.ra - c.rr * q); } if (best < margin + Math.sqrt(c.l2) * 0.025) near.push(c); }
       for (let v = ty; v < Math.min(H, ty + TS); v++) for (let u = tx; u < tx + TS; u++) {
         const a = (u - K[2]) / f, b = (v - K[3]) / f, dx = xc[0] * a + yc[0] * b + zc[0], dy = xc[1] * a + yc[1] * b + zc[1], dz = xc[2] * a + yc[2] * b + zc[2], l = Math.sqrt(dx * dx + dy * dy + dz * dz);
         const o = v * W + u, s0 = -C[2] / dz; let r, g, bl, Z = s0, hit = false, clear = 1e9;
         if (near.length) {
           let s = (62 - C[2]) / dz;
           for (let it = 0; it < 60 && s < s0; it++) {
-            const x = C[0] + dx * s, y = C[1] + dy * s, z = C[2] + dz * s; let m = 1e9; for (const c of near) { const q = sd(c, x, y, z); if (q < m) m = q; }
+            const x = C[0] + dx * s, y = C[1] + dy * s, z = C[2] + dz * s; let m = 1e9; for (const c of near) { const q = sd(c, x, y, z / k0); if (q < m) m = q; }
             if (m < 0.02) { hit = true; Z = s; break; }
-            s += m / l;
+            s += m * k0 / l;
           }
-          if (!hit) { const x = C[0] + dx * s0, y = C[1] + dy * s0; for (const c of near) clear = Math.min(clear, sd(c, x, y, 3)); }
+          if (!hit) { const x = C[0] + dx * s0, y = C[1] + dy * s0; for (const c of near) clear = Math.min(clear, sd(c, x, y, 3 / k0)); }
         }
         if (hit) {
-          const x = C[0] + dx * Z, y = C[1] + dy * Z, z = C[2] + dz * Z, e = 0.4, F = (X, Y, ZZ) => { let m = 1e9; for (const c of near) { const q = sd(c, X, Y, ZZ); if (q < m) m = q; } return m; };
+          const x = C[0] + dx * Z, y = C[1] + dy * Z, z = C[2] + dz * Z, e = 0.4, F = (X, Y, ZZ) => { let m = 1e9; for (const c of near) { const q = sd(c, X, Y, ZZ / k0); if (q < m) m = q; } return m; };
           const n0 = F(x, y, z), nx = F(x + e, y, z) - n0, ny = F(x, y + e, z) - n0, nz = F(x, y, z + e) - n0, nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
           const face = Math.max(0, -(nx * dx + ny * dy + nz * dz) / (nl * l));          // light close to the camera (the torch) + room light
           let sh = 0.62 + 0.38 * face;
@@ -139,7 +140,7 @@ const SIM = (() => {
     const wav = blur(Float32Array.from(d, () => R.n()), 6); let ws = 0; for (const v of wav) ws += v * v; ws = Math.sqrt(ws / wav.length);
     for (let i = 0; i < d.length; i++) d[i] = (d[i] + wav[i] / ws * p.dwave + R.n() * 0.5) * (1 + (p.dscale || 0));
     // hand points: a bias that stays for the whole placement (p.lmBias) and some jitter per frame, in mm
-    const px = f / (cam.h - 12), lm = hand.J.map((q, i) => { const c = proj(q), bi = p.lmBias[i]; return [c[0] + (bi[0] + R.n() * 0.6) * px, c[1] + (bi[1] + R.n() * 0.6) * px]; });
+    const px = f / (cam.h - 12), lm = hand.J.map((q, i) => { const c = proj([q[0], q[1], q[2] * k0]), bi = p.lmBias[i]; return [c[0] + (bi[0] + R.n() * 0.6) * px, c[1] + (bi[1] + R.n() * 0.6) * px]; });
     return {img, W, H, depth: {w: DW, h: DH, data: d}, K, lm};
   }
   // n different hands and postures (from: the first one's number), none of them anyone's

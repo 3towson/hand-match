@@ -50,6 +50,11 @@ const ramanujan = (a, b) => { const h = (a - b) ** 2 / (a + b) ** 2; return Math
 function scaledK(k, W) { const s = Math.abs(2 * k[2] - W) < 0.1 * W ? 1 : W / (2 * k[2]); return k.map(v => v * s); }
 function ray(u, v, K) { return [(u - K[2]) / K[0], (v - K[3]) / K[1], 1]; }
 function to3d(pt, h, K, pl) { const r = ray(pt[0], pt[1], K), t = (h - pl.d) / dot(pl.n, r); return [r[0] * t, r[1] * t, r[2] * t]; }
+// How far beside a finger the camera stands, in degrees from straight above it: + on the thumb's side (to: the image direction from the little finger to the index finger)
+function besideDeg(q, axis, to, h, K, pl) {
+  const c = to3d(q, h, K, pl), at = d => sub(to3d([q[0] + d[0], q[1] + d[1]], h, K, pl), c), a = at(axis), s = cross(a, pl.n), k = dot(s, at(to)) < 0 ? -1 : 1;
+  return Math.atan2(-k * dot(c, s) / norm(s), Math.abs(dot(c, pl.n))) * 180 / Math.PI;
+}
 function obliqueCos(q, axis, h, K, pl) {
   const c = to3d(q, h, K, pl), a = sub(to3d([q[0] + axis[0], q[1] + axis[1]], h, K, pl), c), al = norm(a) || 1;
   const a3 = a.map(x => x / al), cl = norm(c), r = c.map(x => x / cl), rp = sub(r, a3.map(x => x * dot(r, a3)));
@@ -288,7 +293,8 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
   const pl = hasDepth ? fitPlane(near.length >= 120 ? near : far) : opt.plane;
   if (!pl) return {reject: 'หาพื้นโต๊ะไม่เจอ'};
   const tilt = Math.acos(Math.abs(pl.n[2])) * 180 / Math.PI;
-  if (tilt > 35) return {reject: 'กล้องเอียงเกินไป'};
+  const lean = !!(opt && opt.lean);                            // a picture from the side on purpose, for the fingers' thickness (web/lean.js)
+  if (tilt > (lean ? 62 : 35)) return {reject: 'กล้องเอียงเกินไป'};
   const height = hasDepth ? new Float32Array(dw * dh) : null;
   if (hasDepth) for (let i = 0; i < dh; i++) for (let j = 0; j < dw; j++) {
     const Z = depth.data[i * dw + j];
@@ -572,7 +578,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     c = fit(good);
     const widths = good.map(q => {
       const slope = (c[1] + 2 * c[2] * q.d / mm) / mm * mmpx;  // the cut is square to the straight axis, not to the curve
-      return [q.d, dist3(to3d(q.e1, hm, K, pl), to3d(q.e2, hm, K, pl)) * obliqueCos(lerp2(q.e1, q.e2, 0.5), u, hm, K, pl) / Math.hypot(1, slope)];
+      return [q.d, dist3(to3d(q.e1, hm, K, pl), to3d(q.e2, hm, K, pl)) * obliqueCos(lerp2(q.e1, q.e2, 0.5), u, hm, K, pl) / Math.hypot(1, slope), besideDeg(lerp2(q.e1, q.e2, 0.5), u, v2(lm[17], lm[5]), hm, K, pl)];
     });
     // lightness along the middle line; a crease, or on the back of the hand the folds over a joint, is dark across the finger, and the middle joint often has two
     // side by side, so its place is the centre of the darkness around the darkest spot
@@ -596,7 +602,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     // as high as the outline whose end the distance is counted from
     const flatTo = p => { const d = sub(to3d(p, 2 * hm, K, pl), to3d(end, hm, K, pl)), k = dot(d, pl.n); return norm(sub(d, pl.n.map(x => x * k))); }, far = c => flatTo(lerp2(c.e1, c.e2, 0.5));
     const middle = up && creases[0] && creases[1] ? (far(creases[0]) + far(creases[1])) / 2 : null;
-    return {widths, creases: up ? creases : null, folds: up ? null : creases, tip: end, middle, fold: up ? baseSkin() : null};
+    return {widths, lines: good.map(q => [q.e1, q.e2]), creases: up ? creases : null, folds: up ? null : creases, tip: end, middle, fold: up ? baseSkin() : null};
     // The skin round the finger's base, for baseFold: rows [mm from the tip, lightness in every column of FOLD.cols], the tracked knuckle in the same mm, and
     // line(L, slant): the fold's two ends in this picture. Past the last cut the middle line goes straight on.
     function baseSkin() {
@@ -645,10 +651,10 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
   // the measured widths, and the little finger read thicker than the index: no use as finger thickness.
   // On cloth over a bed the hand sinks in: the cloth beside it is higher than what it rests on, the palm read 13 mm thick
   // instead of 25-35, and hand length came out 5.6 mm short (2026-12-23). No value is better than that one.
-  if (hp != null && hp < 18) return {reject: 'พื้นนุ่มเกินไป มือจมลงไป ให้วางมือบนพื้นแข็ง'};
-  if (hp > 50) return {reject: 'มือไม่ได้วางราบบนโต๊ะ'};
+  if (!lean && hp != null && hp < 18) return {reject: 'พื้นนุ่มเกินไป มือจมลงไป ให้วางมือบนพื้นแข็ง'};
+  if (!lean && hp > 50) return {reject: 'มือไม่ได้วางราบบนโต๊ะ'};
   const tipH = ['index', 'middle', 'ring', 'little'].map(f => hSample([0.65, 0.75, 0.85].map(t => lerp2(lm[FINGERS[f][0]], lm[FINGERS[f][3]], t)), 50)).filter(x => x != null);
-  if (tipH.length >= 3 && median(tipH) > 24) return {reject: 'มือไม่ได้วางราบบนโต๊ะ'};
+  if (!lean && tipH.length >= 3 && median(tipH) > 24) return {reject: 'มือไม่ได้วางราบบนโต๊ะ'};
   m.palm_thickness = hp;
   const thick = {}, raw = {}, atHand = {};                     // atHand: how wide a finger is where it meets the hand, for the hand width below
   let midTip = null;
@@ -694,8 +700,9 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
       if (f === 'middle') midTip = ft.pt;
       // how far from the thumb's end its base is, along the bones and with the nail, as the picture of its nail counts it (web/side.js, sum._thumb_base); only where the web was seen
       if (f === 'thumb' && webs.some(w => w.p && w.of.includes(f))) m._thumb_base = dist3(to3d(lerp2(sa, sb, atBase), hm, K, pl), P[1]) + dist3(P[1], to3d(ft.pt, hm, K, pl)) + (ft.nail >= NAIL_MIN ? ft.nail : 0);
-      if (f !== 'thumb') {
-        const own = (m._along = m._along || {})[f] = alongFinger(b0, ft.pt, hm, ring && ring.map(t => lerp2(sa, sb, t)));
+      {
+        const own = alongFinger(b0, ft.pt, hm, ring && ring.map(t => lerp2(sa, sb, t)));
+        if (f === 'thumb') m._thumb_along = own; else (m._along = m._along || {})[f] = own;                  // the thumb's: only for web/lean.js
         // how far from the tip the base was measured: the side view takes the thickness there (web/side.js)
         if (own) { const u = unit2(v2(b0, ft.pt)), q = v2(lerp2(sa, sb, atBase), ft.pt); own.base = (q[0] * u[0] + q[1] * u[1]) * dist3(to3d(b0, hm, K, pl), to3d(ft.pt, hm, K, pl)) / len2(v2(b0, ft.pt)); }
       }

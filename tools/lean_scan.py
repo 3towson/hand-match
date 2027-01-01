@@ -1,0 +1,84 @@
+"""Finger thickness from leaned frames (web/lean.js) on real scans that have some, whatever they were taken for.
+
+    python tools/lean_scan.py scans/<scan> ... [--real real.json] [--from 20] [--pictures <folder>]
+
+Frames under 10 degrees are the view from above, those of --from degrees and more the leaned ones (a scan made for it says so itself: 'lean' in the manifest). Prints, per finger and spot,
+thickness over width from both sides, from the thumb's side and from the little finger's side alone, and the circumference against --real ({"index_circ": mm, "index_circ2": mm, ...}; circ:
+1 cm above the web, circ2: the middle of the middle segment; differences only), next to the one from the width alone. --pictures draws the outlines that were measured on every leaned frame:
+they show a hand and stay on this computer (scans/ is git-ignored).
+"""
+import argparse, json, os, re, sys
+from concurrent.futures import ProcessPoolExecutor
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from test_engine import ROOT, SEEDED, serve  # noqa: E402
+
+RUN = '''async ([base, from, pictures]) => {
+  const man = await (await fetch(base + 'manifest.json')).json(), W = man.image.w, H = man.image.h, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d', {willReadFrequently: true}), up = [], lean = [], bad = [], shots = [], marked = man.frames.some(f => f.lean);
+  for (const fr of man.frames) {
+    const bmp = await createImageBitmap(await (await fetch(base + fr.jpg)).blob()); g.drawImage(bmp, 0, 0, W, H);
+    const d = new Float32Array(await (await fetch(base + fr.depth)).arrayBuffer()).map(x => x * 1000), conf = fr.conf ? {w: man.depth.w, h: man.depth.h, data: new Uint8Array(await (await fetch(base + fr.conf)).arrayBuffer())} : null;
+    const r = measureFrame(g.getImageData(0, 0, W, H).data, W, H, {w: man.depth.w, h: man.depth.h, data: d}, conf, fr.K, fr.lm, true, {lean: true});
+    if (r.reject) { bad.push(r.reject); continue; }
+    r.mask = r.height = null; r.lm = fr.lm;
+    if (marked ? !fr.lean : r.tilt < 10) up.push(r); else if (marked || r.tilt >= from) { lean.push(r);
+      if (pictures) { g.lineWidth = 2; for (const [f, a] of [...Object.entries(r.m._along || {}), ['thumb', r.m._thumb_along]]) if (a) for (const [p, q] of a.lines) { g.strokeStyle = '#f5c400'; g.beginPath(); g.moveTo(...p); g.lineTo(...q); g.stroke(); }
+        shots.push([r.tilt, cv.toDataURL('image/jpeg', 0.8)]); } }
+  }
+  if (!up.length) return {error: 'no frame from above', bad};
+  const sum = summarize(up, true), shape = fingerShape(up, sum); middleSpots(sum, shape);
+  const beside = r => r.m._along && Object.values(r.m._along).map(a => a && a.widths.length && a.widths[a.widths.length >> 1][2]).find(x => x != null), sides = {both: lean, thumb: lean.filter(r => beside(r) > 0), little: lean.filter(r => beside(r) < 0)}, out = {};
+  const at = (list, d) => { const i = list.findIndex(p => p[0] >= d); return i < 0 ? null : i ? list[i - 1][1] + (list[i][1] - list[i - 1][1]) * (d - list[i - 1][0]) / (list[i][0] - list[i - 1][0]) : list[0][1]; };
+  for (const [name, frames] of Object.entries(sides)) { const s = leanSide(up, frames, shape); if (!s) continue;
+    for (const [f, q] of Object.entries(s.fingers)) for (const spot of ['base', 'mid']) if (q[spot] && q[spot].thickness) (out[f + ' ' + spot] = out[f + ' ' + spot] || {})[name] = {w: q[spot].width, t: q[spot].thickness, est: q[spot].est, sets: q.sets, roll: q.roll}; }
+  const wide = {}; for (const f of ['index', 'middle', 'ring', 'little']) for (const spot of ['base', 'mid']) { const w = sum[f + (spot === 'base' ? '_width' : '_width2')]; if (w) wide[f + ' ' + spot] = w.median; }
+  const ellipse = {}; for (const [k, v] of Object.entries(out)) for (const [n, q] of Object.entries(v)) q.c = ramanujan((k.startsWith('thumb') ? q.w : wide[k] || q.w) / 2, q.t / 2);
+  const shares = {}; for (const [name, side] of [['thumb', 1], ['little', -1]]) for (const f of ['index', 'middle', 'ring', 'little']) { const v = {}; for (const r of sides[name]) for (const [d, w, q] of (r.m._along[f] || {widths: []}).widths) { const a = shape[f] && shape[f].widths.find(p => p[0] === d); if (a) (v[d] = v[d] || []).push([w / a[1], q]); }
+    shares[name + ' ' + f] = Object.entries(v).map(([d, x]) => `${d}:${median(x.map(y => y[0])).toFixed(2)}@${Math.round(median(x.map(y => y[1])))}`).join(' '); }
+  return {n: [up.length, sides.thumb.length, sides.little.length], tilts: lean.map(r => Math.round(r.tilt) * Math.sign(beside(r) || 0)), out, wide, k: CIRC_K, bad, shots, shares}; }'''
+
+
+def run(job):
+    scan, start, pictures = job
+    from playwright.sync_api import sync_playwright
+    port = serve()
+    with sync_playwright() as p:
+        exe = os.environ.get('CHROME')
+        b = p.chromium.launch(executable_path=exe) if exe else p.chromium.launch()
+        pg = b.new_page(); pg.set_default_timeout(400000)
+        pg.add_init_script(SEEDED)
+        pg.goto(f'http://127.0.0.1:{port}/mat/hm-mat-a4.json')
+        pg.set_content('<p id="status"></p><p id="prog"></p>')
+        pg.add_script_tag(content='\n'.join(open(os.path.join(ROOT, 'web', f), encoding='utf-8').read() for f in ('measure.js', 'side.js', 'lean.js')))
+        out = pg.evaluate(RUN, ['/' + os.path.relpath(scan, ROOT).replace(os.sep, '/') + '/', start, pictures])
+        b.close()
+    return scan, out
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('scans', nargs='+'); ap.add_argument('--real'); ap.add_argument('--from', dest='start', type=float, default=20); ap.add_argument('--pictures')
+    a = ap.parse_args()
+    real = json.load(open(a.real, encoding='utf-8')) if a.real else {}
+    with ProcessPoolExecutor(min(4, len(a.scans))) as ex: res = list(ex.map(run, [(os.path.abspath(s), a.start, bool(a.pictures)) for s in a.scans]))
+    for scan, r in res:
+        name = os.path.basename(scan)
+        if 'error' in r: print(name, r['error'], r['bad'][:3]); continue
+        print(f"{name}: {r['n'][0]} from above, {r['n'][1]} from the thumb's side, {r['n'][2]} from the little finger's {r['tilts']}{' refused: ' + str(r['bad'][:4]) if r['bad'] else ''}")
+        for k, v in r['out'].items():
+            f, spot = k.split(); want = real.get(f + ('_circ' if spot == 'base' else '_circ2')); w = r['wide'].get(k)
+            alone = 3.14159 * r['k'] * w if w else None
+            cell = lambda q: f"{q['t'] / q['w']:.2f}{'*' if q['est'] else ' '}" + (f" {q['c'] - want:+5.1f}" if want else f" {q['c'] - alone:+5.1f}~" if alone else '')
+            print(f"   {k:12}" + '  '.join(f'{n}: {cell(v[n]) if n in v else "-":14}' for n in ('both', 'thumb', 'little')) + (f'  width alone {alone - want:+5.1f}' if want and alone else '') + f"  roll {v.get('both', {}).get('roll')}")
+        for k, v in r['shares'].items():
+            if v: print(f'      outline/width {k:14} {v}')
+        if a.pictures:
+            import base64
+            os.makedirs(a.pictures, exist_ok=True)
+            for i, (t, url) in enumerate(r['shots']): open(os.path.join(a.pictures, f'{name}-{i:02}-{t:.0f}.jpg'), 'wb').write(base64.b64decode(url.split(',')[1]))
+    print("thickness/width and circumference minus the real one, mm (~ minus the width's own, no real one given; * worked out, not seen there)")
+
+
+if __name__ == '__main__':
+    main()

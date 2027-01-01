@@ -76,7 +76,7 @@ def main():
         pg.on('pageerror', lambda e: errors.append(str(e)[:300]))
         pg.add_init_script(SEEDED)
         pg.route('**/cdn.jsdelivr.net/**', lambda r: r.abort())      # MediaPipe: not needed here
-        pg.goto(f'http://127.0.0.1:{port}/index.html')
+        pg.goto(f'http://127.0.0.1:{port}/index.html?dev')                      # as Hand Match Dev
         pg.wait_for_function('() => typeof creaseTogether === "function"')
         pg.add_script_tag(url=f'http://127.0.0.1:{port}/tools/sim_hand.js')
 
@@ -112,6 +112,12 @@ def main():
         for name, opt, want in cases:
             got = pg.evaluate(FIND, opt)
             check(got is None if want is None else got is not None and abs(got - want) <= 1.2, f'{name}: {got}, drawn at {want}')
+
+        pg.evaluate('() => { DEV = false; }')                        # Hand Match: the rule of 37, no length where over a quarter of the arm is lost
+        for name, opt, want in [c for c in cases if 'hand' in c[1]]:
+            got, want = pg.evaluate(FIND, opt), None if opt.get('lost') else want
+            check(got is None if want is None else got is not None and abs(got - want) <= 1.2, f'in Hand Match, {name}: {got}, drawn at {want}')
+        pg.evaluate('() => { DEV = true; }')
 
         clear, none = dict(lines=[bent, palm]), dict(lines=[palm])
         for rounds, shown in (([clear], True), ([clear, none, none], False), ([clear, clear, none], True), ([clear, none], True), ([none, none, none], False)):

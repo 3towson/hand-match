@@ -5,7 +5,7 @@ import SwiftUI
 @main
 struct HandMatchApp: App {
     init() {
-        // The scanner files a finger recording under the name of the hand it belongs to. Here there is one hand and nobody is asked for a name.
+        // The scanner files a scan under the name of the hand it shows. Here there is one hand and nobody is asked for a name.
         UserDefaults.standard.set("me", forKey: "person")
         HandStore.clearPictures()                   // what a measurement that was broken off left behind
     }

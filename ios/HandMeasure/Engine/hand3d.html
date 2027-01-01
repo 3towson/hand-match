@@ -136,6 +136,8 @@ td input{width:86px;font:16px 'IBM Plex Mono',monospace;padding:6px;border:1px s
 // copies it into the app). The first number goes up when measured values change, the second when only the rest of the
 // app does. Every app file handed out gets a new one and a row in docs/VERSIONS-TH.md, with its errors on real scans.
 const VERSION = '39';
+// Only Hand Match Dev opens its page with ?dev (Paper.dev in ios/HandMeasure/Paper.swift): what the owner has not yet ordered for Hand Match, the app for everyone, too. In the tools: compare_scans.py --dev.
+let DEV = new URLSearchParams(location.search).has('dev');
 const $ = id => document.getElementById(id);
 const statusEl = $('status'), progEl = $('prog');
 const say = (t, p) => { statusEl.textContent = t; if (p != null) progEl.style.width = Math.round(p * 100) + '%'; };
@@ -1288,12 +1290,13 @@ function shadowEdge(light, on, n, nx) {
 // arm seen 0.45 of the hand's width) "slim" was then too small, the crease already counted as hand and a line farther up the arm won: 17 mm too long, without a word. Now the crease has to be the same whether the arm
 // is at least the first or the second share wide, else there is none. Usual are 0.57-0.74 (1% to all of 894 frames, half of them over 0.68); five good photos of one hand have 0.51-0.58, and only the second share
 // put two of them on a line of the palm, 7 mm too short. With strips of 0 to 30 mm cut off one side of the arm in 80 real scans (3400 copies): more than 2 mm off in 13% before, in none now; right in 27% before, 55% now.
+// floor: Hand Match keeps the rule of 37 until the owner says otherwise (DEV): no length under the first share, and the arm never taken for slimmer than the second.
 // place, reach: where the hand's own size says that the crease is (creaseGuesses), from three pictures on: a line more than reach mm off is another one (the right ones were within 3 mm of it,
 // second ones 7-21 farther up the arm).
 // Shadows: where the arm is lit unevenly (its darkest place under fall of its lightest; 0.67 and more in 250 rounds without a shadow on it) or no line is found, every picture is first set
 // against its own light (even: mm, sigma). Shadows drawn over the wrists of 75 real scans of four hands (2027-01-01), edge -12 to 18 mm from the crease: with edges 2 to 15 mm wide 28% of the
 // pictures gave a length more than 2 mm off before, 3% now; 56% give the right one (70% before), the rest none (an edge near the crease). Where the light falls slowly over 25 to 75 mm 87% are right, 31% before.
-const TOGETHER = {line: 0.6, near: 1.5, far: 5, half: 20, slope: [-0.3, 0.5], bow: [-0.01, -0.005, 0, 0.005, 0.01], deep: [-0.02, 0.05], apart: 3, gap: 2, free: 0.8, slim: [1.1, 1.25], share: 0.9, dark: 0.02, faint: 0.013, even: 3, fall: 0.6, arm: [0.58, 0.65], lost: 0.5, reach: 6};
+const TOGETHER = {line: 0.6, near: 1.5, far: 5, half: 20, slope: [-0.3, 0.5], bow: [-0.01, -0.005, 0, 0.005, 0.01], deep: [-0.02, 0.05], apart: 3, gap: 2, free: 0.8, slim: [1.1, 1.25], share: 0.9, dark: 0.02, faint: 0.013, even: 3, fall: 0.6, arm: [0.58, 0.65], lost: 0.5, floor: [0.55, 0.58], reach: 6};
 function creaseTogether(patches, even, least = TOGETHER.dark, place = null, share = 0) {                             // {L: mm along the table from the middle fingertip, dark}, {shadow: true} or null
   patches = patches.filter(Boolean);
   if (!patches.length) return null;
@@ -1305,8 +1308,9 @@ function creaseTogether(patches, even, least = TOGETHER.dark, place = null, shar
   const rows = Array.from({length: n}, (_, i) => { let t = 0; for (let j = 0; j < nx; j++) t += on[i * nx + j]; return t * WRIST.across; }), w = rows.map((_, i) => { let t = 0, m = 0; for (let q = Math.max(0, i - 6); q <= Math.min(n - 1, i + 6); q++) { const g = Math.exp(-((q - i) ** 2) / 18); t += g * rows[q]; m += g; } return t / m; });
   const wrist = median(patches.map(p => p.wrist)) - lo, arm = w.slice(Math.round((wrist + 14) / S), Math.round((wrist + 40) / S)).filter(v => v > 0);
   if (arm.length < 8 / S) return null;                         // hardly any bare arm: nothing to tell the crease from a line of the palm by
-  const hands = patches.map(p => p.hand).filter(v => v > 0), hand = hands.length ? median(hands) : 0, seen = pct(arm.filter(v => v > 0.85 * median(arm)), 20), slim = Math.max(seen, share * hand);
-  if (!share && seen < T.arm[1] * hand) {                      // a slim arm, or one that has lost a side to the shade
+  const hands = patches.map(p => p.hand).filter(v => v > 0), hand = hands.length ? median(hands) : 0, seen = pct(arm.filter(v => v > 0.85 * median(arm)), 20), slim = Math.max(seen, (DEV ? share : T.floor[1]) * hand);
+  if (!DEV && seen < T.floor[0] * hand) return {shadow: true};
+  if (DEV && !share && seen < T.arm[1] * hand) {                      // a slim arm, or one that has lost a side to the shade
     const [a, b] = T.arm.map(s => creaseTogether(patches, even, least, place, s));
     return a && b && Math.abs(a.L - b.L) <= T.apart ? a : (a || b || {}).shadow || (b || {}).shadow || seen < T.lost * hand ? {shadow: true} : null;
   }

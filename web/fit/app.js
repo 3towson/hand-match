@@ -7,9 +7,9 @@ import {Stage} from './stage.js';
 
 const host = document.getElementById('fit'), measuring = document.getElementById('measurePage'), root = host.attachShadow({mode: 'open'});
 const alone = !measuring;                                   // the try-on by itself, without the measuring pages (tools/make_prototype.py)
-// In the iPhone app (ios/HandMatch/TryOnView.swift) the camera and LiDAR measure the hand: __fitApp = {lidar, version}, the last hand measured lies at
-// scan/hand.json, and `native` asks the app for something: 'scan', 'forget' (that hand), 'tap' (a light knock under the finger), 'open' (a link, in the browser).
-const inApp = window.__fitApp || null, native = (type, more) => { try { window.webkit.messageHandlers.fit.postMessage({type, ...more}); } catch { /* a browser */ } };
+// In the iPhone app (ios/HandMatch/TryOnView.swift) the camera measures the hand, with LiDAR or, where the phone has none, on a sheet of A4, and so do photos of it on A4: __fitApp = {lidar, paper, photos, version}, the last hand measured lies at
+// scan/hand.json, and `native` asks the app for something: 'scan', 'photos', 'forget' (that hand), 'tap' (a light knock under the finger), 'open' (a link, in the browser).
+const inApp = window.__fitApp || null, scans = !!inApp && !!(inApp.lidar || inApp.paper), native = (type, more) => { try { window.webkit.messageHandlers.fit.postMessage({type, ...more}); } catch { /* a browser */ } };
 const store = () => inApp ? localStorage : sessionStorage;    // the app keeps mouse and grip for next time; hand values never go in there
 const base = window.__fitBase || new URL('.', import.meta.url), calm = matchMedia('(prefers-reduced-motion: reduce)'), phone = matchMedia('(max-width: 900px)');
 const {PARTS, NAME, GRIP, KEY} = Say, GRIPS = Object.keys(GRIP), STEPS = ['hand', 'mouse', 'try'], STEP_NAME = {hand: 'มือของฉัน', mouse: 'เลือกเมาส์', try: 'ลองจับ'};
@@ -22,7 +22,7 @@ const paths = {
   hand: 'M7.5 12V4.8a1.7 1.7 0 0 1 3.4 0V10 3a1.7 1.7 0 0 1 3.4 0v7-5a1.7 1.7 0 0 1 3.4 0v7-4a1.7 1.7 0 0 1 3.4 0v7c0 4-2.6 7-7 7h-1.3a8 8 0 0 1-6.6-3.2L2.4 13a1.85 1.85 0 0 1 2.8-2.4L8 13.5',
   mouse: 'M6 9.5a6 6 0 0 1 12 0v5a6 6 0 0 1-12 0zM12 3.5V10', grip: 'M4 19h16M6 16c0-4 2.5-6 6-6s8 1 8 5M8.5 11 6 6.5M12 10l-1-5M15.5 10.4 15.5 5.5', arrow: 'M4 12h16m-6-6 6 6-6 6', right: 'M9 5l7 7-7 7', close: 'M6 6l12 12M18 6 6 18', plus: 'M5 12h14M12 5v14', minus: 'M5 12h14',
   reset: 'M4 4v5.5h5.5M4.4 9.5A8.5 8.5 0 1 1 4 14', full: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5', small: 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5', touch: 'M12 21c-4 0-6-3-6-7 0-5 2-8 6-8s6 3 6 8c0 4-2 7-6 7M9 14c0-3 1-4.6 3-4.6S15 11 15 14M12 17.5v-4', compare: 'M4 7h16M4 7l3.5-3.5M4 7l3.5 3.5M20 17H4M20 17l-3.5-3.5M20 17l-3.5 3.5',
-  rows: 'M4 5h16v4H4zM4 11h16v3.5H4zM4 16.500h16V20H4z', scan: 'M3 8V5q0-2 2-2h3m8 0h3q2 0 2 2v3M3 16v3q0 2 2 2h3m8 0h3q2 0 2-2v-3M2 12h20', file: 'M6 3h8l4 4v14H6zM14 3v5h4M9 13h6M9 17h4', cube: 'M12 3l8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9', shield: 'M12 3C9.500 5 7 5.500 5 5.500V12c0 4.500 3.500 7.500 7 9 3.500-1.500 7-4.500 7-9V5.500c-2 0-4.500-.5-7-2.500zM9 12l2.200 2.200L15 10', spark: 'M12 3l2 6.500L20.500 12 14 14.500 12 21l-2-6.500L3.500 12 10 9.500z', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13', press: 'M12 4v9m-3.500-3.500L12 13l3.500-3.500M5 17h14v3H5z',
+  rows: 'M4 5h16v4H4zM4 11h16v3.5H4zM4 16.500h16V20H4z', camera: 'M4 7h3.500l1.500-2.500h6L16.500 7H20q1.500 0 1.500 1.500v9.500q0 1.500-1.500 1.500H4q-1.500 0-1.500-1.500V8.500Q2.500 7 4 7zM12 9.500a3.700 3.700 0 1 0 0.010 0z', scan: 'M3 8V5q0-2 2-2h3m8 0h3q2 0 2 2v3M3 16v3q0 2 2 2h3m8 0h3q2 0 2-2v-3M2 12h20', file: 'M6 3h8l4 4v14H6zM14 3v5h4M9 13h6M9 17h4', cube: 'M12 3l8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9', shield: 'M12 3C9.500 5 7 5.500 5 5.500V12c0 4.500 3.500 7.500 7 9 3.500-1.500 7-4.500 7-9V5.500c-2 0-4.500-.5-7-2.500zM9 12l2.200 2.200L15 10', spark: 'M12 3l2 6.500L20.500 12 14 14.500 12 21l-2-6.500L3.500 12 10 9.500z', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13', press: 'M12 4v9m-3.500-3.500L12 13l3.500-3.500M5 17h14v3H5z',
 };
 const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[n]}"/></svg>`;
 // the holder's own view of a right hand: thumb on the left
@@ -142,10 +142,11 @@ function sideHand() {
   const h = state.hand, own = h.kind === 'file', L = Math.round(h.length), W = Math.round(h.width);
   const slider = (k, label, how) => `<div class="slide"><label for="s-${k}">${label}</label><output id="o-${k}"></output><div class="pull"><button data-act="nudge" data-v="${k}:-1" aria-label="ลด${label}">${ic('minus')}</button><input type="range" id="s-${k}" min="${RANGE[k][0]}" max="${RANGE[k][1]}" step="1" value="${k === 'length' ? L : W}"><button data-act="nudge" data-v="${k}:1" aria-label="เพิ่ม${label}">${ic('plus')}</button></div><p>${how}</p></div>`;
   const when = own && h.saved ? new Date(h.saved).toLocaleDateString('th-TH', {day: 'numeric', month: 'short'}) : '';
-  const measure = !inApp || own ? '' : inApp.lidar ? `<section class="card scan"><h1>วัดมือของคุณ</h1><p class="lead">วางมือบนโต๊ะแล้วถือมือถือเหนือมือ ใช้เวลาราว 1 นาที</p><button class="main" data-act="scan">${ic('scan')}${mine ? 'สแกนมือใหม่' : 'สแกนมือ'}</button>${mine ? `<button class="plain" data-act="mine">${ic('hand')}กลับไปใช้มือที่สแกนไว้</button>` : ''}</section>`
-    : `<section class="card"><p class="note">${ic('info')}เครื่องนี้ไม่มี LiDAR จึงสแกนมือไม่ได้ เลือกมือตัวอย่างหรือปรับขนาดให้ตรงมือคุณได้</p></section>`;
-  return `${measure}<section class="card">${measure && inApp.lidar ? '<h2>หรือลองด้วยมือตัวอย่าง</h2>' : `<h1>${own ? 'มือของคุณพร้อมแล้ว' : 'เริ่มจากมือของคุณ'}</h1>`}<p class="lead">${own ? inApp ? `${when ? `สแกนเมื่อ ${when} · ` : ''}${h.fingersSeen ? 'วัดความอ้วนนิ้วแล้ว' : 'ความอ้วนนิ้วประมาณจากความกว้าง'}` : 'ใช้ค่าที่วัดไว้ทั้งหมด รวมความยาวของแต่ละนิ้ว' : 'เลือกขนาดที่ใกล้ที่สุดแล้วลองได้เลย ปรับละเอียดทีหลังก็ได้'}</p>
-    ${own ? `<dl class="facts">${[['ความยาวมือ', h.length], ['ความกว้างมือ', h.width], ['นิ้วกลาง', h.fingers ? h.fingers.middle : 0]].map(([n, v]) => `<div><dt>${n}</dt><dd>${cm(v)} ซม.</dd></div>`).join('')}</dl>${inApp ? `<div class="pair">${inApp.lidar ? `<button class="plain" data-act="scan">${ic('scan')}สแกนใหม่</button>` : ''}<button class="plain" data-act="aside">${ic('hand')}ใช้มือตัวอย่าง</button></div>` : ''}<button class="${inApp ? 'link quiet' : 'plain'}" data-act="forget">${inApp ? 'ลบค่ามือนี้ออกจากเครื่อง' : `${ic('trash')}ลบค่ามือนี้ แล้วใช้มือตัวอย่าง`}</button>`
+  const byPhoto = inApp && inApp.photos ? `<button class="plain" data-act="photos">${ic('camera')}วัดจากรูปถ่ายบนกระดาษ A4</button>` : '';
+  const measure = !inApp || own ? '' : scans ? `<section class="card scan"><h1>วัดมือของคุณ</h1><p class="lead">${inApp.lidar ? 'วางมือบนโต๊ะ' : 'วางมือบนกระดาษ A4 เปล่า '}แล้วถือมือถือเหนือมือ ใช้เวลาราว 1 นาที</p><button class="main" data-act="scan">${ic('scan')}${mine ? 'สแกนมือใหม่' : 'สแกนมือ'}</button>${byPhoto}${mine ? `<button class="plain" data-act="mine">${ic('hand')}กลับไปใช้มือที่สแกนไว้</button>` : ''}</section>`
+    : `<section class="card"><p class="note">${ic('info')}เครื่องนี้สแกนมือไม่ได้ ${inApp.photos ? 'วัดจากรูปถ่าย ' : ''}เลือกมือตัวอย่าง หรือปรับขนาดให้ตรงมือคุณได้</p>${byPhoto}</section>`;
+  return `${measure}<section class="card">${measure && scans ? '<h2>หรือลองด้วยมือตัวอย่าง</h2>' : `<h1>${own ? 'มือของคุณพร้อมแล้ว' : 'เริ่มจากมือของคุณ'}</h1>`}<p class="lead">${own ? inApp ? `${when ? `สแกนเมื่อ ${when} · ` : ''}${h.fingersSeen ? 'วัดความอ้วนนิ้วแล้ว' : 'ความอ้วนนิ้วประมาณจากความกว้าง'}` : 'ใช้ค่าที่วัดไว้ทั้งหมด รวมความยาวของแต่ละนิ้ว' : 'เลือกขนาดที่ใกล้ที่สุดแล้วลองได้เลย ปรับละเอียดทีหลังก็ได้'}</p>
+    ${own ? `<dl class="facts">${[['ความยาวมือ', h.length], ['ความกว้างมือ', h.width], ['นิ้วกลาง', h.fingers ? h.fingers.middle : 0]].map(([n, v]) => `<div><dt>${n}</dt><dd>${cm(v)} ซม.</dd></div>`).join('')}</dl>${inApp ? `<div class="pair">${scans ? `<button class="plain" data-act="scan">${ic('scan')}สแกนใหม่</button>` : ''}<button class="plain" data-act="aside">${ic('hand')}ใช้มือตัวอย่าง</button></div>${byPhoto}` : ''}<button class="${inApp ? 'link quiet' : 'plain'}" data-act="forget">${inApp ? 'ลบค่ามือนี้ออกจากเครื่อง' : `${ic('trash')}ลบค่ามือนี้ แล้วใช้มือตัวอย่าง`}</button>`
       : `<div class="sizes" role="group" aria-label="มือตัวอย่าง">${SAMPLES.map((s, i) => `<button data-act="sample" data-v="${s.id}" ${on(h.kind === 'sample' && h.id === s.id)}><svg viewBox="0 0 37 47" style="height:${34 + 5 * i}px" fill="currentColor" aria-hidden="true">${PARTS.map(f => `<path d="${HAND[f]}"/>`).join('')}</svg><b>${s.name.replace('มือ', '')}</b><small>${cm(s.length)} ซม.</small></button>`).join('')}</div>
     ${slider('length', 'ความยาวมือ', 'จากรอยพับข้อมือถึงปลายนิ้วกลาง')}${slider('width', 'ความกว้างมือ', 'ตรงโคนนิ้วทั้งสี่ ไม่รวมนิ้วโป้ง ลองทาบกับบัตรประชาชน ด้านยาวคือ 8.6 ซม.')}`}
     ${trouble ? `<p class="warnline" role="alert">${trouble}</p>` : ''}</section>
@@ -153,7 +154,7 @@ function sideHand() {
     ${alone ? '' : `<a class="way" href="#measure"><span>${ic('scan')}</span><span><b>วัดจากไฟล์สแกน LiDAR</b><small>ไฟล์ ZIP จาก iPhone รุ่น Pro</small></span>${ic('right')}</a>`}
     <button class="way" data-act="open"><span>${ic('file')}</span><span><b>เปิดไฟล์ค่ามือ</b><small>ไฟล์ .json จากแอป HandMatch</small></span>${ic('right')}</button>
     ${alone ? '' : `<a class="way" href="hand3d.html"><span>${ic('cube')}</span><span><b>ปรับละเอียดทีละนิ้ว</b><small>หน้ามือ 3D แก้ความยาวและความอ้วนนิ้วได้</small></span>${ic('right')}</a>`}</div></section>`}
-  ${privacy()}<div class="foot"><button class="${measure && inApp.lidar ? 'plain' : 'main'}" data-act="go" data-v="mouse">${measure && inApp.lidar ? `ข้ามไปก่อน ใช้${handName()}` : 'เลือกเมาส์'} ${ic('arrow')}</button></div>`;
+  ${privacy()}<div class="foot"><button class="${measure && scans ? 'plain' : 'main'}" data-act="go" data-v="mouse">${measure && scans ? `ข้ามไปก่อน ใช้${handName()}` : 'เลือกเมาส์'} ${ic('arrow')}</button></div>`;
 }
 function sideMouse() {
   const best = bestMouse(state.grip);
@@ -322,6 +323,7 @@ const actions = {
   open: () => $('input[type=file]').click(),
   forget() { try { for (const k of ['fit-hand', 'hand']) sessionStorage.removeItem(k); } catch { /* none */ } window.__result = null; mine = null; native('forget'); actions.sample('m'); },
   scan: () => native('scan'),
+  photos: () => native('photos'),
   mine() { state.hand = mine; useHand(mine); },
   aside: () => actions.sample('m'),
   mouse(i) { set({mouse: +i, part: null, press: null}); },

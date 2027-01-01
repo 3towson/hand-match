@@ -9,9 +9,10 @@ import ImageIO
 /// (web/paper.js). ScanModel asks this file where the sheet is before a round may start, and shows it on screen.
 /// What needs LiDAR is left out: finger thickness from the side, the palm's thickness.
 enum Paper {
-    /// Only an app with HandMatchPaper in its Info.plist (ios/project.yml) has this way: Hand Match Dev. Hand Match needs LiDAR, as before,
-    /// until the owner wants it there too (2026-12-31).
+    /// Only an app with HandMatchPaper in its Info.plist (ios/project.yml) has this way: both have it, Hand Match from version 37.1 (the owner, 2027-01-02).
     static let offered = Bundle.main.object(forInfoDictionaryKey: "HandMatchPaper") as? Bool ?? false
+    /// Hand Match Dev alone (HandMatchDev in ios/project.yml): its engine page gets ?dev, for measuring that Hand Match has not got yet (DEV in web/measure.js).
+    static let dev = Bundle.main.object(forInfoDictionaryKey: "HandMatchDev") as? Bool ?? false
     static let hasLiDAR = ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)
     /// Switch on the home screen of a phone with LiDAR: measure with the sheet all the same, to compare the two ways on one phone.
     static let key = "paperInsteadOfLiDAR"
@@ -31,7 +32,8 @@ enum Paper {
 /// Finds the sheet of paper in a camera frame or a photo with the engine page (window.checkPaper in web/engine_main.js), out of sight. One
 /// at a time: it takes a good part of a second.
 final class PaperFinder: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
-    private let dir = FileManager.default.temporaryDirectory.appendingPathComponent("PaperLook", isDirectory: true)
+    static let dir = FileManager.default.temporaryDirectory.appendingPathComponent("PaperLook", isDirectory: true)
+    private let dir = PaperFinder.dir
     private let queue = DispatchQueue(label: "paper.look", qos: .userInitiated)
     private let ci = CIContext()
     private weak var web: WKWebView?
@@ -55,7 +57,7 @@ final class PaperFinder: NSObject, WKScriptMessageHandler, WKNavigationDelegate 
     private func load(_ page: WKWebView) {
         loaded = false
         asked = nil
-        if let url = URL(string: "hm://local/engine.html") { page.load(URLRequest(url: url)) }
+        if let url = URL(string: "hm://local/engine.html" + (Paper.dev ? "?dev" : "")) { page.load(URLRequest(url: url)) }
     }
 
     /// Where is the sheet in this frame? The answer comes on the main thread: why it was not found (empty when it was), and its four

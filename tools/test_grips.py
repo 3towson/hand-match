@@ -9,7 +9,7 @@ desktop   sample hand, mouse, all three grips seen from the same side, a finger 
 phone     the same on a small touch screen: grips and picture stay in view, nothing wider than the screen
 handover  sizes typed or scanned on the measuring page, a file, and the 3D hand's page arrive in the try-on
 app       ios/HandMatch/fit.html (run make_engine.py first) with the iPhone's side played by this script: scan, stored hand, forgetting it, a phone
-          without LiDAR, and workers that are refused or never answer
+          without LiDAR (on a sheet of A4, or that cannot scan at all), and workers that are refused or never answer
 """
 import functools, http.server, json, os, subprocess, sys, tempfile, threading
 from playwright.sync_api import sync_playwright
@@ -215,14 +215,14 @@ def app(pw):
     played = "window.__asked = []; window.webkit = {messageHandlers: {fit: {postMessage: m => window.__asked.push(m)}}};"
     refused, silent = "window.Worker = class { constructor() { throw new Error('no workers here'); } };", "window.Worker = class { postMessage() {} terminate() {} };"
 
-    def open_page(lidar=True, more='', ctx=None):
+    def open_page(lidar=True, more='', ctx=None, paper=False):
         ctx = ctx or browser.new_context(viewport={'width': 393, 'height': 760}, has_touch=True, is_mobile=True)
         page = ctx.new_page()
         page.set_default_timeout(40000)
         page.wrong = []
         page.on('pageerror', lambda e: page.wrong.append(str(e)))
         page.on('request', lambda r: page.wrong.append('asks the internet: ' + r.url) if r.url.startswith('http') and '127.0.0.1' not in r.url else None)
-        page.add_init_script(played + f"window.__fitApp = {{lidar: {str(lidar).lower()}, version: 'test'}};" + more)
+        page.add_init_script(played + f"window.__fitApp = {{lidar: {str(lidar).lower()}, paper: {str(paper).lower()}, photos: {str(lidar or paper).lower()}, version: 'test'}};" + more)
         page.goto(base)
         return page
     at = lambda page, sel: page.locator('#fit ' + sel).first
@@ -253,16 +253,19 @@ def app(pw):
     assert {'type': 'forget'} in q.evaluate('window.__asked') and at(q, '[data-act=mine]').count() == 0
     assert q.evaluate('document.documentElement.scrollWidth <= innerWidth')
     Phone.hand = None
-    pages = [p, q, open_page(lidar=False), open_page(more=refused), open_page(more=silent)]
+    pages = [p, q, open_page(lidar=False), open_page(more=refused), open_page(more=silent), open_page(lidar=False, paper=True)]
     for page in pages[2:]:
         ready(page, 'hand')
     assert at(pages[2], '[data-act=scan]').count() == 0
-    for page in pages[3:]:
+    assert 'A4' in at(pages[5], '.scan').inner_text()
+    at(pages[5], '.scan [data-act=scan]').click(); at(pages[5], '.scan [data-act=photos]').click()
+    assert pages[5].evaluate('window.__asked') == [{'type': 'scan'}, {'type': 'photos'}]
+    for page in pages[3:5]:
         at(page, '.foot button').click(); ready(page, 'mouse'); at(page, '.foot .main').click(); ready(page, 'palm:0')
     for page in pages:
         assert not page.wrong, page.wrong
     browser.close()
-    print('ok: app: asks for a scan, takes the hand, remembers and forgets it, no LiDAR, no workers, nothing from the internet')
+    print('ok: app: asks for a scan, takes the hand, remembers and forgets it, no LiDAR, a sheet of A4 instead, no workers, nothing from the internet')
 
 
 PARTS = {'solver': solver, 'desktop': desktop, 'phone': phone, 'handover': handover, 'app': app}

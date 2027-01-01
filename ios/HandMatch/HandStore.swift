@@ -18,13 +18,11 @@ enum HandStore {
 
     private static var file: URL { dir.appendingPathComponent("hand.json") }
 
-    /// Keeps the hand of a measured scan and deletes the pictures. fingers: their thickness was measured from the side.
-    /// False when the scan has no hand to keep (no length or no width).
-    static func keep(from scan: URL, fingers: Bool) -> Bool {
+    /// Keeps the hand of a measured scan and deletes the pictures. False when the scan has no hand to keep (no length or no width).
+    static func keep(from scan: URL) -> Bool {
         guard let data = try? Data(contentsOf: scan.appendingPathComponent("hand.json")),
               var hand = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return false }
         hand["saved"] = Date().timeIntervalSince1970 * 1000      // as JavaScript counts
-        hand["fingers"] = fingers
         guard let out = try? JSONSerialization.data(withJSONObject: hand), (try? out.write(to: file, options: .atomic)) != nil else { return false }
         clearPictures()
         return true
@@ -35,10 +33,10 @@ enum HandStore {
         clearPictures()
     }
 
-    /// Scans and finger recordings, and the lists the other app makes of them.
+    /// Scans, the last picture the sheet of paper was looked for in, and the lists the other app makes of scans.
     static func clearPictures() {
         let documents = ScanStore.root.deletingLastPathComponent()
-        for item in [ScanStore.root, ScanStore.sideRoot, documents.appendingPathComponent("people.json"), People.csv] {
+        for item in [ScanStore.root, ScanStore.sideRoot, PaperFinder.dir, documents.appendingPathComponent("people.json"), People.csv] {
             try? FileManager.default.removeItem(at: item)
         }
     }

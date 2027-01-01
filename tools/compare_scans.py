@@ -54,8 +54,8 @@ def serve_page(html):
 
 
 def run(given):
-    """jobs: (scan folder, version, that version's engine.html) -> (scan folder, version, result or None, error). With `both` the new one is asked for ?both."""
-    jobs, both = given
+    """jobs: (scan folder, version, that version's engine.html) -> (scan folder, version, result or None, error). `ask`: what is asked of the new one's page (both, dev)."""
+    jobs, ask = given
     from playwright.sync_api import sync_playwright
     port, out = serve(), []
     with sync_playwright() as p:
@@ -65,7 +65,7 @@ def run(given):
             pg = b.new_page(viewport={'width': 430, 'height': 900})
             pg.add_init_script(SEEDED)
             pg.route(re.compile(r'/engine\.html'), serve_page(html))
-            pg.goto(f'http://127.0.0.1:{port}/{ENGINE}?{"both&" if version == "new" and both else ""}scan=/{os.path.relpath(scan, ROOT).replace(os.sep, "/")}/')
+            pg.goto(f'http://127.0.0.1:{port}/{ENGINE}?{ask if version == "new" else ""}scan=/{os.path.relpath(scan, ROOT).replace(os.sep, "/")}/')
             t0, r = time.time(), [None, None]
             while time.time() - t0 < 400 and not (r[0] or r[1]):
                 time.sleep(0.25)
@@ -110,6 +110,7 @@ def main():
     ap.add_argument('--old', default='main', help='the git version to compare with (default: main), or kept: the results tools/crease_lab.py dump left in scans/_lab')
     ap.add_argument('--new', help='a git version instead of the working copy')
     ap.add_argument('--both', action='store_true', help='the new engine with ?both')
+    ap.add_argument('--dev', action='store_true', help='the new engine as Hand Match Dev opens it (DEV in web/measure.js)')
     ap.add_argument('--changes', action='store_true', help='only what changed, as differences in mm')
     ap.add_argument('--jobs', type=int, default=min(8, max(1, (os.cpu_count() or 2) // 2)), help='browsers at once')
     a = ap.parse_args()
@@ -135,7 +136,7 @@ def main():
     n = min(a.jobs, len(jobs))
     print(f'{len(scans)} scans, {n} browsers', flush=True)
     with ProcessPoolExecutor(n) as ex:
-        for part in ex.map(run, [(jobs[i::n], a.both) for i in range(n)]):
+        for part in ex.map(run, [(jobs[i::n], 'both&' * a.both + 'dev&' * a.dev) for i in range(n)]):
             for scan, version, r, err in part:
                 res[scan, version] = (r, err)
     if a.changes:

@@ -3,7 +3,7 @@ import PhotosUI
 import ImageIO
 import Vision
 
-/// Hand Match Dev, with LiDAR or without (the owner, 2027-01-01): the hand measured from ordinary photos of it on a sheet of A4, taken here or chosen
+/// With LiDAR or without (the owner, 2027-01-01; in Hand Match too from version 37.1): the hand measured from ordinary photos of it on a sheet of A4, taken here or chosen
 /// from the photo library (2026-12-31). Nothing here asks for LiDAR or Paper.mode. Every photo is looked at when it comes in: hand, sheet and wrist crease; the reason is shown when it
 /// cannot be used, so that it can be taken again. The good ones are saved as a scan without depth of one round, and the result is an ordinary one.
 final class PhotoScan: ObservableObject {
@@ -175,10 +175,13 @@ final class PhotoScan: ObservableObject {
 }
 
 struct PhotoScanView: View {
+    private let onDone: ((URL) -> Void)?                // Hand Match goes its own way from here (MeasureView); without it the result opens
     @StateObject private var scan = PhotoScan()
     @Environment(\.dismiss) private var dismiss
     @State private var picked: [PhotosPickerItem] = []
     @State private var camera = false
+
+    init(onDone: ((URL) -> Void)? = nil) { self.onDone = onDone }
 
     var body: some View {
         List {
@@ -228,7 +231,10 @@ struct PhotoScanView: View {
         .fullScreenCover(isPresented: $camera) {
             PhotoCamera { image, f35 in scan.add(image, f35: f35) }.ignoresSafeArea()
         }
-        .navigationDestination(item: $scan.finished) { ResultView(scanURL: $0) }
+        .navigationDestination(item: onDone == nil ? $scan.finished : Binding<URL?>.constant(nil)) { ResultView(scanURL: $0) }
+        .onChange(of: scan.finished) { _, url in
+            if let url = url { onDone?(url) }
+        }
     }
 
     @ViewBuilder private var go: some View {

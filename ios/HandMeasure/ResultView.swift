@@ -132,7 +132,7 @@ struct EngineWebView: UIViewRepresentable {
         web.navigationDelegate = bridge
         bridge.web = web
         web.isOpaque = false
-        if let url = URL(string: "hm://local/" + page) { web.load(URLRequest(url: url)) }
+        if let url = URL(string: "hm://local/" + page + (Paper.dev ? "?dev" : "")) { web.load(URLRequest(url: url)) }
         return web
     }
 

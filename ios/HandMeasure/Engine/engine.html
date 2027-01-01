@@ -1400,21 +1400,20 @@ function planeOf(inl) {                                        // least squares 
 // (2027-01-01); a cutting mat is thicker than the desk around it, too. And of that only what goes on level with the ground beside them, for a thing of the table's own colour, a silver laptop on
 // a white desk. On 82 scans of one hand against the tape: sd 1.38 -> 1.10 mm, largest 5.7 -> 3.0; the colour alone 1.14, the level alone 1.35 (the laptop can stand too near for it). Glass: no better.
 // beside the fingers: up to so many hand widths (index to little knuckle); how far a colour may be off; points needed; mm a point may lie off the plane, and how often they are chosen anew
-// most, part: where the ground's middle colour is that of less than so much of the ground beside the fingers, that ground is taken apart into a light and a dark half, each at least so large
-const GROUND = {beside: 0.7, ab: 12, L: 25, least: 120, off: 3, rounds: 3, most: 0.5, part: 0.15};
-// Half the ground beside the fingers in the shade (somebody's shadow over arm and paper, 2027-01-02): its middle colour lies between light and shade and is neither's, so nine tenths of the ground
-// were left out, the rest was a strip along the thumb, and the plane through it 4 degrees off: 4.3 mm short without a word. So light and shade each get their own colour, if they are of one hue.
-function lightAndShade(beside, mid) {                          // the ground beside the fingers, its middle colour -> [mid], or the middle colours of its dark and its light half
-  const fits = m => s => Math.hypot(s.lab[1] - m[1], s.lab[2] - m[2]) < GROUND.ab && Math.abs(s.lab[0] - m[0]) < GROUND.L;
+// most: where the ground's middle colour (L, a and b each taken by itself) is that of less than so much of the ground beside the fingers, it is nobody's; other: how much of that ground then has to be the same in another light
+const GROUND = {beside: 0.7, ab: 12, L: 25, least: 120, off: 3, rounds: 3, most: 0.5, other: 0.08};
+// Somebody's shadow over the arm and a part of the sheet under the hand, the floor around it (2027-01-02): no colour had the half of the ground, so the middle one was a mixture, fitted a tenth of the lit paper
+// and all of the shaded strip along the thumb, and the plane through that was 4 degrees off: 4.3 mm short without a word. Now the commonest colour counts, and with it the same hue in the other light, shaded or lit: 0.7 short.
+// Only where there is such another light: on a black glass tablet no colour has the half either, there LiDAR reads the commonest one far too deep (1 to 7 mm too long became 8 to 10). That is one shaded scan against 130
+// others, of which none moves by over 0.2 mm; only for Hand Match Dev so far.
+function lightAndShade(beside, mid) {                          // the ground beside the fingers, its middle colour -> [mid], or [its commonest colour, the same in the other light]
+  const fits = m => s => Math.hypot(s.lab[1] - m[1], s.lab[2] - m[2]) < GROUND.ab && Math.abs(s.lab[0] - m[0]) < GROUND.L, middle = list => [0, 1, 2].map(k => median(list.map(s => s.lab[k])));
   if (!DEV || beside.filter(fits(mid)).length >= GROUND.most * beside.length) return [mid];
-  const L = beside.map(s => s.lab[0]).sort((a, b) => a - b);
-  let cut = (L[L.length * 0.1 | 0] + L[L.length * 0.9 | 0]) / 2, two;
-  for (let k = 0; k < 10; k++) {
-    const halves = [beside.filter(s => s.lab[0] < cut), beside.filter(s => s.lab[0] >= cut)];
-    if (halves.some(h => h.length < GROUND.part * beside.length)) return [mid];
-    two = halves.map(h => [0, 1, 2].map(k => median(h.map(s => s.lab[k])))); cut = (two[0][0] + two[1][0]) / 2;
-  }
-  return Math.hypot(two[0][1] - two[1][1], two[0][2] - two[1][2]) < GROUND.ab ? two : [mid];
+  let same = [];
+  for (let i = 0; i < beside.length; i += Math.max(1, beside.length / 150 | 0)) { const like = beside.filter(fits(beside[i].lab)); if (like.length > same.length) same = like; }
+  const own = middle(same), hue = beside.filter(s => Math.hypot(s.lab[1] - own[1], s.lab[2] - own[2]) < GROUND.ab);
+  const [other] = [hue.filter(s => s.lab[0] <= own[0] - GROUND.L), hue.filter(s => s.lab[0] >= own[0] + GROUND.L)].sort((a, b) => b.length - a.length);
+  return other.length >= GROUND.other * beside.length ? [own, middle(other)] : [mid];
 }
 function ownGround(pts, fingerPts, span, img, W, H, K) {         // pts: the ground all around the fingers -> the plane, as fitPlane's
   const seen = pts.map(p => {

@@ -4,7 +4,7 @@
 
 Headless and offline, needs no scan (under a minute). The pictures come from tools/sim_hand.js, the app's side (its message handler) is played here.
 Checked: three rounds give their mean without a warning, a round with another length is left out, a scan whose hand was lifted between its rounds gives the
-same, something flat past the fingertips does not tilt the table, on bare wood or with A4 under the hand, ?sheet takes the scale from that A4, and the page asks for nothing but the scan itself (no other scans of the person: the owner, 2027-01-01). How the app takes the rounds (ScanModel) is Swift and not checked here.
+same, a sheet half in the shade is level, something flat past the fingertips does not tilt the table, on bare wood or with A4 under the hand, ?sheet takes the scale from that A4, and the page asks for nothing but the scan itself (no other scans of the person: the owner, 2027-01-01). How the app takes the rounds (ScanModel) is Swift and not checked here.
 """
 import os, sys
 
@@ -42,6 +42,13 @@ TILTED = '''async ([rounds, by, glass]) => { const t = window.__taken, c = Math.
   if (glass) for (const f of kept) { const d = new Float32Array(await t.files[f.depth].arrayBuffer()); for (let i = 0; i < 192; i += 4) for (let j = 0; j < 256; j += 4) d[i * 256 + j] = 0; t.files['glass' + f.depth] = new Blob([d]); }
   try { return await (MEASURE)([rounds, false]); } finally { t.frames = kept; } }'''.replace('MEASURE', MEASURE)
 
+# the ground by itself (ownGround), flat and 350 mm away, in a picture of 192 x 144 with the fingers in the middle: `zones` are [from, to, colour, mm by which LiDAR fades up towards the hand] over the
+# picture's width. How many degrees off is the plane?
+SHADE = '''([zones, dev]) => { const W = 192, H = 144, K = [145, 145, 95.5, 71.5], img = new Uint8ClampedArray(W * H * 4).fill(255), pts = [], was = DEV, R = SIM.rng(5);
+  for (let v = 0; v < H; v++) for (let u = 0; u < W; u++) { const [a, b, c, up] = zones.find(z => u < z[1]), o = (v * W + u) * 4; for (let k = 0; k < 3; k++) img[o + k] = c[k] + R.n() * 2;
+    if (u % 2 && v % 2 && Math.abs(u - 96) > 12) { const Z = 350 - up * Math.max(0, 1 - Math.abs(u - 96) / 32) + R.n() * 0.5; pts.push([(u - K[2]) / K[0] * Z, (v - K[3]) / K[1] * Z, Z]); } }
+  DEV = dev; try { const pl = ownGround(pts, [[96, 20], [96, 50], [96, 80], [96, 110]], 130, img, W, H, K); return Math.acos(Math.min(1, Math.abs(pl.n[2]))) * 180 / Math.PI; } finally { DEV = was; } }'''
+
 
 def main():
     from playwright.sync_api import sync_playwright
@@ -62,6 +69,13 @@ def main():
         pg.on('request', lambda r: asked.append(r.url) if r.url.startswith('http') else None)
         pg.goto(f'http://127.0.0.1:{port}/ios/HandMeasure/Engine/engine.html')
         pg.add_script_tag(url=f'http://127.0.0.1:{port}/tools/sim_hand.js')
+        # a shadow over a part of the sheet under the hand (2027-01-02): of lit paper, shaded paper and the floor around none has the half of the ground
+        LIT, DIM, FLOOR, FADE = [222, 221, 218], [108, 108, 106], [165, 95, 60], 9
+        for what, zones in (('a strip of it in the shade', [[0, 64, FLOOR, 0], [64, 96, DIM, FADE], [96, 184, LIT, 0], [184, 192, FLOOR, 0]]), ('most of it in the shade', [[0, 64, FLOOR, 0], [64, 96, LIT, FADE], [96, 184, DIM, 0], [184, 192, FLOOR, 0]])):
+            now, before = pg.evaluate(SHADE, [zones, True]), pg.evaluate(SHADE, [zones, False])
+            check(f'the ground, a sheet with {what}: level', now < 1, f'{now:.1f} degrees, {before:.1f} without the rule')
+        zones = [[0, 70, [30, 32, 30], 0], [70, 96, [60, 90, 120], 5], [96, 130, [120, 60, 50], 0], [130, 192, [90, 110, 60], 0]]
+        check('the ground in many colours, none of them in two lights: as before', abs(pg.evaluate(SHADE, [zones, True]) - pg.evaluate(SHADE, [zones, False])) < 1e-9, '')
         for n, size in ((1, 1), (2, 1), (3, 1), (4, 1.05)):       # 4: another length, as a wrong wrist line gives
             pg.evaluate(ROUND, [n, size, FRAMES])
         text = lambda r: f'length by round, against the first: {[round(x - r["rounds"][0], 1) for x in r["rounds"] or []]}, warnings: {r["warn"]}' if r['rounds'] else str(r)

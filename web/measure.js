@@ -85,6 +85,29 @@ function fitPlane(pts) {
   if (d < 0) { n = n.map(x => -x); d = -d; }
   return {n, d, ratio: bestN / pts.length};
 }
+// The table under the hand, for scans with the hand left in place (Hand Match Dev from version 35): of the ground around the fingers only what has the colour of the ground right beside them.
+// A laptop a few centimetres past the fingertips gave one tilted plane through table and laptop, 3.6-7 degrees off, and the hand came out up to 5.7 mm short, another amount in every scan
+// (2027-01-01); a cutting mat is thicker than the desk around it, too. On 82 scans of one hand against the tape: sd 1.38 -> 1.14 mm, largest 5.7 -> 3.0. On glass it changes nothing.
+// Tried as well: starting from the ground nearest to the fingers and taking in what goes on level with it (no better, the laptop can stand that near).
+const GROUND = {beside: 0.7, ab: 12, L: 25, least: 120};        // beside the fingers: up to so many hand widths (index to little knuckle); how far a colour may be off; points needed
+function ownGround(pts, fingerPts, span, img, W, H, K) {
+  const seen = pts.map(p => {
+    const u = p[0] / p[2] * K[0] + K[2] + 0.5, v = p[1] / p[2] * K[1] + K[3] + 0.5, c = [0, 0, 0];
+    for (const [a, b] of [[0, 0], [2, 0], [0, 2], [2, 2]]) { const o = (Math.min(H - 1, (v + b) | 0) * W + Math.min(W - 1, (u + a) | 0)) * 4; for (let k = 0; k < 3; k++) c[k] += img[o + k] / 4; }
+    return {lab: rgb2lab(c[0], c[1], c[2]), beside: fingerPts.some(f => Math.hypot(u - f[0], v - f[1]) < GROUND.beside * span)};
+  });
+  const beside = seen.filter(s => s.beside);
+  if (beside.length < GROUND.least) return pts;
+  const mid = [0, 1, 2].map(k => median(beside.map(s => s.lab[k])));
+  const own = pts.filter((_, i) => { const c = seen[i].lab; return Math.hypot(c[1] - mid[1], c[2] - mid[2]) < GROUND.ab && Math.abs(c[0] - mid[0]) < GROUND.L; });
+  return own.length >= GROUND.least ? own : pts;
+}
+// The table by a sheet of A4 (web/paper.js) against LiDAR's, along the line of sight to the palm: {ok, far: how much farther away the sheet puts it, as a share, turn: degrees between the two}.
+const SHEET_FITS = {far: 0.04, turn: 6};
+function sheetFits(sheet, ground, sight) {
+  const far = sheet.d / dot(sheet.n, sight) / (ground.d / dot(ground.n, sight)) - 1, turn = Math.acos(Math.min(1, dot(sheet.n, ground.n))) * 180 / Math.PI;
+  return {ok: Math.abs(far) < SHEET_FITS.far && turn < SHEET_FITS.turn, far, turn};
+}
 function bendDeg(lm) {
   let worst = 0;
   for (const f of ['index', 'middle', 'ring', 'little']) {
@@ -292,6 +315,8 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
   // on the fingers' side of the wrist: the forearm on the other side is raised, and without LiDAR its skin would be
   // taken for a colour of the table
   const beyondWrist = q => (q[0] - lm[0][0]) * axisU[0] + (q[1] - lm[0][1]) * axisU[1] >= 0.1 * span;
+  // a sheet of A4 under the hand although there is LiDAR (opt.sheet, findPaper's answer): then only the ground on it is looked at
+  const sheet = hasDepth && opt && opt.sheet, off = q => sheet && !inPoly(q, sheet.corners);
   const near = [], far = [];
   if (hasDepth) for (let i = 0; i < dh; i += 2) for (let j = 0; j < dw; j += 2) {
     const Z = depth.data[i * dw + j];
@@ -299,12 +324,15 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     const u = (j + 0.5) * sx, v = (i + 0.5) * sy, q = [u, v];
     if (Math.hypot(u - cen[0], v - cen[1]) >= reach) far.push(P3(i, j));
     if (!beyondWrist(q)) continue;
-    if (inPoly(q, palmPoly0)) continue;
+    if (inPoly(q, palmPoly0) || off(q)) continue;
     let dmin = 1e9; for (const f of fingerPts) dmin = Math.min(dmin, Math.hypot(u - f[0], v - f[1]));
     if (dmin > 0.3 * span && dmin < 1.3 * span) near.push(P3(i, j));
   }
-  const pl = hasDepth ? fitPlane(near.length >= 120 ? near : far) : opt.plane;
-  if (!pl) return {reject: 'หาพื้นโต๊ะไม่เจอ'};
+  const ground = hasDepth ? fitPlane(near.length < 120 ? far : opt && opt.both ? ownGround(near, fingerPts, span, img, W, H, K) : near) : opt.plane;
+  if (!ground) return {reject: 'หาพื้นโต๊ะไม่เจอ'};
+  // The sheet's known size says how large the hand is, its edges how the table lies; LiDAR, whose distance is a little off as a whole, says how high the hand stands over the table (height).
+  // Where the two do not agree the white thing is no A4 (an A5 book has the same shape) and LiDAR counts alone.
+  const fits = sheet && sheetFits(sheet.plane, ground, ray(cen[0], cen[1], K)), pl = fits && fits.ok ? sheet.plane : ground;
   // the phone's own sense of up (opt.up, in the camera's axes) against LiDAR's table
   const slope = hasDepth && opt && opt.up ? Math.acos(Math.min(1, dot(pl.n, opt.up))) * 180 / Math.PI : null;
   const tilt = Math.acos(Math.abs(pl.n[2])) * 180 / Math.PI;
@@ -313,16 +341,16 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
   if (slope != null) for (let i = 0; i < dh; i += 2) for (let j = 0; j < dw; j += 2) {
     const q = [(j + 0.5) * sx, (i + 0.5) * sy]; if (!beyondWrist(q) || inPoly(q, palmPoly0)) continue;
     let dmin = 1e9; for (const f of fingerPts) dmin = Math.min(dmin, Math.hypot(q[0] - f[0], q[1] - f[1]));
-    if (dmin < 0.45 * span || dmin > 1.1 * span) continue;
+    if (dmin < 0.45 * span || dmin > 1.1 * span || off(q)) continue;
     const Z = depth.data[i * dw + j]; beside++;
-    if (!(Z > 100 && Z < 1500) || dot(pl.n, P3(i, j)) + pl.d < -12) deep++;
+    if (!(Z > 100 && Z < 1500) || dot(ground.n, P3(i, j)) + ground.d < -12) deep++;
   }
   const lean = !!(opt && opt.lean);                            // a picture from the side on purpose, for the fingers' thickness (web/lean.js)
   if (tilt > (lean ? 62 : 35)) return {reject: 'กล้องเอียงเกินไป'};
   const height = hasDepth ? new Float32Array(dw * dh) : null;
   if (hasDepth) for (let i = 0; i < dh; i++) for (let j = 0; j < dw; j++) {
     const Z = depth.data[i * dw + j];
-    height[i * dw + j] = (Z > 100 && Z < 1500) ? dot(pl.n, P3(i, j)) + pl.d : 0;
+    height[i * dw + j] = (Z > 100 && Z < 1500) ? dot(ground.n, P3(i, j)) + ground.d : 0;
   }
   const hAt = (x, y) => { if (!hasDepth) return 0; const j = Math.floor((x + 0.5) / sx), i = Math.floor((y + 0.5) / sy); return (i >= 0 && j >= 0 && i < dh && j < dw) ? height[i * dw + j] : 0; };
   const hSample = (list, q) => { if (!hasDepth) return null; const v = []; for (const p of list) { const j = Math.floor((p[0] + 0.5) / sx), i = Math.floor((p[1] + 0.5) / sy); if (i >= 0 && j >= 0 && i < dh && j < dw && (!conf || conf.data[i * dw + j] >= 1)) v.push(height[i * dw + j]); } return v.length >= 3 ? pct(v, q) : null; };
@@ -829,6 +857,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     m.hand_width = w;
     lines.push([e1, e2, 'W ' + w.toFixed(1)]);
   } else m.hand_width = null;
+  if (fits) m._sheet = fits;
   if (slope != null) { m._slope = slope; m._deep = beside ? deep / beside : 0; }
   return {m, gap: colourGap(skins, tables), lines, raw, K, plane: pl, height, mask, roi: {X0, Y0, s, mw, mh}, dist: pl.d, tilt, lm};
 }
@@ -1271,7 +1300,7 @@ function combineRounds(sums) {
 // The table LiDAR sees against the phone's own sense of up, degrees, the middle of a scan's pictures. On 132 scans half under 1.3 (most of it LiDAR's own, the same every day) and 90% under 3.2. Over
 // this the plane is wrong or the ground is no table: black glass (a tablet: 7.8, 6.9), a laptop's deck taken for a part of the table (5.6, hand 5.7 mm short), a leather seat (7.4).
 // From `some` on it counts only together with ground that LiDAR reads far too deep (`deep`, a share): a tablet on a desk (3.2 and 0.08, hand 10 mm too long). Every limit from those scans, this one from a single one.
-const SLOPE = {much: 5, some: 3, deep: 0.07};
+const SLOPE = {much: 5, some: 2.8, deep: 0.07};
 // What the owner of the scan should know before trusting it, the most important first: [text]. frames: the measured frames used; rounds: the
 // summaries of the rounds (or null). Everything comes from the scan itself, nothing from the person's other scans (the owner, 2027-01-01; versions 21 to 29.2
 // compared length, width and palm thickness with them).

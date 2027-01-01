@@ -10,6 +10,7 @@ const SIM = (() => {
   // press (optional) the whole hand pressed to this share of its height, so that every finger is thinner than wide by it,
   // spread index-little angle (deg), skin / table colours, crease darkness, crease2 a second crease 9 mm down the arm, palmLine a line 11 mm up in the palm.
   // arch (optional) how far the knuckles stand off the table (mm): the fingers then run down to their tips, as on a hand that does not lie quite flat.
+  // sheet (optional) a sheet of A4 on the table: {x, y: its middle, deg: how it is turned, w, h: its size if it is not A4's}.
   // folds (optional) lines across the fingers on the palm side: {index: [{at: mm from the fingertip along the table, d: darkness, slant}], ...}. With it the skin round the bases is
   // shaded as one smooth round finger: the step where these round cones meet the ball of the knuckle is as dark as a fold (10%), which no real hand has.
   function build(p) {
@@ -88,7 +89,7 @@ const SIM = (() => {
     const yc = cross(zc, xc), dir = (u, v) => { const a = (u - K[2]) / f, b = (v - K[3]) / f; return [0, 1, 2].map(i => xc[i] * a + yc[i] * b + zc[i]); };
     const proj = q => { const d = sub(q, C), Z = dot(d, zc); return [K[2] + f * dot(d, xc) / Z, K[3] + f * dot(d, yc) / Z]; };
     const rgb = new Float32Array(W * H * 3), zmap = new Float32Array(W * H), TS = 16;
-    const [sr, sg, sb] = p.skin, [tr, tg, tb] = p.table;
+    const [sr, sg, sb] = p.skin;
     for (let ty = 0; ty < H; ty += TS) for (let tx = 0; tx < W; tx += TS) {
       // the cones this tile can see: distance from the tile's middle ray to the cone's axis
       const dm = dir(tx + TS / 2, ty + TS / 2), dl = norm(dm), near = [], margin = 6 + TS * 0.8 * cam.h / f;
@@ -120,7 +121,9 @@ const SIM = (() => {
           const mot = 1 + 0.02 * Math.sin(x * 0.7 + 1.3 * Math.sin(y * 0.31)) * Math.sin(y * 0.53);
           r = sr * sh * mot; g = sg * sh * mot; bl = sb * sh * mot;
         } else {
-          const shade = clear < 40 ? 1 - p.shadow * Math.exp(-Math.max(0, clear) / 5) : 1, gr = 1 + 0.05 * Math.sin((C[0] + dx * s0) * 2.1) * Math.sin((C[1] + dy * s0) * 1.9);
+          const q = p.sheet, X = C[0] + dx * s0 - (q ? q.x : 0), Y = C[1] + dy * s0 - (q ? q.y : 0), co = q ? Math.cos(q.deg * Math.PI / 180) : 1, si = q ? Math.sin(q.deg * Math.PI / 180) : 0;
+          const white = q && Math.abs(X * co + Y * si) < (q.w || 210) / 2 && Math.abs(Y * co - X * si) < (q.h || 297) / 2, [tr, tg, tb] = white ? [233, 232, 228] : p.table;
+          const shade = clear < 40 ? 1 - p.shadow * Math.exp(-Math.max(0, clear) / 5) : 1, gr = 1 + (white ? 0.005 : 0.05) * Math.sin((C[0] + dx * s0) * 2.1) * Math.sin((C[1] + dy * s0) * 1.9);
           r = tr * shade * gr; g = tg * shade * gr; bl = tb * shade * gr;
         }
         rgb[o * 3] = r; rgb[o * 3 + 1] = g; rgb[o * 3 + 2] = bl; zmap[o] = Z;

@@ -27,8 +27,10 @@ MEASURE = '''async ([rounds, lifting]) => { const t = window.__taken, frames = t
   const m = window.sent.find(m => m.type === 'result'), s = window.__result && window.__result.summary;
   return {hand: !!(m && m.hand), length: s && s.hand_length && s.hand_length.median, width: s && s.hand_width && s.hand_width.median, rounds: s && s.hand_length && s.hand_length.rounds, how: s && s.index_thickness2 && s.index_thickness2.how, thick: s && Object.fromEntries(Object.entries(s).filter(([k, v]) => v && /_(thickness2?|circ)$/.test(k)).map(([k, v]) => [k, +v.median.toFixed(1)])), way: window.__result && window.__result.shape.index && window.__result.shape.index.from.thickness, warn: m && m.warn, error: window.__error, lean: window.__result && window.__result.lean}; }'''
 # the phone's pose turned about the picture's x by so many degrees: its sense of up is off against what LiDAR sees
-TILTED = '''async ([rounds, by]) => { const t = window.__taken, c = Math.cos(by * Math.PI / 180), s = Math.sin(by * Math.PI / 180), kept = t.frames;
-  t.frames = kept.map(f => { const p = f.pose.slice(); for (let i = 0; i < 3; i++) { const y = f.pose[4 + i], z = f.pose[8 + i]; p[4 + i] = y * c + z * s; p[8 + i] = z * c - y * s; } return {...f, pose: p}; });
+TILTED = '''async ([rounds, by, glass]) => { const t = window.__taken, c = Math.cos(by * Math.PI / 180), s = Math.sin(by * Math.PI / 180), kept = t.frames;
+  t.frames = kept.map(f => { const p = f.pose.slice(); for (let i = 0; i < 3; i++) { const y = f.pose[4 + i], z = f.pose[8 + i]; p[4 + i] = y * c + z * s; p[8 + i] = z * c - y * s; } return {...f, pose: p, depth: (glass ? 'glass' : '') + f.depth}; });
+  // glass: LiDAR gives nothing for a quarter of the points the engine looks at
+  if (glass) for (const f of kept) { const d = new Float32Array(await t.files[f.depth].arrayBuffer()); for (let i = 0; i < 192; i += 4) for (let j = 0; j < 256; j += 4) d[i * 256 + j] = 0; t.files['glass' + f.depth] = new Blob([d]); }
   try { return await (MEASURE)([rounds, false]); } finally { t.frames = kept; } }'''.replace('MEASURE', MEASURE)
 
 
@@ -68,7 +70,10 @@ def main():
         check('the circumference from two hands where the hand was not lifted, from one where it was (Hand Match)', all(0.97 < good['thick'][f + '_circ'] / lifted['thick'][f + '_circ'] < 0.982 for f in ('index', 'middle', 'ring', 'little')) and 'index_thickness2' not in lifted['thick'], f"{[round(good['thick'][f + '_circ'] / lifted['thick'][f + '_circ'], 3) for f in ('index', 'middle', 'ring', 'little')]}")
         # the phone says the table LiDAR sees slopes by 6 degrees: said; the same pictures with the phone's sense of up as it is: nothing
         level = pg.evaluate(TILTED, [[1, 2, 3], 6])
-        check('a table that seems to slope: said', any('เอียงผิดปกติ' in w for w in level['warn'] or []) and abs(level['length'] - good['length']) < 0.05, f"{level['error']} {level['warn']}")
+        check('a table that seems to slope: said', any('เอียงหรือลึกผิดปกติ' in w for w in level['warn'] or []) and abs(level['length'] - good['length']) < 0.05, f"{level['error']} {level['warn']}")
+        for glass in (False, True):
+            level = pg.evaluate(TILTED, [[1, 2, 3], 4, glass])
+            check('... by 4 degrees, ' + ('LiDAR sees no ground in places, as on glass: said' if glass else 'the ground seen everywhere: nothing'), any('เอียงหรือลึกผิดปกติ' in w for w in level['warn'] or []) == glass and level['error'] is None, f"{level['error']} {level['warn']}")
         level = pg.evaluate(TILTED, [[1, 2, 3], 2])
         check('... by 2 degrees: nothing', level['warn'] == [], f"{level['error']} {level['warn']}")
         other = [u.rsplit('/', 1)[1] for u in asked if not u.endswith(('engine.html', 'sim_hand.js'))]

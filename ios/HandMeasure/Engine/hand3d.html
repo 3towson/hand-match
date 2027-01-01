@@ -215,12 +215,6 @@ function fitPlane(pts) {
   if (d < 0) { n = n.map(x => -x); d = -d; }
   return {n, d, ratio: bestN / pts.length};
 }
-// the level plane (n: up) that the most points lie within 4 mm of, in the middle of those
-function levelPlane(pts, n) {
-  const v = pts.map(p => -dot(n, p)).sort((a, b) => a - b); let best = [0, 0];
-  for (let i = 0, j = 0; i < v.length; i++) { while (v[i] - v[j] > 8) j++; if (i - j > best[1] - best[0]) best = [j, i]; }
-  return {n, d: v.slice(best[0], best[1] + 1).reduce((s, x) => s + x, 0) / (best[1] - best[0] + 1), ratio: (best[1] - best[0] + 1) / v.length};
-}
 function bendDeg(lm) {
   let worst = 0;
   for (const f of ['index', 'middle', 'ring', 'little']) {
@@ -431,12 +425,20 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     let dmin = 1e9; for (const f of fingerPts) dmin = Math.min(dmin, Math.hypot(u - f[0], v - f[1]));
     if (dmin > 0.3 * span && dmin < 1.3 * span) near.push(P3(i, j));
   }
-  let pl = hasDepth ? fitPlane(near.length >= 120 ? near : far) : opt.plane;
+  const pl = hasDepth ? fitPlane(near.length >= 120 ? near : far) : opt.plane;
   if (!pl) return {reject: 'หาพื้นโต๊ะไม่เจอ'};
   // the phone's own sense of up (opt.up, in the camera's axes) against LiDAR's table
   const slope = hasDepth && opt && opt.up ? Math.acos(Math.min(1, dot(pl.n, opt.up))) * 180 / Math.PI : null;
-  if (slope != null && opt.level != null && slope >= opt.level) pl = levelPlane(near.length >= 120 ? near : far, opt.up);
   const tilt = Math.acos(Math.abs(pl.n[2])) * 180 / Math.PI;
+  // and the share of the ground beside the fingers that LiDAR reads over 12 mm too deep, or not at all: glass
+  let beside = 0, deep = 0;
+  if (slope != null) for (let i = 0; i < dh; i += 2) for (let j = 0; j < dw; j += 2) {
+    const q = [(j + 0.5) * sx, (i + 0.5) * sy]; if (!beyondWrist(q) || inPoly(q, palmPoly0)) continue;
+    let dmin = 1e9; for (const f of fingerPts) dmin = Math.min(dmin, Math.hypot(q[0] - f[0], q[1] - f[1]));
+    if (dmin < 0.45 * span || dmin > 1.1 * span) continue;
+    const Z = depth.data[i * dw + j]; beside++;
+    if (!(Z > 100 && Z < 1500) || dot(pl.n, P3(i, j)) + pl.d < -12) deep++;
+  }
   const lean = !!(opt && opt.lean);                            // a picture from the side on purpose, for the fingers' thickness (web/lean.js)
   if (tilt > (lean ? 62 : 35)) return {reject: 'กล้องเอียงเกินไป'};
   const height = hasDepth ? new Float32Array(dw * dh) : null;
@@ -898,7 +900,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     m.hand_width = w;
     lines.push([e1, e2, 'W ' + w.toFixed(1)]);
   } else m.hand_width = null;
-  if (slope != null) m._slope = slope;
+  if (slope != null) { m._slope = slope; m._deep = beside ? deep / beside : 0; }
   return {m, gap: colourGap(skins, tables), lines, raw, K, plane: pl, height, mask, roi: {X0, Y0, s, mw, mh}, dist: pl.d, tilt};
 }
 
@@ -1276,7 +1278,8 @@ function combineRounds(sums) {
 }
 // The table LiDAR sees against the phone's own sense of up, degrees, the middle of a scan's pictures. On 132 scans half under 1.3 (most of it LiDAR's own, the same every day) and 90% under 3.2. Over
 // this the plane is wrong or the ground is no table: black glass (a tablet: 7.8, 6.9), a laptop's deck taken for a part of the table (5.6, hand 5.7 mm short), a leather seat (7.4).
-const SLOPE = 5;
+// From `some` on it counts only together with ground that LiDAR reads far too deep (`deep`, a share): another tablet (5.5) and one on a desk (3.3, hand 10 mm too long). Every limit from those scans.
+const SLOPE = {much: 5, some: 3, deep: 0.1};
 // What the owner of the scan should know before trusting it, the most important first: [text]. frames: the measured frames used; rounds: the
 // summaries of the rounds (or null). Everything comes from the scan itself, nothing from the person's other scans (the owner, 2027-01-01; versions 21 to 29.2
 // compared length, width and palm thickness with them).
@@ -1292,8 +1295,8 @@ function warnings(sum, frames, rounds, both) {
   if (sum.hand_length && sum._crease && sum._crease.other) out.push('เห็นเส้นที่ข้อมือ 2 เส้น แอปใช้เส้นที่เข้ากับรูปมือมากกว่า · ดูในภาพว่าเส้นสีเหลืองทับรอยพับแรกของข้อมือ ถ้าไม่ใช่ให้สแกนใหม่');
   if (sum.hand_length && sum._crease && sum._crease.bent) out.push('รอยพับข้อมือจาง ความยาวมือครั้งนี้ใช้รอยที่เห็นแค่ลาง ๆ อาจคลาดได้ 2–3 มม. · สแกนใหม่อีกครั้งจะแน่ใจกว่า');
   if (both && sum.hand_length && (rounds || []).length > 1 && rounds.filter(r => r.hand_length).length === 1) out.push(`เห็นรอยพับข้อมือแค่รอบเดียวจาก ${rounds.length} รอบ ความยาวมือครั้งนี้จึงไม่มีรอบอื่นยืนยัน · เพิ่มแสง แล้วสแกนใหม่จะแน่ใจกว่า`);
-  const slopes = frames.map(r => r.m._slope).filter(x => x != null);
-  if (both && slopes.length && median(slopes) >= SLOPE) out.push('แอปเห็นพื้นใต้มือเอียงผิดปกติ ค่าที่ได้อาจคลาดหลายมิลลิเมตร · วางมือบนโต๊ะเรียบโดยตรง ไม่ใช่บนแท็บเล็ต กระจก หรือเบาะ และให้ห่างจากโน้ตบุ๊กหรือของอื่น แล้วสแกนใหม่');
+  const seenBy = k => { const v = frames.map(r => r.m[k]).filter(x => x != null); return v.length ? median(v) : 0; }, slope = seenBy('_slope');
+  if (both && (slope >= SLOPE.much || slope >= SLOPE.some && seenBy('_deep') >= SLOPE.deep)) out.push('แอปเห็นพื้นใต้มือเอียงหรือลึกผิดปกติ ค่าที่ได้อาจคลาดหลายมิลลิเมตร · วางมือบนโต๊ะเรียบโดยตรง ไม่ใช่บนแท็บเล็ต กระจก หรือเบาะ และให้ห่างจากโน้ตบุ๊กหรือของอื่น แล้วสแกนใหม่');
   if (!sum.hand_width) out.push('ไม่ได้ความกว้างมือ · กางนิ้วออกเล็กน้อย ให้นิ้วโป้งห่างจากฝ่ามือ แล้วสแกนใหม่');
   else if (sum.hand_width.few) out.push(`ความกว้างมือมาจากแค่ ${sum.hand_width.n} จาก ${sum.hand_width.few} เฟรม · กางนิ้วออกเล็กน้อย แล้วสแกนใหม่จะแน่ใจกว่า`);
   const gaps = frames.map(r => r.gap).filter(x => x != null);

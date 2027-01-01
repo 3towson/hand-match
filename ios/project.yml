@@ -15,15 +15,15 @@ targets:
     platform: iOS
     deploymentTarget: "17.0"
     sources:
-      - path: HandMeasure
-      - path: DevIcon
+      - path: HandMatchDev
+      - path: Shared
       - path: ../web/vendor/three            # three.js for the 3D hand, served by the app itself (ResultView.swift)
         buildPhase: resources
     info:
       path: Support/Info.plist
       properties:
         CFBundleDisplayName: Hand Match Dev
-        HandMatchDev: true                       # what the owner has not yet ordered for Hand Match too (Paper.dev; DEV in web/measure.js)
+        HandMatchDev: true                       # what the owner has not yet ordered for Hand Match too (Paper.dev; DEV in web/measure/measure.js)
         HandMatchPaper: true                     # measures without LiDAR on a sheet of A4 (Paper.swift)
         CFBundleShortVersionString: "41"
         CFBundleVersion: "1"
@@ -51,7 +51,7 @@ targets:
     type: bundle.unit-test
     platform: iOS
     deploymentTarget: "17.0"
-    sources: [HandMeasureTests]
+    sources: [Tests/HandMatchDev]
     dependencies:
       - target: HandMeasure
     settings:
@@ -67,16 +67,10 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: HandMatch
-      - path: HandMeasure
-        excludes:
-          - HandMeasureApp.swift
-          - HomeView.swift
-          - ErrorsView.swift
-          - FrontDepthView.swift
-          - Engine/hand3d.html
+      - path: Shared
       - path: ../web/vendor/three
         buildPhase: resources
-      - path: ../web/sample-hand.png             # the hand on the pages before and after the scan (Theme.swift)
+      - path: ../web/site/sample-hand.png             # the hand on the pages before and after the scan (Theme.swift)
         buildPhase: resources
     info:
       path: Support/HandMatch-Info.plist
@@ -107,7 +101,7 @@ targets:
     type: bundle.unit-test
     platform: iOS
     deploymentTarget: "17.0"
-    sources: [HandMatchTests]
+    sources: [Tests/HandMatch]
     dependencies:
       - target: HandMatch
     settings:

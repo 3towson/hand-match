@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// What the camera screen knows at one moment, apart from the camera: what it says and draws follows from this alone, so that every state can be looked at
-/// without a camera (ios/HandMatchTests).
+/// without a camera (ios/Tests/HandMatch).
 struct ScanLook: Equatable {
     var paper = false                       // without LiDAR: a sheet of A4 lies under the hand
     var points: [CGPoint] = []              // the 21 hand points, in the camera view
@@ -177,7 +177,7 @@ struct GhostHand: View {
         return path
     }
 
-    /// The edge of web/sample-hand.png in thousandths of its hand length, from the middle fingertip.
+    /// The edge of web/site/sample-hand.png in thousandths of its hand length, from the middle fingertip.
     static let edge: [(Int, Int)] = [
         (-3, 1), (18, 4), (25, 8), (31, 14), (38, 28), (43, 84), (54, 272), (53, 397), (54, 411), (64, 430), (71, 432), (77, 429), (86, 408), (99, 325), (110, 269), (138, 143), (150,
         102), (163, 91), (184, 86), (205, 95), (214, 107), (216, 163), (208, 295), (189, 455), (192, 511), (191, 546), (195, 574), (206, 602), (241, 650), (259, 671), (273, 680),

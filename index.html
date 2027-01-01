@@ -6,10 +6,10 @@
 <title>HandMatch · ลองจับเมาส์ด้วยมือของคุณ</title>
 <meta name="description" content="ลองจับเมาส์ด้วยมือ 3D ขนาดเดียวกับมือคุณ ดูว่านิ้ววางตรงไหน กดปุ่มถึงไหม และเทียบท่าจับกับรุ่นอื่นได้ทันที">
 <meta name="theme-color" content="#ffffff">
-<link rel="stylesheet" href="web/style.css">
+<link rel="stylesheet" href="web/site/style.css">
 <!-- web-only -->
-<link rel="stylesheet" href="web/handmatch.css">
-<script src="web/handmatch.js" defer></script>
+<link rel="stylesheet" href="web/site/handmatch.css">
+<script src="web/site/handmatch.js" defer></script>
 <!-- /web-only -->
 <script type="importmap">{"imports": {"three": "./web/vendor/three/three.module.min.js", "three/addons/controls/OrbitControls.js": "./web/vendor/three/OrbitControls.js"}}</script>
 </head>
@@ -36,7 +36,7 @@
     <div class="diagram">
       <span class="hand-label"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 12V4.8a1.7 1.7 0 0 1 3.4 0V10 3a1.7 1.7 0 0 1 3.4 0v7-5a1.7 1.7 0 0 1 3.4 0v7-4a1.7 1.7 0 0 1 3.4 0v7c0 4-2.6 7-7 7h-1.3a8 8 0 0 1-6.6-3.2L2.4 13a1.85 1.85 0 0 1 2.8-2.4L8 13.5"/></svg> มือขวา · หงายมือ</span>
       <div class="hand-art">
-        <img src="web/sample-hand.png" width="720" height="910" alt="ฝ่ามือขวาจำลอง เหยียดนิ้วและกางนิ้วโป้ง">
+        <img src="web/site/sample-hand.png" width="720" height="910" alt="ฝ่ามือขวาจำลอง เหยียดนิ้วและกางนิ้วโป้ง">
         <svg class="marks" viewBox="0 0 720 910" aria-hidden="true">
           <g class="length-line"><path d="M272 59H-47V774H274"/><path class="ticks" d="M-56 59h18m-18 715h18"/>
             <circle cx="272" cy="59" r="10"/><circle cx="274" cy="774" r="10"/></g>
@@ -141,11 +141,11 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous" defer></script>
-<script src="web/measure.js"></script>
-<script src="web/handscan.js"></script>
-<script src="web/stray.js"></script>
-<script src="web/manual.js"></script>
-<script src="web/hand-skin.js"></script>
+<script src="web/measure/measure.js"></script>
+<script src="web/measure/handscan.js"></script>
+<script src="web/site/stray.js"></script>
+<script src="web/site/manual.js"></script>
+<script src="web/hand3d/hand-skin.js"></script>
 <script src="web/fit/mice.js"></script>
 <script src="web/fit/mouse-shape.js"></script>
 <script src="web/fit/grip.js"></script>

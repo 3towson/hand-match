@@ -51,7 +51,7 @@ struct CloseButton: View {
     }
 }
 
-/// The hand of the app's first page (web/sample-hand.png, drawn from a made-up 3D hand), on its light ground. `over` is drawn on it, in a box that is
+/// The hand of the app's first page (web/site/sample-hand.png, drawn from a made-up 3D hand), on its light ground. `over` is drawn on it, in a box that is
 /// the picture's: 720 x 910, the middle fingertip at (272, 55), the wrist crease at y 773.
 struct HandStage<Over: View>: View {
     var paper = false

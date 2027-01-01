@@ -2,7 +2,7 @@
 
     python tools/make_icons.py
 
-writes the 1024 px picture and the lists Xcode wants into ios/HandMatch/Assets.xcassets and ios/DevIcon/Assets.xcassets.
+writes the 1024 px picture and the lists Xcode wants into ios/HandMatch/Assets.xcassets and ios/HandMatchDev/Assets.xcassets.
 """
 import io, json, os
 from PIL import Image
@@ -22,7 +22,7 @@ def drawing(light, dark, tick, dev):
 with sync_playwright() as pw:
     browser = pw.chromium.launch()
     page = browser.new_page(viewport={'width': 1024, 'height': 1024})
-    for folder, args in (('HandMatch', ('#9a78ff', '#5a34dc', '#6a45ea', False)), ('DevIcon', ('#4a4560', '#1c1730', '#2e2947', True))):
+    for folder, args in (('HandMatch', ('#9a78ff', '#5a34dc', '#6a45ea', False)), ('HandMatchDev', ('#4a4560', '#1c1730', '#2e2947', True))):
         page.set_content(f'<body style="margin:0">{drawing(*args)}</body>')
         assets = os.path.join(ROOT, 'ios', folder, 'Assets.xcassets')
         icon = os.path.join(assets, 'AppIcon.appiconset')

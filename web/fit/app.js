@@ -386,4 +386,4 @@ try {
   new ResizeObserver(() => { if (state.step === 'try' && stage.looks.length) refresh(); }).observe($('canvas'));
   solver = new Helper(); skinner = new Helper(); route(); if (inApp) handFromApp().then(just => { if (!mine) useHand(state.hand); else if (just) actions.go('mouse'); }); else useHand(state.hand); setTimeout(mousePhotos, 60);
 } catch (e) { console.error(e); busy = false; trouble = 'เครื่องนี้เปิดภาพ 3 มิติไม่ได้ ลองเปิดด้วย Chrome หรือ Safari รุ่นล่าสุด'; paintWaiting(); }
-window.__fit = {state, looks, results, get stage() { return stage; }, get rig() { return rig; }};      // for tools/test_fit.py
+window.__fit = {state, looks, results, get stage() { return stage; }, get rig() { return rig; }};      // for tests/test_fit.py

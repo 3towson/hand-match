@@ -126,6 +126,8 @@ const SIM = (() => {
           const shade = clear < 40 ? 1 - p.shadow * Math.exp(-Math.max(0, clear) / 5) : 1, gr = 1 + (white ? 0.005 : 0.05) * Math.sin((C[0] + dx * s0) * 2.1) * Math.sin((C[1] + dy * s0) * 1.9);
           r = tr * shade * gr; g = tg * shade * gr; bl = tb * shade * gr;
         }
+        // a shadow cast over hand and ground (p.cast): `dark` of the light left past a line through x, y in direction deg, its edge `soft` mm wide
+        if (p.cast) { const q = p.cast, e = q.deg * Math.PI / 180, far = (C[0] + dx * Z - q.x) * Math.cos(e) + (C[1] + dy * Z - q.y) * Math.sin(e), m = 1 - (1 - q.dark) / (1 + Math.exp(-far / (q.soft / 4))); r *= m; g *= m; bl *= m; }
         rgb[o * 3] = r; rgb[o * 3 + 1] = g; rgb[o * 3 + 2] = bl; zmap[o] = Z;
       }
     }

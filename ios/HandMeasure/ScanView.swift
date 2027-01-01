@@ -108,14 +108,13 @@ struct HandGuide: View {
     }
 }
 
+/// The camera screen of Hand Match Dev. Hand Match has its own (GuideView) on the same scanner.
 struct ScanView: View {
     @StateObject private var model: ScanModel
     @Environment(\.dismiss) private var dismiss
-    private let onDone: ((URL) -> Void)?                // Hand Match goes its own way from here (MeasureView); without it the result opens
 
-    init(palmUp: Bool, lifting: Bool = true, snug: Bool = false, lean: Bool = false, onDone: ((URL) -> Void)? = nil) {
+    init(palmUp: Bool, lifting: Bool = true, snug: Bool = false, lean: Bool = false) {
         _model = StateObject(wrappedValue: ScanModel(palmUp: palmUp, lifting: lifting, snug: snug, lean: lean))
-        self.onDone = onDone
     }
 
     var body: some View {
@@ -153,11 +152,8 @@ struct ScanView: View {
         .toolbar(.hidden, for: .navigationBar)
         .onAppear { model.run() }
         .onDisappear { model.pause() }
-        .navigationDestination(item: onDone == nil ? $model.finishedURL : Binding<URL?>.constant(nil)) { url in
+        .navigationDestination(item: $model.finishedURL) { url in
             ResultView(scanURL: url)
-        }
-        .onChange(of: model.finishedURL) { _, url in
-            if let url = url { onDone?(url) }
         }
     }
 
@@ -188,10 +184,8 @@ struct ScanView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 6) {
-                if onDone == nil {
-                    Text(String(format: "เอียง %.0f°", model.tilt))
-                    Text("·")
-                }
+                Text(String(format: "เอียง %.0f°", model.tilt))
+                Text("·")
                 if model.leaning {
                     Text("ความอ้วนนิ้ว ฝั่ง\(ScanModel.sideName(model.leanSide))")
                     Text("·")
@@ -201,10 +195,8 @@ struct ScanView: View {
                     Text("·")
                     Text("\(model.roundSaved)/\(ScanModel.straightFrames) ภาพ")
                 }
-                if onDone == nil {
-                    Text("·")
-                    Text(model.palmUp ? "หงายมือ" : "คว่ำมือ")
-                }
+                Text("·")
+                Text(model.palmUp ? "หงายมือ" : "คว่ำมือ")
             }
             .font(.subheadline.monospacedDigit())
             .foregroundStyle(.white.opacity(0.85))

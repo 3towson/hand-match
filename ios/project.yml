@@ -76,6 +76,8 @@ targets:
           - Engine/hand3d.html
       - path: ../web/vendor/three
         buildPhase: resources
+      - path: ../web/sample-hand.png             # the hand on the pages before and after the scan (Theme.swift)
+        buildPhase: resources
     info:
       path: Support/HandMatch-Info.plist
       properties:
@@ -97,4 +99,18 @@ targets:
         CODE_SIGNING_ALLOWED: "NO"
         CODE_SIGNING_REQUIRED: "NO"
         CODE_SIGN_IDENTITY: ""
-    scheme: {}
+    scheme:
+      testTargets: [HandMatchTests]
+
+  # Pictures of every state of its screens, to look at without a phone (job "screens" of the workflow)
+  HandMatchTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [HandMatchTests]
+    dependencies:
+      - target: HandMatch
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: "YES"
+        CODE_SIGNING_ALLOWED: "NO"

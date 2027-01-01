@@ -20,6 +20,7 @@ final class PhotoScan: ObservableObject {
         var hand: [CGPoint] = []
         var knowsLens = true             // the photo says how long its lens is (EXIF); one sent through a chat app does not
         var state = State.checking
+        var tries = 0                    // how often the engine page was asked about it and did not answer
         var usable: Bool { if case .good = state { return true } else { return false } }
     }
     static let width = 1440, height = 1920, most = 10, enough = 3
@@ -27,6 +28,8 @@ final class PhotoScan: ObservableObject {
     @Published private(set) var photos: [Photo] = []
     @Published var finished: URL?
     @Published private(set) var problem = ""
+    @Published private(set) var saving = false
+    private var writer: ScanWriter?              // kept until it has answered: it does its work on a queue of its own, and ends with the last one who holds it
     let paper = PaperFinder()
     private let queue = DispatchQueue(label: "photo.read", qos: .userInitiated)
     private var waiting: [UUID] = []             // the photos whose sheet is still to be looked for, in their order
@@ -82,20 +85,32 @@ final class PhotoScan: ObservableObject {
         // the page is still loading, or it was stopped by iOS while it looked at a photo and will never answer
         DispatchQueue.main.asyncAfter(deadline: .now() + (looking ? 15 : 0.5)) { [weak self] in
             guard let self = self, self.waiting.first == id else { return }
+            if self.looking, let at = self.photos.firstIndex(where: { $0.id == id }) {
+                self.photos[at].tries += 1
+                if self.photos[at].tries >= 3 { self.photos[at].state = .bad("ตรวจรูปนี้ไม่สำเร็จ ลบแล้วเลือกใหม่"); self.waiting.removeFirst() }     // it must not hold up the others
+            }
             self.looking = false
             self.lookNext()
         }
     }
 
     /// Saves the usable photos as a scan; `finished` is its folder.
-    func save() {
-        let good = usable
-        guard !good.isEmpty, let writer = try? ScanWriter() else { problem = "บันทึกไฟล์ไม่ได้"; return }
+    func save() { save(usable) }
+
+    func save(_ good: [Photo]) {
+        guard !saving, !good.isEmpty else { return }
+        problem = ""
+        guard let writer = try? ScanWriter() else { problem = "บันทึกไฟล์ไม่ได้"; return }
+        self.writer = writer
+        saving = true
         for photo in good { writer.add(photo: photo.jpg, w: PhotoScan.width, h: PhotoScan.height, K: photo.K, hand: photo.hand) }
         writer.finish(palmUp: true, skipped: [:], extra: ["photos": good.count, "paper": Paper.size, "model": Paper.model]) { [weak self] url in
-            guard let url = url else { self?.problem = "บันทึกไฟล์ไม่ได้"; return }
+            guard let self = self else { return }
+            self.writer = nil
+            self.saving = false
+            guard let url = url else { self.problem = "บันทึกไฟล์ไม่ได้ ที่เก็บในเครื่องอาจเต็ม"; return }
             People.setName(UserDefaults.standard.string(forKey: "person") ?? "", of: url)
-            self?.finished = url
+            self.finished = url
         }
     }
 
@@ -218,10 +233,16 @@ struct PhotoScanView: View {
             VStack(spacing: 6) {
                 if !scan.problem.isEmpty { Text(scan.problem).font(.subheadline).foregroundStyle(.red) }
                 if n > 0 && n < PhotoScan.enough { Text("ถ่ายเพิ่มอีก \(PhotoScan.enough - n) รูป ค่าจะน่าเชื่อถือกว่า").font(.subheadline).foregroundStyle(.secondary) }
-                Button { scan.save() } label: { Text("วัดมือจาก \(n) รูป").font(.headline).frame(maxWidth: .infinity) }
+                Button { scan.save() } label: {
+                    HStack(spacing: 8) {
+                        if scan.saving || scan.checking { ProgressView() }
+                        Text(scan.saving ? "กำลังบันทึก…" : scan.checking ? "รอตรวจรูปให้ครบก่อน" : "วัดมือจาก \(n) รูป").font(.headline)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
-                    .disabled(n == 0 || scan.checking)
+                    .disabled(n == 0 || scan.checking || scan.saving)
             }
             .padding()
             .background(.bar)

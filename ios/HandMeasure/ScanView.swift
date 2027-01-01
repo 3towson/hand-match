@@ -51,8 +51,8 @@ struct HandOverlay: View {
 }
 
 /// The outline to keep the hand in, made from the user's own hand when "ถ่ายกรอบมือ" was pressed with the phone
-/// straight above it: the hand's real edge as Vision cut it out (ScanModel.handEdge), or, when that failed, a shape
-/// drawn from the 21 tracked points. It stays on screen through the round, so the phone stays about as far from the
+/// straight above it: the hand's real edge as the picture shows it (ScanModel.snugEdge, Hand Match Dev) or as Vision cut it
+/// out (ScanModel.handEdge), or, when that failed, a shape drawn from the 21 tracked points. It stays on screen through the round, so the phone stays about as far from the
 /// hand as then (the hand shrinks or grows inside it otherwise); every later round gets its own. Outside is dimmed before the scan. Dashed white while
 /// the hand is off the outline, solid green when it fits.
 struct HandGuide: View {
@@ -113,8 +113,8 @@ struct ScanView: View {
     @Environment(\.dismiss) private var dismiss
     private let onDone: ((URL) -> Void)?                // Hand Match goes its own way from here (MeasureView); without it the result opens
 
-    init(palmUp: Bool, lifting: Bool = true, onDone: ((URL) -> Void)? = nil) {
-        _model = StateObject(wrappedValue: ScanModel(palmUp: palmUp, lifting: lifting))
+    init(palmUp: Bool, lifting: Bool = true, snug: Bool = false, onDone: ((URL) -> Void)? = nil) {
+        _model = StateObject(wrappedValue: ScanModel(palmUp: palmUp, lifting: lifting, snug: snug))
         self.onDone = onDone
     }
 

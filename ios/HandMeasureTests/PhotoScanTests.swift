@@ -1,0 +1,58 @@
+import XCTest
+import UIKit
+import SwiftUI
+import Combine
+@testable import HandMeasure
+
+/// Run on the simulator by GitHub Actions (job "test" in .github/workflows/ios.yml): there is no Mac, so what the app does by itself is tried here first.
+final class PhotoScanTests: XCTestCase {
+    /// Pressing "measure" did nothing in version 30: the writer went away before it had saved the second photo, and never answered.
+    func testPhotosBecomeAScan() throws {
+        let scan = PhotoScan()
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 480, height: 640)).image { g in UIColor.brown.setFill(); g.fill(CGRect(x: 0, y: 0, width: 480, height: 640)) }
+        let jpg = try XCTUnwrap(picture.jpegData(compressionQuality: 0.9))
+        let photos = (0..<5).map { _ in
+            PhotoScan.Photo(jpg: jpg, K: [1100, 1100, 719.5, 959.5], hand: (0..<21).map { CGPoint(x: 600 + 10 * $0, y: 900) }, state: .good(crease: true))
+        }
+        let done = expectation(description: "saved")
+        let watch = scan.$finished.sink { if $0 != nil { done.fulfill() } }
+        scan.save(photos)
+        XCTAssertTrue(scan.saving)
+        wait(for: [done], timeout: 20)
+        watch.cancel()
+        XCTAssertFalse(scan.saving)
+        let dir = try XCTUnwrap(scan.finished)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let manifest = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: dir.appendingPathComponent("manifest.json"))) as? [String: Any])
+        let frames = try XCTUnwrap(manifest["frames"] as? [[String: Any]])
+        XCTAssertEqual(frames.count, 5)
+        XCTAssertEqual(manifest["photos"] as? Int, 5)
+        XCTAssertNotNil(manifest["paper"])
+        for f in frames { XCTAssertEqual(try Data(contentsOf: dir.appendingPathComponent(f["jpg"] as? String ?? "?")), jpg) }
+        XCTAssertTrue(ScanStore.list().contains { $0.lastPathComponent == dir.lastPathComponent })
+    }
+
+    /// The engine page of the app answers about a saved scan (here: no hand in it, so an error), which is what ends the waiting on the result page.
+    func testTheResultPageAnswers() throws {
+        let scan = PhotoScan()
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 480, height: 640)).image { g in UIColor.brown.setFill(); g.fill(CGRect(x: 0, y: 0, width: 480, height: 640)) }
+        let photo = PhotoScan.Photo(jpg: try XCTUnwrap(picture.jpegData(compressionQuality: 0.9)), K: [1100, 1100, 719.5, 959.5],
+                                    hand: (0..<21).map { CGPoint(x: 600 + 10 * $0, y: 900) }, state: .good(crease: true))
+        let saved = expectation(description: "saved"), answered = expectation(description: "answered")
+        answered.assertForOverFulfill = false
+        let watch = scan.$finished.sink { if $0 != nil { saved.fulfill() } }
+        scan.save([photo])
+        wait(for: [saved], timeout: 20)
+        watch.cancel()
+        let dir = try XCTUnwrap(scan.finished)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let bridge = EngineBridge(scanDir: dir)
+        bridge.onStatus = { _ in answered.fulfill() }
+        let host = UIHostingController(rootView: EngineWebView(scanDir: dir, bridge: bridge))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        wait(for: [answered], timeout: 60)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("result.txt").path))
+    }
+}

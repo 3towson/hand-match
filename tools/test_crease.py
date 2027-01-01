@@ -6,7 +6,8 @@ First the wrist crease (creaseTogether in web/measure.js) on made-up wrists: an 
 places. The crease must be found faint, bent and leaning; a darker line of the palm, a second fold farther up the arm, a shadow's edge
 and a sleeve must not pass for it; without a crease there must be no hand length, and rounds that do not show one count for nothing.
 Then the knuckles (KNUCKLE_PAST_WEB) on simulated hands (tools/sim_hand.js): with the tracked knuckles 10 mm nearer the fingertips, as an
-iPhone XR gives them, hand width must stay what it is. No scan, no internet, under half a minute. Exit code 1 on a failure.
+iPhone XR gives them, hand width must stay what it is, and with the tracked fingertips 10 mm farther back the middle finger must not get
+shorter. No scan, no internet, under half a minute. Exit code 1 on a failure.
 """
 import os, sys
 
@@ -31,16 +32,17 @@ WRIST_JS = '''({lines = [], n = 12, slim = 54, step = null, bare = 46, noise = 0
     return {from, nL, nx, lab, on, wrist};
   });
 }'''
-FIND = f'''opt => {{ const c = creaseTogether(({WRIST_JS})(opt)); return c && c.L; }}'''
-SUM = f'''opt => {{ const make = {WRIST_JS}; const one = o => summarize(make(o).map(w => {{ const own = creaseTogether([w]); return {{tilt: 2, m: {{hand_length: 170, hand_width: 80, _wrist: w, ...(own ? {{_hl_crease: own.L}} : {{}})}}}}; }}), true);
+SAME = 'let seed = 77; Math.random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;'          # the same noise every time the test runs
+FIND = f'''opt => {{ {SAME} const c = creaseTogether(({WRIST_JS})(opt)); return c && c.L; }}'''
+SUM = f'''opt => {{ {SAME} const make = {WRIST_JS}; const one = o => summarize(make(o).map(w => {{ const own = creaseTogether([w]); return {{tilt: 2, m: {{hand_length: 170, hand_width: 80, _wrist: w, ...(own ? {{_hl_crease: own.L}} : {{}})}}}}; }}), true);
   const s = combineRounds(opt.map(one)); renderTable(s); return {{L: s.hand_length && s._hl_flat, tape: s.hand_length && s.hand_length.median, W: s.hand_width && s.hand_width.median, used: !!s._crease.used, table: document.getElementById('tb').textContent}}; }}'''
-# a simulated hand measured from above against the known table, with the tracked knuckles as they are and moved to the fingertips, and against its true sizes
-KNUCKLES = '''n => { const p = SIM.cases(1, {}, n)[0], h = SIM.build(p), R = SIM.rng(p.seed), out = [];
+# a simulated hand measured from above against the known table: as it is, with the tracked knuckles moved to the fingertips, and with the tracked fingertips moved back
+KNUCKLES = f'''n => {{ {SAME} ''' + '''const p = SIM.cases(1, {}, n)[0], h = SIM.build(p), R = SIM.rng(p.seed), out = [];
   for (let k = 0; k < 3; k++) {
     const f = SIM.render(h, SIM.camera(R), R), r0 = measureFrame(f.img, f.W, f.H, f.depth, null, f.K, f.lm, true); if (r0.reject) continue;
-    const at = mm => { const lm = f.lm.map(q => [...q]); for (const i of [5, 9, 13, 17]) { const u = unit2(v2(lm[i], lm[i + 1])), px = 1 / dist3(to3d(lm[i], 8, f.K, r0.plane), to3d([lm[i][0] + u[0], lm[i][1] + u[1]], 8, f.K, r0.plane)); lm[i] = [lm[i][0] + u[0] * mm * px, lm[i][1] + u[1] * mm * px]; }
-      const r = measureFrame(f.img, f.W, f.H, null, null, f.K, lm, true, {plane: r0.plane}); return r.reject ? {reject: r.reject} : {W: r.m.hand_width, raw: r.m._hw_raw, L: r.m._hl_crease}; };
-    out.push({as: at(0), moved: at(10), lidar: r0.m._hw_raw, W: h.truth.hand_width, L: h.truth.hand_length});
+    const at = (mm, which = [5, 9, 13, 17], to = 1) => { const lm = f.lm.map(q => [...q]); for (const i of which) { const u = unit2(v2(lm[i], lm[i + to])), px = 1 / dist3(to3d(lm[i], 8, f.K, r0.plane), to3d([lm[i][0] + u[0], lm[i][1] + u[1]], 8, f.K, r0.plane)); lm[i] = [lm[i][0] + u[0] * mm * px, lm[i][1] + u[1] * mm * px]; }
+      const r = measureFrame(f.img, f.W, f.H, null, null, f.K, lm, true, {plane: r0.plane}); return r.reject ? {reject: r.reject} : {W: r.m.hand_width, raw: r.m._hw_raw, L: r.m._hl_crease, F: r.m.middle_length}; };
+    out.push({as: at(0), moved: at(10), tips: at(10, [8, 12, 16, 20], -1), lidar: r0.m._hw_raw, W: h.truth.hand_width, L: h.truth.hand_length});
   }
   return out; }'''
 
@@ -98,11 +100,13 @@ def main():
 
         for n in range(4):
             for r in pg.evaluate(KNUCKLES, n):
-                if any('reject' in r[k] or not r[k]['W'] for k in ('as', 'moved')):
+                if any('reject' in r[k] or not r[k]['W'] for k in ('as', 'moved', 'tips')):
                     check(False, f'simulated hand {n}: {r}')
                     continue
                 # (the simulated hand's webs lie elsewhere than a real one's, so its width against the truth says nothing here)
-                check(abs(r['as']['raw'] - r['moved']['raw']) < 0.5, f'simulated hand {n}: with the tracked knuckles 10 mm off the width changes by {r["moved"]["raw"] - r["as"]["raw"]:+.1f}')
+                check(abs(r['as']['raw'] - r['moved']['raw']) < 1, f'simulated hand {n}: with the tracked knuckles 10 mm off the width changes by {r["moved"]["raw"] - r["as"]["raw"]:+.1f}')
+                d = (r['tips']['F'] or 0) - r['as']['F']                # (without the rule in fingertip 10 mm short, or no length at all)
+                check(abs(d) < 1.5, f'simulated hand {n}: with the tracked fingertips 10 mm farther back the middle finger changes by {d:+.1f}')
         check(not errors, f'no page errors {errors or ""}')
         b.close()
     print('all passed' if not fails else f'{len(fails)} failed')

@@ -46,8 +46,8 @@ enum HandEdge {
         }
         var room = [Double](repeating: 0.9 * fw, count: 5)          // how far a finger can reach to the side of its line
         let palm = [0, 1, 5, 9, 13, 17].map { q[$0] }
-        // the ball of the thumb and the heel of the hand bulge out by up to two finger widths, the webs hardly pass the knuckles by one
-        let palmBones: [(Bone, Double)] = [((q[17], q[0]), 2.1), ((q[0], q[1]), 2.1), ((q[1], q[2]), 2.1), ((q[1], q[5]), 2.1),
+        // the ball of the thumb and the heel of the hand bulge out by more than two finger widths, the webs hardly pass the knuckles by one
+        let palmBones: [(Bone, Double)] = [((q[17], q[0]), 2.5), ((q[0], q[1]), 2.5), ((q[1], q[2]), 2.5), ((q[1], q[5]), 2.1),
                                            ((q[5], q[9]), 1.2), ((q[9], q[13]), 1.2), ((q[13], q[17]), 1.2)]
         func far(_ p: Spot, _ b: Bone) -> Double {
             let abx = b.b.x - b.a.x, aby = b.b.y - b.a.y, l2 = abx * abx + aby * aby
@@ -72,7 +72,7 @@ enum HandEdge {
         func reach(_ p: Spot) -> Double {
             if inPalm(p) { return 0 }
             let arm = upArm(p)
-            if arm.along > -0.2 * axLen && arm.across < 0.75 * span { return arm.across / (0.75 * span) }
+            if arm.along > -0.2 * axLen && arm.across < 0.9 * span { return arm.across / (0.9 * span) }
             var best = Double.infinity
             for (b, far1) in palmBones { best = min(best, far(p, b) / (far1 * fw)) }
             for f in 0..<5 where best > 0 { best = min(best, toFinger(p, f) / room[f]) }
@@ -82,7 +82,7 @@ enum HandEdge {
         // the part of the picture looked at: the hand with room for the table around it, and the arm up to the edge of the picture
         let pad = 2.2 * fw
         var x0 = q.map { $0.x }.min()! - pad, x1 = q.map { $0.x }.max()! + pad, y0 = q.map { $0.y }.min()! - pad, y1 = q.map { $0.y }.max()! + pad
-        for side in [-0.75 * span, 0.75 * span] {
+        for side in [-0.9 * span, 0.9 * span] {
             let ex = q[0].x + ax.x * 3 * axLen - ax.y * side, ey = q[0].y + ax.y * 3 * axLen + ax.x * side
             x0 = min(x0, ex); x1 = max(x1, ex); y0 = min(y0, ey); y1 = max(y1, ey)
         }
@@ -115,7 +115,7 @@ enum HandEdge {
         let hands = groups(skin, 3)
         guard let main = hands.max(by: { $0.share < $1.share }), !tables.isEmpty else { return nil }
         // a small group of "skin" nearer to the table comes from points at the edge of a finger (measure.js)
-        let skins = hands.filter { $0.share >= 0.15 || fit($0.m, tables, 0.45) > fit($0.m, [main], nil) }
+        var skins = hands.filter { $0.share >= 0.15 || fit($0.m, tables, 0.45) > fit($0.m, [main], nil) }
         var apart = 100.0                                           // how far the hand's colour is from the table's (colourGap of measure.js)
         for t in tables where t.share >= 0.15 { apart = min(apart, away(t.m, [main])) }
         if apart < nearSkin && cutOut == nil { return nil }
@@ -183,6 +183,18 @@ enum HandEdge {
             }
             // the place already says table, so a colour may be nearer to the skin's here than elsewhere (a lamp's white shine: 9.6)
             if gaps.count >= 60 { for t in groups(gaps, 3) where fit(t.m, tables, 0.45) > 12 && away(t.m, skins) > 7 { tables.append(t) } }
+            // The side of the palm and of the wrist turned away from the lamp is darker than any skin seen so far, and the outline cut in there: the
+            // colours just inside it are learnt as well.
+            var side: [Lab] = []
+            let r = max(3, Int(0.35 * fw)), hold = found.hold
+            for y in stride(from: r, to: h - r, by: 2) {
+                for x in stride(from: r, to: w - r, by: 2) where hold[y * w + x] {
+                    let o = y * w + x
+                    guard hold[o - 2], hold[o + 2], hold[o - 2 * w], hold[o + 2 * w], !(hold[o - r] && hold[o + r] && hold[o - r * w] && hold[o + r * w]) else { continue }
+                    if upArm(place(x, y)).along > -0.7 * axLen { side.append(seen(o)) }
+                }
+            }
+            if side.count >= 60 { for t in groups(side, 4) where fit(t.m, skins, nil) > 12 && away(t.m, tables) > nearSkin { skins.append(t) } }
             guard let again = area() else { return nil }
             found = again
         }

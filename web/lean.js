@@ -13,6 +13,8 @@ const LEAN_THUMB = 15;
 const LEAN_STEP = 0.035;
 // The hand has to lie as it did for the rounds: then the views from above and from both sides meet in one line. So far apart (mm, across the finger) they may be.
 const LEAN_MEET = 2.5;
+// How far past the last spot seen from both sides (mm) one side alone is still taken, with the finger's roll from the rest of it: the base, behind a neighbour from the other side.
+const LEAN_ON = 20;
 // Thickness over width of a finger of a grown-up, over its middle: 0.76-0.95 on the two hands there is a tape for. Outside this the views are wrong, not the finger.
 const LEAN_USUAL = [0.7, 1.04];
 // How far a finger can look different from its two sides, as a share of its mean (R / P): over this the two views do not belong to one finger lying still.
@@ -66,8 +68,11 @@ function leanLine(cams, cuts, ds, h, thumbSide) {
     for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) if (i !== j) { const k = A[j][i] / A[i][i]; for (let m = i; m < 4; m++) A[j][m] -= k * A[i][m]; }
     const c = A.map((r, i) => r[3] / r[i]); return y => [c[0] + c[1] * (y - y0) / 20 + c[2] * ((y - y0) / 20) ** 2, (c[1] + 2 * c[2] * (y - y0) / 20) / 20]; };
   const Z = curve('z'), X = curve('x'), out = {};
-  for (const p of spots) {
-    const [z, dz] = Z(p.y), [x, dx] = X(p.y), P = [O[0] + u[0] * p.y + s[0] * x, O[1] + u[1] * p.y + s[1] * x, z], t = [u[0] + s[0] * dx, u[1] + s[1] * dx, dz], tl = norm(t), a = t.map(v => v / tl);
+  // past the last spot that both sides see the line goes straight on: there a neighbour hides the finger from one side
+  const end = use[use.length - 1], far2 = d => { let y = end.y; for (let it = 0; it < 4; it++) { const q = place(d, Z(end.y)[0] + Z(end.y)[1] * (y - end.y)); if (q == null) return null; y = q; } return y; };
+  const hidden = ds.filter(d => d > end.d && d <= end.d + LEAN_ON).map(d => ({d, y: far2(d), off: null})).filter(p => p.y != null);
+  for (const p of [...spots, ...hidden]) {
+    const on = c => p.off != null ? c(p.y) : [c(end.y)[0] + c(end.y)[1] * (p.y - end.y), c(end.y)[1]], [z, dz] = on(Z), [x, dx] = on(X), P = [O[0] + u[0] * p.y + s[0] * x, O[1] + u[1] * p.y + s[1] * x, z], t = [u[0] + s[0] * dx, u[1] + s[1] * dx, dz], tl = norm(t), a = t.map(v => v / tl);
     const e = [0, 0, 1].map((v, i) => v - a[2] * a[i]), el = norm(e), up = e.map(v => v / el), right = cross(a, up), seen = [];
     for (const v of views) {
       const q = at(v, p.y, z); if (!q) continue;
@@ -90,7 +95,7 @@ function leanSide(straight, leaned, shape, why = {}, note = {}) {
     for (const r of straight) for (const [d] of (along(r) || {widths: []}).widths) count[d] = (count[d] || 0) + 1;
     const ds = Object.keys(count).map(Number).filter(d => count[d] >= Math.max(3, 0.4 * straight.length)).sort((a, b) => a - b), line = ds.length ? leanLine(cams, r => { const a = along(r); return a && a.widths.map((w, i) => [w[0], ...a.lines[i]]); }, ds, FH[f], 1) : null;
     if (!line) { why[f] = 'not seen'; continue; }
-    const at = Object.values(line); note[f] = {high: Object.fromEntries(Object.entries(line).map(([d, p]) => [d, +p.z.toFixed(1)])), rise: +mid(at.map(p => p.rise)).toFixed(1), off: +mid(at.map(p => p.off)).toFixed(2)};
+    const at = Object.values(line); note[f] = {high: Object.fromEntries(Object.entries(line).map(([d, p]) => [d, +p.z.toFixed(1)])), rise: +mid(at.map(p => p.rise)).toFixed(1), off: +mid(at.map(p => p.off).filter(x => x != null)).toFixed(2)};
     if (note[f].off > LEAN_MEET) { why[f] = `views ${note[f].off} mm apart`; continue; }
     const look = pick => { const o = {}; for (const [d, p] of Object.entries(line)) { const v = p.seen.filter(pick); if (v.length >= 3) o[d] = {w: median(v.map(x => x.w)), q: median(v.map(x => x.q)), sd: (pct(v.map(x => x.w), 75) - pct(v.map(x => x.w), 25)) / 1.35}; } return o; };
     const above = look(x => x.up), sides = {};
@@ -106,16 +111,19 @@ function leanSide(straight, leaned, shape, why = {}, note = {}) {
     }
     note[f].shares = Object.fromEntries([1, -1].map(side => { const seen = look(x => !x.up && x.q * side >= from); return [side, Object.fromEntries(ds.filter(d => seen[d] && above[d]).map(d => [d, [+(seen[d].w / above[d].w).toFixed(3), Math.round(seen[d].q)]]))]; }));
     const got = Object.values(sides); if (!got.length) { why[f] = 'not seen'; continue; }
-    const solve = views => { const rows = views.map(v => [1, Math.cos(2 * v.q * rad), Math.sin(2 * v.q * rad), v.w * v.w]), n = 3, A = [0, 1, 2].map(i => [0, 1, 2, 3].map(j => rows.reduce((t, r) => t + r[i] * r[j], 0)));
+    const solve = (views, roll) => { const rows = views.map(v => { const s = Math.sin(2 * v.q * rad), c = Math.cos(2 * v.q * rad); return roll == null ? [1, c, s, v.w * v.w] : [1 + roll * s, c, v.w * v.w]; }), n = rows[0].length - 1;
+      const A = Array.from({length: n}, (_, i) => Array.from({length: n + 1}, (_, j) => rows.reduce((t, r) => t + r[i] * r[j], 0)));
       for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (i !== j) { const k = A[j][i] / A[i][i]; for (let l = i; l <= n; l++) A[j][l] -= k * A[i][l]; }
-      const x = A.map((r, i) => r[n] / r[i]); return {P: x[0], Q: x[1], R: x[2]}; };
+      const x = A.map((r, i) => r[n] / r[i]); return {P: x[0], Q: x[1], R: roll == null ? x[2] : roll * x[0]}; };
     // One side alone cannot tell a thinner finger from one that has rolled a little (a real little finger: 0.82 instead of 0.92), and the thumb lies on its side: both need all three views
     const both = ds.filter(d => sides[1] && sides[-1] && sides[1][d] && sides[-1][d]); if (!both.length) { why[f] = 'one side only'; continue; }
     const full = Object.fromEntries(both.map(d => [d, solve([above[d], sides[1][d], sides[-1][d]])])), roll = median(Object.values(full).map(s => s.R / s.P));
     if (!thumb && Math.abs(roll) > LEAN_ROLL) { why[f] = `roll ${roll.toFixed(2)}`; continue; }
     const wide = {}, thick = {};
-    for (const d of both) {
-      const e = full[d], H = Math.hypot(e.Q, e.R), a = e.P + (thumb ? H : e.Q), b = e.P - (thumb ? H : e.Q);
+    for (const d of ds) {
+      const one = !full[d] && !thumb && d > both[both.length - 1] && got.map(s => s[d]).filter(Boolean);
+      if (!full[d] && !(one && one.length)) continue;
+      const e = full[d] || solve([above[d], ...one], roll), H = Math.hypot(e.Q, e.R), a = e.P + (thumb ? H : e.Q), b = e.P - (thumb ? H : e.Q);
       if (!(b > 0.35 * a && b < 1.5 * a)) continue;
       wide[d] = Math.sqrt(a); thick[d] = Math.sqrt(b);
     }

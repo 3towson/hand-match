@@ -270,6 +270,17 @@ final class ScanWriter {
         return true
     }
 
+    /// A photo of the hand on a sheet of paper (PhotoScan), as a frame without depth. All of a scan's are of one size.
+    func add(photo jpg: Data, w: Int, h: Int, K: [Double], hand: [CGPoint]) {
+        let name = String(format: "f%03d.jpg", count)
+        count += 1
+        queue.async { [weak self] in
+            guard let self = self, (try? jpg.write(to: self.dir.appendingPathComponent(name))) != nil else { return }
+            self.entries.append(["jpg": name, "K": K, "lm": hand.map { [Double($0.x), Double($0.y)] }, "round": 1])
+            self.imageW = w; self.imageH = h
+        }
+    }
+
     /// Takes frames of a saved scan into this recording, as its flat hands: their files are copied, so the recording can be
     /// measured without the scan.
     func adopt(_ hands: [ScanStore.FlatHand], from scan: URL) {

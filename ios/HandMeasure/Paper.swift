@@ -28,7 +28,7 @@ enum Paper {
     }
 }
 
-/// Finds the sheet of paper in a camera frame with the engine page (window.checkPaper in web/engine_main.js), out of sight. One frame
+/// Finds the sheet of paper in a camera frame or a photo with the engine page (window.checkPaper in web/engine_main.js), out of sight. One
 /// at a time: it takes a good part of a second.
 final class PaperFinder: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
     private let dir = FileManager.default.temporaryDirectory.appendingPathComponent("PaperLook", isDirectory: true)
@@ -37,7 +37,7 @@ final class PaperFinder: NSObject, WKScriptMessageHandler, WKNavigationDelegate 
     private weak var web: WKWebView?
     private var loaded = false
     private var id = 0
-    private var asked: (id: Int, at: Date, camera: simd_float4x4, answer: (String, [simd_float3]) -> Void)?
+    private var asked: (id: Int, at: Date, answer: ([String: Any]) -> Void)?
 
     /// The page. It must be on screen (PaperFinderPage), or iOS may put it to sleep.
     func makePage() -> WKWebView {
@@ -61,37 +61,52 @@ final class PaperFinder: NSObject, WKScriptMessageHandler, WKNavigationDelegate 
     /// Where is the sheet in this frame? The answer comes on the main thread: why it was not found (empty when it was), and its four
     /// corners in the world. Does nothing while the page is loading or busy with an earlier frame.
     func look(_ frame: ARFrame, hand: [CGPoint], answer: @escaping (String, [simd_float3]) -> Void) {
-        guard loaded, let web = web else { return }
-        if let last = asked, Date().timeIntervalSince(last.at) < 12 { return }
-        id += 1
-        asked = (id: id, at: Date(), camera: frame.camera.transform, answer: answer)
-        let image = frame.capturedImage, k = frame.camera.intrinsics, dir = self.dir
-        let about: [String: Any] = ["id": id, "jpg": "look.jpg", "paper": Paper.size,
-                                    "w": CVPixelBufferGetWidth(image), "h": CVPixelBufferGetHeight(image),
-                                    "K": [Double(k.columns.0.x), Double(k.columns.1.y), Double(k.columns.2.x), Double(k.columns.2.y)],
-                                    "lm": hand.map { [Double($0.x), Double($0.y)] }]
-        queue.async { [weak self, weak web] in
-            guard let self = self else { return }
+        let image = frame.capturedImage, k = frame.camera.intrinsics, camera = frame.camera.transform, ci = self.ci
+        ask(["w": CVPixelBufferGetWidth(image), "h": CVPixelBufferGetHeight(image),
+             "K": [Double(k.columns.0.x), Double(k.columns.1.y), Double(k.columns.2.x), Double(k.columns.2.y)]], hand: hand, jpg: {
             let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
             let quality: [CIImageRepresentationOption: Any] = [CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): 0.92]
-            guard let jpg = self.ci.jpegRepresentation(of: CIImage(cvPixelBuffer: image), colorSpace: space, options: quality),
-                  let json = try? JSONSerialization.data(withJSONObject: about) else { return }
+            return ci.jpegRepresentation(of: CIImage(cvPixelBuffer: image), colorSpace: space, options: quality)
+        }, answer: { body in
+            // the page's camera space is in mm with y down and z forward; ARKit's in metres with y up and z back
+            let corners: [simd_float3] = (body["corners"] as? [[Double]] ?? []).filter { $0.count == 3 }.map { (c: [Double]) -> simd_float3 in
+                let w = camera * simd_float4(Float(c[0] / 1000), Float(-c[1] / 1000), Float(-c[2] / 1000), 1)
+                return simd_float3(w.x, w.y, w.z)
+            }
+            answer(body["why"] as? String ?? "", corners.count == 4 ? corners : [])
+        })
+    }
+
+    /// Can the hand be measured in this photo (PhotoScan)? The answer: why not (empty when it can), and whether the wrist crease shows. false:
+    /// the page is loading or busy, ask again later.
+    func look(photo: Data, w: Int, h: Int, K: [Double], hand: [CGPoint], answer: @escaping (String, Bool) -> Void) -> Bool {
+        ask(["w": w, "h": h, "K": K, "photo": true], hand: hand, jpg: { photo }, answer: { body in
+            answer(body["why"] as? String ?? "", (body["crease"] as? NSNumber)?.boolValue ?? false)
+        })
+    }
+
+    @discardableResult
+    private func ask(_ picture: [String: Any], hand: [CGPoint], jpg: @escaping () -> Data?, answer: @escaping ([String: Any]) -> Void) -> Bool {
+        guard loaded, web != nil else { return false }
+        if let last = asked, Date().timeIntervalSince(last.at) < 12 { return false }
+        id += 1
+        asked = (id: id, at: Date(), answer: answer)
+        let about: [String: Any] = picture.merging(["id": id, "jpg": "look.jpg", "paper": Paper.size, "lm": hand.map { [Double($0.x), Double($0.y)] }]) { _, new in new }
+        let dir = self.dir
+        queue.async { [weak self] in
+            guard let jpg = jpg(), let json = try? JSONSerialization.data(withJSONObject: about) else { return }
             try? jpg.write(to: dir.appendingPathComponent("look.jpg"), options: .atomic)
             try? json.write(to: dir.appendingPathComponent("look.json"), options: .atomic)
-            DispatchQueue.main.async { web?.evaluateJavaScript("window.checkPaper && window.checkPaper('scan/'); 0", completionHandler: nil) }
+            DispatchQueue.main.async { self?.web?.evaluateJavaScript("window.checkPaper && window.checkPaper('scan/'); 0", completionHandler: nil) }
         }
+        return true
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let body = message.body as? [String: Any], body["type"] as? String == "paper", let now = asked,
               (body["id"] as? NSNumber)?.intValue == now.id else { return }
         asked = nil
-        // the page's camera space is in mm with y down and z forward; ARKit's in metres with y up and z back
-        let corners: [simd_float3] = (body["corners"] as? [[Double]] ?? []).filter { $0.count == 3 }.map { (c: [Double]) -> simd_float3 in
-            let w = now.camera * simd_float4(Float(c[0] / 1000), Float(-c[1] / 1000), Float(-c[2] / 1000), 1)
-            return simd_float3(w.x, w.y, w.z)
-        }
-        now.answer(body["why"] as? String ?? "", corners.count == 4 ? corners : [])
+        now.answer(body)
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { loaded = true }
@@ -128,12 +143,12 @@ struct PaperOutline: View {
 /// Home screen: how to scan with the sheet.
 struct PaperSteps: View {
     var body: some View {
-        Section("วิธีสแกนด้วยกระดาษ A4 (ไม่ใช้ LiDAR)") {
+        Section("วิธีสแกนด้วยกระดาษ A4") {
             Label("วางกระดาษ A4 เปล่าแผ่นเดียวบนโต๊ะแข็งที่ไม่ใช่สีขาว อย่าให้ซ้อนกัน พับ หรืองอ", systemImage: "1.circle")
             Label("หงายมือขวาบนกระดาษ ให้รอยพับข้อมืออยู่บนกระดาษ แขนท่อนล่างวางราบแนวเดียวกับมือ นิ้วเหยียดตรง ห่างกันนิดเดียว", systemImage: "2.circle")
             Label("ถือมือถือตรงเหนือมือราว 30–35 ซม. ให้เห็นกระดาษทั้งแผ่น รอให้มีเส้นสีฟ้าขึ้นรอบกระดาษ แล้วกด ถ่ายกรอบมือ", systemImage: "3.circle")
-            Label("กด เริ่มสแกน ถือนิ่ง ๆ จนมือถือสั่นแรง (ครบ 12 ภาพ) แล้วยกมือออกจากกระดาษ วางลงใหม่ พอมือนิ่งแอปจะเริ่มรอบถัดไปเอง จนครบ 3 รอบ", systemImage: "4.circle")
-            Label("มือต้องแนบกระดาษตลอด แอปนี้ดูไม่ออกว่ามือลอยอยู่ในรอบแรก เปิดไฟให้สว่าง ให้เห็นรอยพับข้อมือชัด", systemImage: "5.circle")
+            Label("กด เริ่มสแกน วางมือไว้ที่เดิม ถือนิ่ง ๆ แอปถ่าย 3 รอบต่อกันเอง มือถือสั่นแรงเมื่อขึ้นรอบใหม่", systemImage: "4.circle")
+            Label("มือต้องแนบกระดาษตลอด แอปดูไม่ออกว่ามือลอยอยู่ในรอบแรก เปิดไฟให้สว่าง ให้เห็นรอยพับข้อมือชัด", systemImage: "5.circle")
         }
         .font(.subheadline)
     }

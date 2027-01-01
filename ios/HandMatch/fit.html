@@ -18,7 +18,7 @@
 // The version the owner sees in the app and next to every result, and the only place it is set (tools/make_engine.py
 // copies it into the app). The first number goes up when measured values change, the second when only the rest of the
 // app does. Every app file handed out gets a new one and a row in docs/VERSIONS-TH.md, with its errors on real scans.
-const VERSION = '29.2';
+const VERSION = '30';
 const $ = id => document.getElementById(id);
 const statusEl = $('status'), progEl = $('prog');
 const say = (t, p) => { statusEl.textContent = t; if (p != null) progEl.style.width = Math.round(p * 100) + '%'; };
@@ -551,13 +551,16 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
   // finger widths past the tracked tip on 1468 frames with the fingers apart, so a ray over 0.6 is left out.
   function fingertip(chain, hm) {
     const tip = chain[chain.length - 1], u = unit2(v2(chain[0], tip)), pr = [-u[1], u[0]], back = 0.5 * fw;
+    // An iPhone XR can put the tip 15 mm before the finger's end: without this the rays down its middle counted as run into another finger and only those along its
+    // sides were left, up to 3 mm short (2026-12-31). Past the tracked tip the finger must have no other beside it.
+    const lone = e => [-1, 1].every(k => [0.3, 0.6, 0.9].every(q => inMask(tip[0] + pr[0] * k * 0.95 * fw + u[0] * e * q, tip[1] + pr[1] * k * 0.95 * fw + u[1] * e * q) !== 1));
     let best = null, far = false;
     for (let s = -0.45; s <= 0.45 + 1e-9; s += 0.15) {
       const q = [tip[0] + pr[0] * s * fw - u[0] * back, tip[1] + pr[1] * s * fw - u[1] * back];
       if (inMask(q[0], q[1]) !== 1) continue;                  // that ray starts outside this finger
       const t = edge(q, u, 2 * fw);
       if (t == null) continue;
-      if (t - back > 0.6 * fw) { far = true; continue; }
+      if (t - back > 0.6 * fw && !(onPaper && t - back < 1.3 * fw && lone(t - back))) { far = true; continue; }
       if (!best || t > best.t) best = {t, s};
     }
     if (!best) return null;

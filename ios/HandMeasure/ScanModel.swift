@@ -248,9 +248,12 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     }
 
     static func detectHand(_ buffer: CVPixelBuffer, _ W: CGFloat, _ H: CGFloat) -> [CGPoint]? {
+        detectHand(VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .up, options: [:]), W, H)
+    }
+
+    static func detectHand(_ handler: VNImageRequestHandler, _ W: CGFloat, _ H: CGFloat) -> [CGPoint]? {
         let request = VNDetectHumanHandPoseRequest()
         request.maximumHandCount = 1
-        let handler = VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .up, options: [:])
         do { try handler.perform([request]) } catch { return nil }
         guard let obs = request.results?.first, let pts = try? obs.recognizedPoints(.all) else { return nil }
         var out: [CGPoint] = []

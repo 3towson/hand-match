@@ -38,16 +38,23 @@ async function scanFromFolder(base) {
   const man = await (await fetch(base + 'manifest.json')).json();
   return scanFromFrames(man, async name => (await fetch(base + name)).blob());
 }
+// A photo (Photos.swift) taken at a greater slant is refused: hand length comes out shorter and hand width larger (summarize).
+const PHOTO_TILT = 15;
 // The app without LiDAR (Paper.swift) asks where the sheet of paper is before a round may start: base holds look.json {id, jpg, w, h, K, lm,
 // paper}. The answer goes to Swift as 'paper': the four corners on the table in camera space (mm; x right, y down, z forward), or why not.
+// With `photo` the hand is measured in it too, to say why it cannot be, and whether the wrist crease shows (crease).
 window.checkPaper = async base => {
   let q = {};
   try {
     q = await (await fetch(base + 'look.json')).json();
     const bmp = await createImageBitmap(await (await fetch(base + q.jpg)).blob()), cv = document.createElement('canvas'); cv.width = q.w; cv.height = q.h;
     const g = cv.getContext('2d', {willReadFrequently: true}); g.drawImage(bmp, 0, 0, q.w, q.h); if (bmp.close) bmp.close();
-    const p = findPaper(g.getImageData(0, 0, q.w, q.h).data, q.w, q.h, q.lm, q.K, q.paper);
-    native({type: 'paper', id: q.id, why: p.why || '', corners: p.plane ? p.corners.map(c => to3d(c, 0, q.K, p.plane)) : []});
+    const p = findPaper(g.getImageData(0, 0, q.w, q.h).data, q.w, q.h, q.lm, q.K, q.paper), r = {why: p.why || ''};
+    if (q.photo && p.plane) {
+      const m = p.tilt > PHOTO_TILT ? {reject: `ถ่ายเอียง ${p.tilt.toFixed(0)}° ถือมือถือให้ตรงเหนือมือ`} : measureFrame(p.clean(), q.w, q.h, null, null, q.K, q.lm, true, {plane: p.plane});
+      r.why = m.reject || ''; r.crease = !!m.m && m.m._hl_crease != null;
+    }
+    native({type: 'paper', id: q.id, ...r, corners: p.plane ? p.corners.map(c => to3d(c, 0, q.K, p.plane)) : []});
   } catch (e) { native({type: 'paper', id: q.id || 0, why: 'หากระดาษไม่สำเร็จ: ' + (e && e.message || e), corners: []}); }
 };
 // A scan's frames without depth are measured against a sheet of A4 under the hand when the scan says so (man.paper: its size in mm; an iPhone
@@ -186,7 +193,10 @@ async function scanFromFrames(man, file) {
     (up ? (sum._crease.used ? ` · ความยาวมือวัดจากรอยพับข้อมือ (เจอใน ${sum._crease.found}/${sum._crease.of} เฟรม${sum._crease.averaged ? ' ไม่ชัดพอ จึงหาจากภาพเฉลี่ยของทุกเฟรม' : ''})${sum.hand_length ? ` ตามผิวมือแบบสายวัด ถ้าวัดแนวราบแบบไม้บรรทัดจะได้ ${sum._hl_flat.toFixed(1)} มม.` : ''}` : ` · เห็นรอยพับข้อมือไม่ชัดพอ (เจอใน ${sum._crease.found}/${sum._crease.of} เฟรม${perRound ? `, ได้ค่า ${perRound.filter(p => p.sum.hand_length).length}/${perRound.length} รอบ` : ''}) จึงไม่แสดงความยาวมือ`) : '') +
     (perRound ? ` · ${allIn ? 'ค่าเฉลี่ยจาก' : 'ค่าจาก'} ${perRound.length} รอบ: ${sum.hand_length ? `ความยาวมือ ${perRound.map(p => mm(p.sum.hand_length)).join(' / ')} มม.${took('hand_length')}, ` : ''}ความกว้างมือ ${perRound.map(p => mm(p.sum.hand_width)).join(' / ')} มม.${took('hand_width')}` : '');
   const before = window.webkit && window.webkit.messageHandlers ? await fetch('history.json').then(r => r.json()).catch(() => []) : [];
+  // one or two photos are no fault of the hand's: say what helps instead
+  if (man.photos && results.length < 3 && sum.hand_width) delete sum.hand_width.few;
   const warn = warnings(sum, usedFrames, perRound && perRound.map(p => p.sum), before, man.lifting === false);
+  if (man.photos && results.length < 3) warn.push(`วัดจากแค่ ${results.length} รูป · ถ่ายเพิ่มให้ครบ 3–5 รูปจะแน่ใจกว่า`);
   showWarnings([...warn, ...foldWarnings(sum)]);
   const wide = byPaper ? median(results.filter(r => r.paper).map(r => r.paper.wide)) : 0;
   if (byPaper && Math.abs(wide - man.paper.w) > 1) $('meta').textContent = `กระดาษดูกว้าง ${wide.toFixed(1)} มม. ไม่ใช่ ${man.paper.w}: ใช้ A4 แผ่นเดียว ไม่ซ้อนกัน ไม่พับ ค่าที่วัดอาจคลาดเพิ่มราว ${Math.max(0.5, Math.abs(wide - man.paper.w) / 3).toFixed(1)} มม. · ` + $('meta').textContent;

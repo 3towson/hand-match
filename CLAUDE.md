@@ -144,7 +144,7 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
 
 ## State (2026-12-15)
 
-- Version 33 (2027-01-01, branch `claude/project-thread-6nbxzo`, from 32; differences in mm): finger circumference and thickness from the width alone, no extra step, **in Hand Match Dev only** (`both`). Hand length, width and all else as in 31.
+- Version 33 (2027-01-01, branch `claude/project-thread-6nbxzo`, from 32; differences in mm): finger circumference and thickness from the width alone, no extra step, **in Hand Match Dev only** (`both`). Hand length, width and all else as in 31. On the iPhone 13 Pro since that day, no scan with it seen yet.
   - 32 on real hands (7 scans that day, first and second hand, all pictures taken, the owner: easy to scan): no finger passed its checks, and with them opened 2-6 too much circumference. Two faults of ours: fingers taken for level while the phone stood 30-50 degrees towards the wrist (`leanLine` in
     web/lean.js now finds the middle line in space from ARKit's poses first; simulated, thickness right within 0.15 with the phone anywhere), and heights that do not fit together (-4 to 13 above the table: ARKit's and LiDAR's places of the phone differ by up to 5). With the first mended, three fingers of
     four are still refused and the rest is 2.1 off on average, where the usual share of the width gives 2.0 on the same scans; thickness/width of one finger 0.92-1.06 from scan to scan. **So: three ways to see the thickness tried (five poses, leaned, multi-angle fit), none better than the width times a constant.** People's fingers

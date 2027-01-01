@@ -86,10 +86,11 @@ git pull
 | `web/measure/measure.js` | สูตรคำนวณทั้งหมด ใช้ร่วมกันทั้งแอปและหน้าเว็บ |
 | `index.html`, `web/` | หน้าเว็บ LiDAR (`web/site/stray.js` อ่านไฟล์ Stray Scanner, `web/site/style.css` หน้าตา) และส่วนที่แอปใช้อ่านสแกน (`web/measure/engine_main.js`) |
 | `ios/` | โค้ดแอป iPhone (Swift) |
-| `tools/` | สคริปต์สร้างและทดสอบสูตรคำนวณ |
+| `tools/` | สคริปต์สร้างหน้าของแอป และห้องทดลองกับสแกนจริง (`tools/lab/`) |
+| `tests/` | ตัวตรวจว่าสูตรคำนวณยังถูก |
 | `scans/` | ไฟล์สแกนของคุณ **ไม่ถูกส่งขึ้น GitHub** เพราะเป็นรูปมือจริงและ repo เป็นสาธารณะ |
 | `ipa/` | ไฟล์แอปที่ดาวน์โหลดในข้อ 3 **ไม่ถูกส่งขึ้น GitHub** |
-| `CLAUDE.md` | บันทึกสำหรับ Claude Code: โครงสร้าง วิธีทำงาน สถานะล่าสุด |
+| `CLAUDE.md` | บันทึกสำหรับ Claude Code: โครงสร้าง วิธีทำงาน กติกา (ประวัติแต่ละเวอร์ชันอยู่ใน `docs/HISTORY.md`) |
 
 ---
 
@@ -164,7 +165,7 @@ gh run download $id -n HandMeasure-ipa -D ipa
 4. ทดสอบสูตรคำนวณกับสแกนนั้น:
 
 ```powershell
-py tools\test_engine.py scans\scan-2026-12-15_02-44-10
+py tests\test_engine.py scans\scan-2026-12-15_02-44-10
 ```
 
 (ชื่อโฟลเดอร์เปลี่ยนตามไฟล์ที่แตกออกมา) จะได้ตัวเลขเดียวกับที่แอปแสดง พร้อมความยาวมือจากรอยพับของแต่ละภาพ
@@ -175,8 +176,8 @@ py tools\test_engine.py scans\scan-2026-12-15_02-44-10
 
 ## 7. รอบการแก้โค้ด
 
-1. แก้สูตรคำนวณใน `web\measure.js` แล้วรัน `py tools\make_engine.py` เพื่อสร้างไฟล์คำนวณของแอปใหม่
-2. ทดสอบกับทุกสแกนใน `scans\` ด้วย `py tools\test_engine.py ...` แล้วเทียบตัวเลขก่อนและหลังแก้
+1. แก้สูตรคำนวณใน `web\measure\measure.js` แล้วรัน `py tools\make_engine.py` เพื่อสร้างไฟล์คำนวณของแอปใหม่
+2. ทดสอบกับทุกสแกนใน `scans\` ด้วย `py tests\test_engine.py ...` แล้วเทียบตัวเลขก่อนและหลังแก้
 3. ส่งโค้ดขึ้น GitHub:
 
 ```powershell

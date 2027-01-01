@@ -5,7 +5,7 @@ wrists, headless, offline.
 
 A made-up wrist has a crease that runs 4 mm lower on the thumb's side, the skin's unevenness, and an outline that widens where the first hand's does. The
 crease must be found; whatever else is dark there (the edge of the ball of the thumb, a second fold) must not be taken for it, and one round alone
-must not decide. How often real scans are helped or misled is not checked here: that was counted on 104 scans (CLAUDE.md, version 25).
+must not decide. How often real scans are helped or misled is not checked here: that was counted on 104 scans (docs/HISTORY.md, version 25).
 Exit code 1 on a failure.
 """
 import os, sys

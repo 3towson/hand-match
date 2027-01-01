@@ -5,7 +5,7 @@ import AVFoundation
 import SwiftUI
 
 /// Where the phone is, seen from the hand. Only frames from straight above (center, under 8°) are saved since
-/// 2026-12-17: on the owner's scans, tilted frames made hand length shorter and hand width wider (CLAUDE.md), and
+/// 2026-12-17: on the owner's scans, tilted frames made hand length shorter and hand width wider (docs/HISTORY.md), and
 /// the little-finger side could hardly be reached. The other zones are kept to report where skipped frames were.
 enum Zone: Int {
     case center, thumb, little, fingers, wrist
@@ -40,7 +40,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     /// place: once it lies still the app makes a new outline and starts the round by itself.
     static let rounds = 3
     /// false (Hand Match Dev from version 29.2, Hand Match from 37.1): the rounds follow each other by themselves and the hand stays where it is, because lifting it
-    /// is a burden (the owner, 2026-12-31). What that costs: CLAUDE.md, version 29.2.
+    /// is a burden (the owner, 2026-12-31). What that costs: docs/HISTORY.md, version 29.2.
     let lifting: Bool
     /// true (Hand Match Dev from version 29.3, Hand Match from 37.1): the outline follows the hand's edge in the picture itself (snugEdge), not Vision's
     /// cut-out alone (handEdge).

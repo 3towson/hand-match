@@ -2,8 +2,8 @@
 
 For Hermes Agent on มอส's PC, running on the model API the owner's professor provides, when it reviews Claude's work.
 (The general rules for every AI agent are in `AGENTS.md` at the repo root; this file adds the reviewer's job.)
-Read the Layout and Rules sections of `CLAUDE.md` too (the State section only where a finding needs it): they describe
-the files and the rules. Tasks and their status are in `docs/PLAN-TH.md` (Thai).
+Read "Where things are" and "Rules" in `CLAUDE.md` too, and the `CLAUDE.md` of the folder under review (`web/`, `ios/`, `tools/`, `tests/`) for its files;
+`docs/HISTORY.md` only where a finding needs it. Tasks and their status are in `docs/PLAN-TH.md` (Thai).
 
 The project: an iPhone app measures a right hand (LiDAR + camera) so a 3D hand can be fitted to 3D models of mice.
 The two values that matter most are **hand length** (middle fingertip to the first, palm-side wrist crease) and
@@ -51,7 +51,7 @@ Do not use the Anthropic models in Hermes for this work: they are not on the pro
 To spend little:
 - Read diffs, not whole files: `git diff -U5 <from>..main -- <file>`; open a file only by line range around a hunk.
 - Never read `ios/Shared/engine.html` (a 100 KB generated copy of `web/`), `web/vendor/`,
-  `mat/*.svg`, `mat/*.pdf`, or all of `CLAUDE.md`/`docs/PLAN-TH.md` (read only the part you need).
+  `mat/*.svg`, `mat/*.pdf`, or all of `docs/HISTORY.md`/`docs/PLAN-TH.md` (read only the part you need).
 - One review per session; stop when the findings are written. Keep the session under 272k tokens of context.
 - No retry loops: if a command fails twice, write down what failed and stop.
 
@@ -61,15 +61,15 @@ To spend little:
 
        git fetch origin
        git log --oneline origin/main..origin/<branch>
-       git diff -U5 origin/main...origin/<branch> -- web/ ios/ tools/ models/
+       git diff -U5 origin/main...origin/<branch> -- web/ ios/ tools/ tests/ models/
 
    Name the review file after the branch, e.g. `reviews/2026-12-20-mos-E2-02-mat-photo-test.md`.
    **What reached main since the last review** (when asked): the last reviewed commit is at the top of the newest file in
    `reviews/`; then `git fetch origin`, `git log --oneline <last-reviewed>..origin/main`, and the same diff.
 
 2. Look in this order: `web/measure/measure.js` (all measuring; judge everything by hand length and hand width first),
-   `web/measure/engine_main.js`, the Swift files in `ios/HandMeasure/` (they cannot be compiled on this PC: read them for
-   logic errors, wrong API use, threading), then `tools/`.
+   `web/measure/engine_main.js`, the Swift files in `ios/Shared/` and `ios/HandMatch/` (they cannot be compiled on this PC: read them for
+   logic errors, wrong API use, threading), then `tests/` and `tools/`.
 3. Check the claims in comments and commit messages against the code. Conventions: image pixels with y down; the
    table plane is `n·p + d = 0` with the camera on the positive side, so heights above the table are positive; lengths
    in mm; depth files are Float32 metres; Vision's hand points come in a fixed order (wrist, thumb 1-4, index 5-8,

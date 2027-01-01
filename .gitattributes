@@ -4,3 +4,9 @@
 *.ipa binary
 *.zip binary
 *.pdf binary
+
+# GitHub folds these away in a Pull Request and leaves them out of the language bar: built pages and other people's libraries
+ios/Shared/engine.html linguist-generated
+ios/HandMatch/fit.html linguist-generated
+ios/HandMatchDev/hand3d.html linguist-generated
+web/vendor/** linguist-vendored

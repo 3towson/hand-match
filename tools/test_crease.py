@@ -15,14 +15,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_engine import SEEDED, serve  # noqa: E402
 
 # A round of n pictures of a wrist whose palm begins at 180 mm. lines: [mm from the fingertip in the arm's middle, darkness, lean and bow to the little finger's side, lean and bow to the
-# thumb's side, width]; slim: the arm's width; step: [mm, how much darker from there on]; fade: [mm of its middle, how long, how much darker at its end, mm nearer the fingers per mm to the thumb's side]; heel: [how much darker the palm's heel gets towards 172 mm, over how many mm, the arm's light after it]; bare: mm of bare arm past the tracked wrist point; dim, noise: the light
-WRIST_JS = '''({lines = [], n = 12, slim = 54, step = null, fade = null, heel = null, bare = 46, noise = 0.03, off = 0}) => {
+# thumb's side, width]; slim: the arm's width; step: [mm, how much darker from there on]; fade: [mm of its middle, how long, how much darker at its end, mm nearer the fingers per mm to the thumb's side]; heel: [how much darker the palm's heel gets towards 172 mm, over how many mm, the arm's light after it]; bare: mm of bare arm past the tracked wrist point; lost: [mm from which on the arm's side is not seen as skin, how wide a strip of it]; hand: the hand's width; dim, noise: the light
+WRIST_JS = '''({lines = [], n = 12, slim = 54, step = null, fade = null, heel = null, bare = 46, noise = 0.03, off = 0, lost = null, hand = null}) => {
   const S = WRIST.along, nx = 2 * WRIST.half + 1, wob = a => (Math.random() - 0.5) * a, texture = Array.from({length: 4000}, () => wob(1));
   return Array.from({length: n}, () => {
     const wrist = 164 + wob(3), from = Math.round((wrist - WRIST.palm) / S) * S, nL = Math.round((WRIST.palm + bare) / S) + 1, lab = new Float32Array(nL * nx * 3), on = new Uint8Array(nL * nx), at = wob(0.8);
     for (let i = 0; i < nL; i++) for (let j = 0; j < nx; j++) {
       const L = from + i * S - at + off, x = j - WRIST.half, wide = slim + (L < 178 ? Math.min(24, (178 - L) * 1.6) : (L - 178) * 0.05), o = i * nx + j;
-      if (Math.abs(x) > wide / 2) continue;
+      if (Math.abs(x) > wide / 2 || lost && x > wide / 2 - lost[1] * Math.max(0, Math.min(1, (L - lost[0]) / 15))) continue;
       let l = 0.25 * (1 + 0.15 * Math.sin(L / 9)) * (1 - 0.25 * (2 * x / wide) ** 4);
       for (const [L0, dark, a = 0, b = 0, c = 0, d = 0, w = 0.6] of lines) { const y = x < 0 ? L0 + a * x + b * x * x : L0 + c * x + d * x * x; l *= 1 - dark * Math.exp(-((L - y) ** 2) / 2 / w / w); }
       if (step) l *= 1 - step[1] / (1 + Math.exp(-(L - step[0]) / 0.4));
@@ -31,7 +31,7 @@ WRIST_JS = '''({lines = [], n = 12, slim = 54, step = null, fade = null, heel = 
       l *= 1 + noise * (wob(1) + 0.4 * texture[(Math.round(L * 2) * 37 + Math.round(x) * 101 + 40000) % 4000]);
       on[o] = 1; lab[o * 3] = 116 * Math.cbrt(l) - 16; lab[o * 3 + 1] = 18; lab[o * 3 + 2] = 20;
     }
-    return {from, nL, nx, lab, on, wrist};
+    return {from, nL, nx, lab, on, wrist, hand};
   });
 }'''
 SAME = 'let seed = 77; Math.random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;'          # the same noise every time the test runs
@@ -98,6 +98,10 @@ def main():
                  ('the heel of the palm grows darker towards the crease: no shadow', dict(lines=[bent], heel=[0.3, 14, 0.9]), 180),
                  ('no crease in such a shadow', dict(fade=[185, 75, 0.86, 0.6]), None),
                  ('a single picture', dict(lines=[bent, palm], n=1), 180),
+                 ('a hand 80 mm wide, both sides of its arm seen, a fainter line 18 mm up the arm', dict(lines=[bent, far], hand=80), 180),
+                 ('the same, 14 mm of the arm lost in the shade', dict(lines=[bent, far], hand=80, lost=[172, 14]), 180),
+                 ('the same, a single picture', dict(lines=[bent, far], hand=80, lost=[172, 14], n=1), 180),
+                 ('half of the arm lost', dict(lines=[bent, far], hand=80, lost=[172, 27]), None),
                  ('no crease', dict(), None),
                  ('no crease, but the palm line', dict(lines=[palm]), None),
                  ('no crease, a shadow over the arm', dict(step=[190, 0.4]), None),
@@ -115,8 +119,9 @@ def main():
                 check(6 < s['tape'] - s['L'] < 7.5, f'the hand length shown is a tape\'s on the skin, {s["tape"] - s["L"]:.1f} mm more')
         check('รอยพับข้อมือ' in s['table'], 'without a crease the table says why')
 
-        why = pg.evaluate(WHY, dict(lines=[bent], step=[179, 0.6]))
-        check(any('เงา' in w for w in why), f'the edge of a shadow on the crease is named: {why}')
+        for name, opt in (('the edge of a shadow on the crease', dict(lines=[bent], step=[179, 0.6])), ('half of the arm lost in the shade', dict(lines=[bent, far], hand=80, lost=[172, 27]))):
+            why = pg.evaluate(WHY, opt)
+            check(any('เงา' in w for w in why), f'{name} is named: {why}')
 
         for n in range(4):
             for r in pg.evaluate(SHADED, n):

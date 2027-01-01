@@ -62,6 +62,7 @@ final class ScreensTests: XCTestCase {
         try keep("2-camera-ready", camera(look))
         look.nearSkin = true
         look.lit = false
+        look.torch = false
         look.trouble = "มืดไป รอยพับข้อมือจะไม่ชัด กดปุ่ม ไฟฉาย หรือเปิดไฟห้อง"
         try keep("2-camera-dark", camera(look))
         look.trouble = nil
@@ -97,8 +98,7 @@ final class ScreensTests: XCTestCase {
     /// The camera screen with a made-up hand on a dark mat in place of the camera's picture.
     @MainActor private func camera(_ look: ScanLook, enough: Bool = false) -> some View {
         let size = look.paper ? boxed : full
-        return ZStack {
-            Color.black.ignoresSafeArea()
+        return ScanScreen(look: look, hint: look.hint, enough: enough) { _ in } camera: {
             ZStack {
                 look.paper ? Color(red: 0.62, green: 0.52, blue: 0.42) : Color(red: 0.24, green: 0.26, blue: 0.31)
                 if look.sheet.count == 4 { Path { $0.addLines(look.sheet) }.fill(Color(white: 0.95)) }
@@ -108,13 +108,7 @@ final class ScreensTests: XCTestCase {
                         .hueRotation(.degrees(125)).saturation(0.55).brightness(0.1)
                         .position(x: at(size).x - 272 * k + 360 * k, y: at(size).y - 55 * k + 455 * k)
                 }
-                ScanMarks(look: look)
             }
-            .frame(width: size.width, height: size.height)
-            .clipped()
-            .offset(y: look.paper ? 14 : 0)
-            .ignoresSafeArea(edges: look.paper ? [] : .all)
-            ScanChrome(look: look, hint: look.hint, enough: enough) { _ in }
         }
         .environment(\.colorScheme, .dark)
     }

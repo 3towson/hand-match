@@ -14,31 +14,19 @@ struct GuideView: View {
 
     var body: some View {
         let look = model.look
-        ZStack {
-            Color.black.ignoresSafeArea()
-            if Paper.mode {
-                // the camera's whole picture, as the four edges of the sheet have to be in it
-                ZStack {
-                    ARCameraView(session: model.session) { size in model.viewportSize = size }
-                    ScanMarks(look: look)
-                    PaperFinderPage(finder: model.paper).frame(width: 2, height: 2).allowsHitTesting(false).accessibilityHidden(true)
-                }
-                .aspectRatio(3.0 / 4.0, contentMode: .fit)
-                .clipped()
-                .offset(y: 14)
-            } else {
-                ARCameraView(session: model.session) { size in model.viewportSize = size }.ignoresSafeArea()
-                ScanMarks(look: look).ignoresSafeArea()
+        ScanScreen(look: look, hint: hint ?? look.hint, enough: stuck && model.saved >= 12) { act in
+            switch act {
+            case .close:
+                if model.scanning { model.cancel() }
+                close()
+            case .torch: model.setTorch(!model.torchOn)
+            case .start: model.begin()
+            case .enough: model.finish()
             }
-            ScanChrome(look: look, hint: hint ?? look.hint, enough: stuck && model.saved >= 12) { act in
-                switch act {
-                case .close:
-                    if model.scanning { model.cancel() }
-                    close()
-                case .torch: model.setTorch(!model.torchOn)
-                case .start: model.begin()
-                case .enough: model.finish()
-                }
+        } camera: {
+            ZStack {
+                ARCameraView(session: model.session) { size in model.viewportSize = size }
+                if Paper.mode { PaperFinderPage(finder: model.paper).frame(width: 2, height: 2).allowsHitTesting(false).accessibilityHidden(true) }
             }
         }
         .onAppear { model.run() }
@@ -64,6 +52,35 @@ extension ScanModel {
         ScanLook(paper: Paper.mode, points: points, sheet: sheet, outline: template, edge: templateEdge, fits: handFits, whole: handReady, level: level, lit: lit, beyond: beyond,
                  trouble: supported ? trouble : Paper.cannotScan, ready: canCapture && supported, starting: makingTemplate, scanning: scanning, going: going, saving: saving,
                  message: message, round: round, inRound: roundSaved, nearSkin: tableLikeSkin, torch: torchOn)
+    }
+}
+
+/// The whole screen around whatever gives the picture: the camera, or in ios/HandMatchTests a made-up one.
+struct ScanScreen<Camera: View>: View {
+    let look: ScanLook
+    let hint: ScanHint
+    var enough = false
+    let act: (ScanChrome.Act) -> Void
+    @ViewBuilder let camera: Camera
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            if look.paper {
+                // the camera's whole picture, as the four edges of the sheet have to be in it
+                ZStack {
+                    camera
+                    ScanMarks(look: look)
+                }
+                .aspectRatio(3.0 / 4.0, contentMode: .fit)
+                .clipped()
+                .offset(y: 14)
+            } else {
+                camera.ignoresSafeArea()
+                ScanMarks(look: look).ignoresSafeArea()
+            }
+            ScanChrome(look: look, hint: hint, enough: enough, act: act)
+        }
     }
 }
 
@@ -103,8 +120,8 @@ struct ScanChrome: View {
             HStack(spacing: 13) {
                 badge
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(hint.title).font(.title3.bold()).foregroundStyle(Color.ink)
-                    if !hint.more.isEmpty { Text(hint.more).font(.subheadline).foregroundStyle(Color.soft) }
+                    Text(hint.title.unbroken).font(.title3.bold()).foregroundStyle(Color.ink)
+                    if !hint.more.isEmpty { Text(hint.more.unbroken).font(.subheadline).foregroundStyle(Color.soft) }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)

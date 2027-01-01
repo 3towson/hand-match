@@ -257,7 +257,7 @@ struct Notes: View {
             ForEach(notes, id: \.self) { note in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Color.warn).accessibilityHidden(true)
-                    Text(note).foregroundStyle(Color.ink).fixedSize(horizontal: false, vertical: true)
+                    Text(note.unbroken).foregroundStyle(Color.ink).fixedSize(horizontal: false, vertical: true)
                 }
                 .font(.subheadline)
             }

@@ -89,3 +89,8 @@ struct HandStage<Over: View>: View {
 extension HandStage where Over == EmptyView {
     init(paper: Bool = false, width: CGFloat = 223, top: CGFloat = 52) { self.init(paper: paper, width: width, top: top) { EmptyView() } }
 }
+
+extension String {
+    /// "ๆ" belongs to the word before it: never the first thing on a line.
+    var unbroken: String { replacingOccurrences(of: " ๆ", with: "\u{00A0}ๆ") }
+}

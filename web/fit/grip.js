@@ -79,25 +79,28 @@ const Grip = (() => {
   const padOf = (r, w, f) => { const F = r.fingers[f]; return on(w.bones[f][2], 0, -F.pad.h, F.pad.lz); };
   const tipOf = (r, w, f) => on(w.bones[f][2], 0, 0, r.fingers[f].len[2]);
 
-  // ---- the usual postures: [angle, how far it gives easily]
+  // How the end joint follows the middle one while people handle things: angle = a * middle + b (Roda-Sales et al. 2022, PMC9541616; 24 people, everyday tasks, no mouse among them)
+  const FOLLOW = {index: [0.44, -2.5], middle: [0.81, -14], ring: [0.58, -12.3], little: [0.87, -10.5]};
+  // ---- the usual postures: [angle, how far it gives easily]. By eye from photos of people holding mice, next to what was counted on 100 people at their desks (Lee, McLoone & Dennerlein 2008:
+  // nearly all had the wrist bent up by 15-30 degrees, three in four rested forearm and wrist on the desk).
   const GRIPS = {
-    // the whole palm on the back of the mouse, fingers lying along the buttons
+    // the whole palm on the back of the mouse, fingers lying along the buttons: not only their tips (`along`)
     palm: {
-      yaw: [4, 4], pitch: [19, 6], roll: [6, 4], tip: [-10, 6], share: 0.46,
-      index: [[3, 5], [20, 9], [16, 8], [8, 5]], middle: [[0, 5], [22, 9], [18, 8], [9, 5]], ring: [[-6, 6], [26, 10], [26, 10], [12, 6]], little: [[-14, 7], [30, 10], [26, 10], [12, 6]],
+      yaw: [4, 4], pitch: [19, 6], roll: [6, 4], tip: [-11, 4.5], share: 0.46,
+      index: [[3, 5], [17, 9], [13, 8], [4, 5]], middle: [[0, 5], [18, 9], [15, 8], [4, 5]], ring: [[-6, 6], [26, 10], [26, 10], [7, 6]], little: [[-14, 7], [30, 10], [26, 10], [12, 6]], along: true,
       thumb: [[32, 8], [26, 9], [80, 10], [-8, 9], [8, 8], [8, 9]], thumbAt: [0.5, 10], ringAt: [0.67, 13], littleAt: [0.5, 9], rest: 0,
     },
     // knuckles high, fingers bent onto the buttons, the heel of the palm against the tail
     claw: {
-      yaw: [3, 4], pitch: [31, 5], roll: [6, 4], tip: [-21, 5], share: 0.46,
-      index: [[2, 5], [14, 8], [66, 6], [31, 5]], middle: [[0, 5], [16, 8], [68, 6], [32, 5]], ring: [[-6, 6], [24, 9], [58, 9], [24, 6]], little: [[-13, 7], [30, 10], [50, 10], [20, 7]],
-      thumb: [[34, 8], [32, 9], [80, 10], [-8, 9], [16, 8], [24, 9]], thumbAt: [0.5, 10], ringAt: [0.64, 12], littleAt: [0.5, 9], rest: 3,
+      yaw: [3, 4], pitch: [31, 4], roll: [6, 4], tip: [-21, 5], share: 0.46,
+      index: [[2, 5], [16, 8], [64, 6], [27, 5]], middle: [[0, 5], [18, 8], [64, 6], [36, 5]], ring: [[-6, 6], [26, 9], [58, 9], [22, 6]], little: [[-13, 7], [32, 10], [48, 10], [26, 7]],
+      thumb: [[34, 8], [32, 9], [80, 10], [-8, 9], [16, 8], [24, 9]], thumbAt: [0.5, 10], ringAt: [0.64, 12], littleAt: [0.5, 10], rest: 3,
     },
     // only the fingertips: the palm hangs free behind and above the mouse
     fingertip: {
-      yaw: [3, 4], pitch: [24, 5], roll: [6, 4], tip: [-21, 5], share: 0.46,
-      index: [[2, 5], [36, 8], [32, 6], [12, 5]], middle: [[0, 5], [38, 8], [34, 6], [13, 5]], ring: [[-6, 6], [42, 9], [32, 9], [14, 6]], little: [[-13, 7], [44, 10], [30, 9], [12, 6]],
-      thumb: [[28, 8], [40, 9], [80, 10], [-6, 9], [6, 8], [4, 9]], thumbAt: [0.48, 11], ringAt: [0.63, 13], littleAt: [0.49, 10], rest: 12, hang: 16,
+      yaw: [3, 4], pitch: [25, 5], roll: [6, 4], tip: [-21, 5], share: 0.46,
+      index: [[2, 5], [36, 8], [34, 6], [12, 5]], middle: [[0, 5], [38, 8], [36, 6], [15, 5]], ring: [[-6, 6], [42, 9], [34, 9], [8, 6]], little: [[-13, 7], [44, 10], [32, 9], [17, 6]],
+      thumb: [[28, 8], [40, 9], [80, 10], [-6, 9], [6, 8], [4, 9]], thumbAt: [0.48, 11], ringAt: [0.63, 13], littleAt: [0.49, 10], rest: 7, hang: 16,
     },
   };
 
@@ -107,12 +110,12 @@ const Grip = (() => {
 
   // everything a grip wants, as numbers that should be 0 (1 = one comfortable step off)
   function wishes(r, mouse, far, g, usual, spots) {
-    const out = [], P = r.palm, rear = P.filter(p => p[4] > 0.3 && p[4] < 0.8), crest = P.filter(p => p[4] > 0.62 && p[3] > -0.35 && p[3] < 0.3), heel = P.filter(p => p[4] < 0.32), high = P.filter(p => p[4] > 0.82);
+    const out = [], P = r.palm, rear = P.filter(p => p[4] > 0.3 && p[4] < 0.8), tail = P.filter(p => p[4] > 0.2 && p[4] < 0.62), crest = P.filter(p => p[4] > 0.62 && p[3] > -0.35 && p[3] < 0.3), heel = P.filter(p => p[4] < 0.32), high = P.filter(p => p[4] > 0.82);
     const say = (v, s) => out.push(v / s), over = (v, s) => out.push(v > 0 ? v / s : 0);
     return q => {
       out.length = 0; const w = place(r, q);
       for (let i = 0; i < N; i++) { if (usual[i]) say(q[i] - usual[i][0], usual[i][1]); const l = LIMIT[i]; if (l) { over(l[0] - q[i], 1.5); over(q[i] - l[1], 1.5); } }
-      for (const f of FOUR) say(q[AT[f] + 3] - 0.5 * q[AT[f] + 2], 9);                         // the end joint follows the middle one
+      for (const f of FOUR) say(q[AT[f] + 3] - FOLLOW[f][0] * q[AT[f] + 2] - FOLLOW[f][1], 9);      // the end joint follows the middle one
       const tips = {};
       for (const f of ALL) {
         const F = r.fingers[f], b = w.bones[f], end = [];
@@ -120,6 +123,10 @@ const Grip = (() => {
         tips[f] = padOf(r, w, f);
         if (!spots || !spots[f]) say(least(end, 0.5) + 0.8, 0.3);                               // every fingertip touches
         else { const s = spots[f], p = tips[f]; say(p[0] - s.at[0], s.give || 0.5); say(p[1] - s.at[1], s.up || 0.8); say(p[2] - s.at[2], s.give || 0.5); }
+      }
+      if (g.along && !spots) for (const f of ['index', 'middle']) for (const [k, a, b, gap, give] of [[2, 0, 0.5, 0.8, 1.6], [1, 0.4, 0.9, 3, 3.5]]) {
+        const len = r.fingers[f].len[k], near = []; for (const [n, x, y, z, soft] of r.fingers[f].pts) if (n === k && soft && z > a * len && z < b * len) near.push(far(...on(w.bones[f][k], x, y, z)));
+        say(least(near, 0.5) - gap, give);
       }
       for (const [f, g2] of [['index', 'middle'], ['middle', 'ring'], ['ring', 'little']]) for (const m of r.fingers[f].mids) { if (!m.k) continue; const c = on(w.bones[f][m.k], 0, m.l, m.lz); over(m.r + nearest(r, w, g2, c) - 1.2, 0.6); }
       if (!spots) {
@@ -133,7 +140,7 @@ const Grip = (() => {
         say(tips.little[2] - (la * L - mouse.half), 8); say(tips.little[1] - ly * k, 3); say(Math.max(0, tips.little[0] + mouse.section(tips.little[2]).w * 0.95), 1.5);
         const near = list => least(list.map(v => { const p = inWorld(w, v); return far(p[0], p[1], p[2]); }), 1);
         if (g.hang) over(g.hang - near(P.filter(p => p[4] > 0.25)), 1.6);
-        else if (g === GRIPS.palm) { say(near(crest) + 2, 0.8); say(near(rear) + 1.6, 1.2); } else { say(near(rear) + 1.4, 0.8); over(9 - near(high), 2.5); }
+        else if (g === GRIPS.palm) { say(near(crest) + 2, 0.8); say(near(rear) + 1.6, 1.2); } else { say(near(tail) + 1.4, 0.8); over(15 - near(high), 2.5); }      // a claw holds the tail of the mouse in the heel of the hand, the knuckles stand clear of it
         say(least(heel.map(v => inWorld(w, v)[1]), 1) - g.rest, g.hang ? 3.5 : g.rest ? 1.9 : 1.2);              // the heel of the hand on the table
       }
       for (const v of P) { const p = inWorld(w, v), d = far(p[0], p[1], p[2]); over(-GIVE.palm - d, 0.7); over(-1.2 - p[1], 0.6); }

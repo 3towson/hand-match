@@ -111,6 +111,8 @@ for a, b in (
         ('<script src="web/measure.js"></script>', '<script>\n' + js.rstrip() + '\n</script>'),
         ('<script src="web/hand-skin.js"></script>', '<script>\n' + read('web', 'hand-skin.js').rstrip() + '\n</script>'),
         ('<script src="web/hand3d.js"></script>', '<script>\n' + read('web', 'hand3d.js').rstrip() + '\n</script>'),
+        ('<script src="web/fit/grip.js"></script>', '<script>\n' + read('web', 'fit', 'grip.js').rstrip() + '\n</script>'),
+        ('<script src="web/fit/skin.js"></script>', '<script>\n' + read('web', 'fit', 'skin.js').rstrip() + '\n</script>'),
         ('<script type="module" src="web/hand3d_page.js"></script>', '<script type="module">\n' + read('web', 'hand3d_page.js').rstrip() + '\n</script>')):
     if hand.count(a) != 1:
         raise SystemExit(f'hand3d.html: {a[:60]} not found once')

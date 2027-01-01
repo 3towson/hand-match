@@ -30,6 +30,14 @@ const Hand3D = (() => {
     little: [[0.07, 0.13], [0.15, 0.15], [0.35, 0.165], [0.55, 0.185], [0.8, 0.195]],
     thumb: [[0.07, 0.185], [0.15, 0.215], [0.35, 0.25], [0.55, 0.255], [0.8, 0.265]],
   };
+  // A finger is not a plain cone: a little wider at its middle and end joint, narrower between them; the thumb is broadest at the nail and slimmer before its joint. By eye, from looking at
+  // sculpted and scanned hands, and only where no width was measured (an outline shows its own)
+  const waisted = (f, len, seg) => {
+    const g = (d, at, wide) => Math.exp(-(((d - at) / wide) ** 2) / 2);
+    if (f === 'thumb') return d => 1 + 0.05 * g(d, 0.24 * len, 0.1 * len) - 0.05 * g(d, 0.45 * len, 0.09 * len) + 0.03 * g(d, 0.56 * len, 0.07 * len) - 0.05 * g(d, 0.75 * len, 0.1 * len);
+    const end = seg[2] + 2, mid = seg[1] + seg[2] + 2;
+    return d => 1 + 0.03 * g(d, 0.45 * end, 0.22 * end) - 0.012 * g(d, 0.8 * end, 0.12 * end) + 0.025 * g(d, end, 3.5) - 0.03 * g(d, (end + mid) / 2, 0.16 * (mid - end) + 2) + 0.045 * g(d, mid, 4.5) - 0.03 * g(d, mid + 0.28 * (len - mid) + 3, 5);
+  };
   // finger thickness / width, from the tip to the base: one hand's side recording (2026-12-23), so a guess for anyone else
   const THICK = [[0.1, 0.82], [0.4, 0.91], [0.75, 1.03]];
   // size of a fingertip so many mm from its end / 20 mm from it (three hands). A side recording counts from the end of a long nail, and the nail is thinner than any
@@ -141,7 +149,8 @@ const Hand3D = (() => {
       const whole4 = q.length ? middling(sum > 0.5 ? q.filter((_, i) => trust[i] >= 0.5 * Math.max(...trust)).map(middling) : q.map(middling)) : 1, all = hold(mix(1, whole4, clamp(sum, 0, 1)), about);
       for (const f of ALL) {
         const u = usual(f), n = Math.ceil(lens[f]) + 2;
-        out[f][key] = !got[f] ? Float32Array.from({length: n}, (_, d) => u(d) * all) : typed(f, k.slice(1)) ? got[f].t : believe(got[f].t, u, all, f === 'thumb' ? BELIEVE.thumbWidth : whole, spot, Math.min(got[f].last, 0.9 * lens[f]), f === 'thumb');
+        const own = key === 'w' && !got[f] ? waisted(f, lens[f], shape[f] && shape[f].seg) : null;
+        out[f][key] = !got[f] ? Float32Array.from({length: n}, (_, d) => u(d) * all * (own ? own(d) : 1)) : typed(f, k.slice(1)) ? got[f].t : believe(got[f].t, u, all, f === 'thumb' ? BELIEVE.thumbWidth : whole, spot, Math.min(got[f].last, 0.9 * lens[f]), f === 'thumb');
         out[f][key === 'w' ? 'wide' : 'thick'] = !!got[f]; out[f][key + 'Told'] = got[f] ? got[f].t : null;
         if (got[f]) { let most = 0, at = 0; for (let d = 8; d <= Math.min(got[f].last, 0.75 * lens[f]); d++) { const e = got[f].t[d] - out[f][key][d]; if (Math.abs(e) > Math.abs(most)) { most = e; at = d; } } if (Math.abs(most) > 0.5) eased.push({key: f + k, at, measured: got[f].t[at], used: out[f][key][at]}); }
       }
@@ -332,7 +341,22 @@ const Hand3D = (() => {
     p.line = knuckleLine(p.base);
     p.arch = FOUR.some(f => hand.knuckles[f].high) ? archLine(hand, p.knuckle) : null;
     p.ridges = ridges(p);
+    p.fold = backFold(hand, p);
     return p;
+  }
+  // Opening and closing the whole hand, as a hand does by itself: 0 as in the scan, 0.5 at rest, 1 a fist. [knuckle, middle, end joint] in degrees; the thumb as in FLAT.
+  // At rest: about what Neff & Seidel 2006 found on a relaxed hand. A fist: how far people bend these joints themselves (Bain et al. 2014, table 3). On the way the end joint keeps to a half to two
+  // thirds of the middle one, which it cannot leave freely (Roda-Sales et al. 2022), the little finger is a little ahead of the index finger, and the thumb closes last, over the fingers (by eye).
+  const CURL = {
+    index: [[35, 44, 24], [74, 98, 60]], middle: [[40, 48, 30], [80, 102, 66]], ring: [[42, 49, 30], [82, 102, 66]], little: [[40, 46, 30], [80, 96, 64]],
+    thumb: [[16, 18, 0], [30, 56, 0]], lies: [{out: 36, down: 24, roll: 74, turn: 0}, {out: 22, down: 49, roll: 96, turn: 4}],
+  }, LEAD = {index: -0.12, middle: 0, ring: 0.06, little: 0.12};
+  function curl(hand, b) {
+    const way = (t, a, r, z) => t < 0.5 ? a + (r - a) * (1 - (1 - 2 * t) ** 1.5) : r + (z - r) * (2 * t - 1) ** 1.25, flex = {}, lies = hand.thumbLies || FLAT.thumb, late = b < 0.5 ? b : 0.5 + 0.5 * ease(b, 0.62, 1);
+    for (const f of FOUR) { const t = clamp(b + LEAD[f] * 2 * b * (1 - b), 0, 1); flex[f] = [0, 1, 2].map(k => t * (2 * (2 * CURL[f][0][k] - CURL[f][1][k] / 2) + t * (2 * CURL[f][1][k] - 4 * CURL[f][0][k]))); }
+    flex.thumb = [0, 1, 2].map(k => way(late, 0, CURL.thumb[0][k], CURL.thumb[1][k]));
+    const rest = hand.apart || FLAT.spread;
+    return {spread: Object.fromEntries(FOUR.map(f => [f, mix(rest[f], CLOSED[f], Math.min(1, 1.6 * b))])), flex, thumb: Object.fromEntries(['out', 'down', 'roll', 'turn'].map(k => [k, way(late, lies[k], CURL.lies[0][k], CURL.lies[1][k])]))};
   }
   const ball = (pts, r) => { const c = [0, 1, 2].map(i => (Math.min(...pts.map(p => p[i])) + Math.max(...pts.map(p => p[i]))) / 2); return {c, r: r + Math.max(...pts.map(p => size(minus(p, c))))}; };
   const boneEnd = b => add(b.o, b.d, b.len);
@@ -343,14 +367,21 @@ const Hand3D = (() => {
     const k0 = Math.hypot(x / a, y / b, z / c), k1 = Math.hypot(x / (a * a), y / (b * b), z / (c * c));
     return k1 < 1e-6 ? -Math.min(a, b, c) : Math.max(k0 * (k0 - 1) / k1, -Math.min(a, b, c));
   }
-  const PULP = 0.7;
+  // The same with a flatter top (y > 0, n > 2): the back of a fingertip under its nail. From above, and as thick as measured, it is the ellipsoid.
+  function flatTop(x, y, z, a, b, c, n) {
+    const r = Math.hypot(x / a, z / c), s = y / b, k0 = (r ** n + s ** n) ** (1 / n);
+    if (k0 < 0.3) return -Math.min(a, b, c) * (1 - k0);
+    const gr = r > 1e-6 ? (r / k0) ** (n - 1) / r : 0;
+    return Math.max((k0 - 1) / Math.hypot(gr * x / (a * a), gr * z / (c * c), (s / k0) ** (n - 1) / b), -Math.min(a, b, c));
+  }
+  const PULP = 1, NAIL_FLAT = 0.9;
   function fingerPart(hand, bones, joints, f) {
     const F = hand.fingers[f], base = read(F.t, F.len - (f === 'thumb' ? 8 : 0)), th = f === 'thumb', list = th ? bones.slice(1) : bones;
     const b = ball([...list.map(q => q.o), boneEnd(list[list.length - 1])], base);
     // How far the middle of each cross-section lies towards the back, per mm from the tip; the thickness stays what was measured. The back of
     // the finger is straight and the finger gets thinner on the palm side, as on a hand lying on its back. At the middle and the end
     // joint the back stands out a little, more when bent, and the palm side is shallower: that is where its creases are.
-    const rise = joints.filter(j => th || j.k > 0).map(j => [j.tip, (j.k === 2 ? 0.065 : 0.105) * (1 + 1.2 * Math.sin(Math.abs(j.bent))) * j.r, 0.5 * j.r]);
+    const rise = joints.filter(j => th || j.k > 0).map(j => [j.tip, (j.k === 2 ? 0.085 : 0.11) * (1 + 0.5 * Math.sin(Math.abs(j.bent))) * j.r, 0.62 * j.r]);
     // From the crease at its base on, the finger is only bone in the palm: thinner on the palm side, so that the flesh of the palm shows and not the root.
     const all = F.len + (th ? 0 : F.beyond), root = d => th ? 1 : 1 - 0.4 * ease(d, 0.8 * F.len, F.len + 6), slim = d => th ? hand.slim * ease(d, 0.62 * F.len, F.len) : 0, half = Float32Array.from({length: Math.ceil(all) + 2}, (_, d) => read(F.t, d) / 2 * root(d) - slim(d));
     // Between its creases the palm side of a finger is a soft pad (PULP mm, by eye): fuller in the middle of a segment, less at a crease. The back does not move.
@@ -358,7 +389,7 @@ const Hand3D = (() => {
     const lift = Float32Array.from({length: half.length}, (_, d) => read(F.t, d) / 2 - half[d] + (th ? 0 : 0.8 * (base - read(F.t, d)) / 2) + rise.reduce((t, [at, high, long]) => t + high * Math.exp(-(((d - at) / long) ** 2) / 2), 0) - pulp(d));
     half.forEach((v, d) => { half[d] = v + pulp(d); });
     // the knuckle: the round head of the bone in the palm, which stands out when the finger bends
-    const j = joints[0], r = j.r, head = th ? null : [0.8 * r, base / 2 + KNUCKLE_UP[0] + KNUCKLE_UP[1] * Math.sin(clamp(j.bent, 0, 1.5)), 1.05 * r];
+    const j = joints[0], r = j.r, head = th ? null : [0.8 * r, base / 2 + KNUCKLE_UP[0] + KNUCKLE_UP[1] * Math.sin(clamp(j.bent, 0, 1.5)), 0.98 * r];
     // the curve runs beside the finger on the table; the thumb is turned about its length, so for it that is partly up
     const side = th ? hand.thumbSide || [1, 0] : [1, 0], drift = F.drift, bow = d => drift ? read(drift, Math.max(0, d)) : 0;
     return {f, c: b.c, r: b.r + 5, lift, at(p) {
@@ -367,27 +398,33 @@ const Hand3D = (() => {
         const x = p[0] - q.o[0], y = p[1] - q.o[1], z = p[2] - q.o[2];
         const lx = x * q.s[0] + y * q.s[1] + z * q.s[2], ly = x * q.u[0] + y * q.u[1] + z * q.u[2], lz = x * q.d[0] + y * q.d[1] + z * q.d[2];
         const end = q.last ? q.len - F.cap : q.len, t = clamp(lz, 0, end), d = q.tip - t, w = read(F.w, d) / 2 - slim(d), h = read(half, d);
-        const o = bow(q.tip - lz), e = ellipsoid(lx - o * side[0], ly - read(lift, d) - o * side[1], lz - t, w, h, q.last && lz > end ? F.cap : h);
-        // skin rounds off the inner side of a bent joint; a straight finger is not made thicker
-        const soft = m < 1e8 ? 3.5 * Math.sin(clamp(joints[q.k - (th ? 1 : 0)].bent, 0, 1.5)) : 0;
+        const o = bow(q.tip - lz), ex = lx - o * side[0], ey = ly - read(lift, d) - o * side[1], deep = q.last && lz > end ? F.cap : h, flat = q.last && ey > 0 ? NAIL_FLAT * (1 - ease(d, 0.5 * q.len, 0.95 * q.len)) : 0;
+        const e = flat > 0.02 ? flatTop(ex, ey, lz - t, w, h, deep, 2 + flat) : ellipsoid(ex, ey, lz - t, w, h, deep);
+        // skin fills the inner side of a bent joint; its back and sides, and a straight finger, are not made thicker
+        let soft = 0;
+        if (m < 1e8) { const j = joints[q.k - (th ? 1 : 0)]; soft = j.bent > 0.03 ? 4.5 * Math.sin(Math.min(j.bent, 1.5)) * ease(-inner(minus(p, j.o), j.up), 0, 0.7 * j.r) : 0; }
         m = soft > 0.1 ? smin(m, e, soft) : Math.min(m, e);
       }
-      if (head) { const v = minus(p, j.o), y = inner(v, j.up); if (y > 0) m = smin(m, ellipsoid(inner(v, j.s), y, inner(v, j.along), ...head), 4 * clamp(y / 6, 0, 1)); }
+      if (head) { const v = minus(p, j.o), y = inner(v, j.up); if (y > 0) m = smin(m, ellipsoid(inner(v, j.s), y, inner(v, j.along), ...head), 8 * ease(y, 0, head[1])); }
       return m;
     }};
   }
   // skin between two bones: a sheet between the lines A0-A1 and B0-B1, r0 thick (half) at the start and r1 at the end
   const web = (A0, A1, B0, B1, r0, r1, k) => ({...ball([A0, A1, B0, B1], r0), k, at(p) {
-    const a = minus(A1, A0), b = minus(B1, B0), t = clamp((inner(minus(p, A0), a) / inner(a, a) + inner(minus(p, B0), b) / inner(b, b)) / 2, 0, 1);
-    const P = add(A0, a, t), Q = add(B0, b, t), s = minus(Q, P), v = clamp(inner(minus(p, P), s) / (inner(s, s) || 1), 0, 1);
-    return size(minus(p, add(P, s, v))) - mix(r0, r1, t);
+    const a = minus(A1, A0), b = minus(B1, B0), c = minus(b, a), across = minus(B0, A0);
+    let t = clamp((inner(minus(p, A0), a) / inner(a, a) + inner(minus(p, B0), b) / inner(b, b)) / 2, 0, 1), v = 0, at = p;
+    for (let i = 0; i < 3; i++) {                            // the nearest point of the sheet: along it and across it in turn. Near it is not enough: where it ends the skin would have an edge
+      const P = add(A0, a, t), s = add(across, c, t); v = clamp(inner(minus(p, P), s) / (inner(s, s) || 1), 0, 1); at = add(P, s, v);
+      if (i < 2) { const o = add(A0, across, v), d = add(a, c, v); t = clamp(inner(minus(p, o), d) / (inner(d, d) || 1), 0, 1); }
+    }
+    return size(minus(p, at)) - mix(r0, r1, t * t * (3 - 2 * t));
   }});
   function webs(hand, bones, kn) {
     const out = [], F = hand.fingers;
     const on = (f, d, y) => { const b = bones[f][0]; return add(add(b.o, b.d, d), b.u, y); };
     for (let i = 0; i < 3; i++) {
       const [f, g] = [FOUR[i], FOUR[i + 1]], d = () => hand.webs[i], r = (read(F[f].t, F[f].len) + read(F[g].t, F[g].len)) / 4;
-      out.push(web(on(f, F[f].beyond, 0.5), on(f, F[f].beyond + d(f), -0.12 * r), on(g, F[g].beyond, 0.5), on(g, F[g].beyond + d(g), -0.12 * r), 0.55 * r, 0.42 * r, 6));
+      out.push(web(on(f, F[f].beyond, 0.24 * r), on(f, F[f].beyond + d(f), -0.12 * r), on(g, F[g].beyond, 0.24 * r), on(g, F[g].beyond + d(g), -0.12 * r), 0.6 * r, 0.42 * r, 6));
     }
     const t = bones.thumb, x = kn.index;
     out.push(web(t[0].o, add(t[1].o, t[1].d, 0.18 * t[1].len + hand.web), [0.5 * x[0], -0.05 * hand.palm, 0.3 * x[2]], [0.9 * x[0], 0.02 * hand.palm, 0.88 * x[2] + hand.web], 0.34 * hand.palm, 0.16 * hand.palm, 14));
@@ -528,8 +565,14 @@ const quiet = (s, i) => { if (s.length < 5) return s; const e = calm(s.map(p => 
     const once = at(high);                                   // no corner at a knuckle: it would show as a line down the palm
     return at(high.map((h, i) => 2 * h - once(x0[i])));
   }
+  // Bent at the knuckles, the hand ends where the backs of the bent fingers run down from the joints, and the heads of the bones stand out with a valley between them (without this the palm
+  // would stick out over the fingers like a shelf): how far a point lies outside that, mm; null for straight fingers
+  function backFold(hand, p) {
+    const at = FOUR.map(f => { const j = p.joints[f][0], b = p.bones[f][0]; return {o: j.o, u: b.u, off: j.r + 14 * (1 - ease(j.bent, 0.05, 0.5))}; }), wide = 0.12 * hand.width;
+    return FOUR.some(f => p.joints[f][0].bent > 0.05) ? q => { let s = 0, w = 0, most = 0; for (const a of at) { const g = Math.exp(-(((q[0] - a.o[0]) / wide) ** 2) / 2) + 1e-9; s += g * (inner(minus(q, a.o), a.u) - a.off); w += g; most = Math.max(most, g); } return s / w + 1.5 * (1 - most); } : null;
+  }
   const archAt = (p, x, v) => p.arch ? p.arch(x) * ease(v, 0.3, 0.9) : 0;
-  const KNUCKLE_UP = [1.65, 2.05];                            // how far a knuckle stands out on the back, straight and what a right angle adds (mm, by eye)
+  const KNUCKLE_UP = [1.1, 1.5];                             // how far a knuckle stands out on the back, straight and what a right angle adds (mm, by eye)
   // A hand on its back lies on the backs of the fingers, the hand and the wrist (the knuckles that stand out when it hangs free give way):
   // the table is this much behind the flat back of the hand (mm, by eye)
   const REST = 1;
@@ -551,7 +594,7 @@ const quiet = (s, i) => { if (s.length < 5) return s; const e = calm(s.map(p => 
   // for every finger where its knuckle is and how far its top stands over the back beside it, and the flesh between two of them (`gap`): right behind the knuckles
   // the grooves between the bones are what makes a hand look wasted, so most of what is deeper than 0.5 mm is filled; at the knuckles themselves less, so that these still show
   function ridges(p) {
-    const own = FOUR.map(f => { const k = p.knuckle[f], F = p.hand.fingers[f], top = k[1] + read(F.t, F.len) / 2 + KNUCKLE_UP[0]; const y = down(y => palmAt(p, [k[0], y, 0.93 * k[2]]), top + 6); return {x: k[0], z: k[2], up: clamp(top - y, 0, 6), wide: 0.075 * p.hand.width}; });
+    const own = FOUR.map(f => { const k = p.knuckle[f], F = p.hand.fingers[f], top = k[1] + read(F.t, F.len) / 2 + KNUCKLE_UP[0] + 0.8; const y = down(y => palmAt(p, [k[0], y, 0.93 * k[2]]), top + 6); return {x: k[0], z: k[2], up: clamp(top - y, 0, 6), wide: 0.075 * p.hand.width}; });
     p.ridges = own;
     const skin = r => down(y => distance(p, [r[0], y, r[1]]), 40), at = r => [r.x * 0.95, 0.92 * r.z];      // on the ridge, where it goes over into the knuckle
     return [...own, ...[0, 1, 2].map(i => { const a = own[i], b = own[i + 1], [m, n] = [at(a), at(b)], d = (skin(m) + skin(n)) / 2 - skin([(m[0] + n[0]) / 2, (m[1] + n[1]) / 2]); return {x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, up: 0.8 * clamp(d - 0.5, 0, 5), wide: 0.2 * Math.abs(a.x - b.x), gap: true}; })];
@@ -573,7 +616,8 @@ const quiet = (s, i) => { if (s.length < 5) return s; const e = calm(s.map(p => 
     const r = (a ** NP + c ** NP) ** (1 / NP), n = (r ** k + s ** k) ** (1 / k);      // both halves are as wide at the hand's edge
     if (n < 1e-3) return -b;
     const gr = (r / n) ** (k - 1), g = Math.hypot(r > 1e-6 ? gr * (a / r) ** (NP - 1) / hw : 0, (s / n) ** (k - 1) / b, r > 1e-6 ? gr * (c / r) ** (NP - 1) / h.palmEnd : 0);
-    return -smin(Math.min(b, -(n - 1) / Math.max(g, 1 / hw)), q[2] - WRIST, 5);
+    const d = -smin(Math.min(b, -(n - 1) / Math.max(g, 1 / hw)), q[2] - WRIST, 5);
+    return p.fold && v > 0.65 ? -smin(-d, 12 * (1 - ease(v, 0.65, 1)) - p.fold(q), 9) : d;
   }
   function distance(p, q) {
     const near = b => Math.hypot(q[0] - b.c[0], q[1] - b.c[1], q[2] - b.c[2]) - b.r;
@@ -595,7 +639,7 @@ const quiet = (s, i) => { if (s.length < 5) return s; const e = calm(s.map(p => 
   // both in half finger widths, which fold (see FOLD, + 8 for every finger), how much of it (0-1)]. For the palm: [to the thumb side,
   // to the fingers from the wrist crease], both in hand widths, as if every palm were as long as the usual one.
   const FOLD = {knuckle: 0, middle: 1, end: 2, middlePalm: 3, endPalm: 4, basePalm: 5, palm: 6, nail: 7}, PALM_LONG = 1.07;
-  const NAIL = 0.8;                                          // half a nail's length / half the finger's width
+  const NAIL = 0.85;                                         // half a nail's length / half the finger's width
   function foldAt(p, q, n) {
     let part = null, near = 1e9, next = 1e9;                 // the finger the point lies on, and how far off that finger and the next one are
     for (const f of p.parts) {
@@ -603,14 +647,15 @@ const quiet = (s, i) => { if (s.length < 5) return s; const e = calm(s.map(p => 
       const d = f.at(q);
       if (d < near) { next = near; near = d; part = f; } else if (d < next) next = d;
     }
-    const v = q[2] / p.line(q[0]), lines = ease(-n[1], 0.25, 0.6) * ease(-v, -1.05, -0.99) * ease(v, -0.3, -0.2), palm = [q[0] / p.hand.width, v * PALM_LONG, 8 * ALL.length + FOLD.palm, lines];
+    const v = q[2] / p.line(q[0]), lines = ease(-n[1], 0.25, 0.6) * ease(-v, -1.05, -0.99) * ease(v, -0.3, -0.2) * ease(-palmAt(p, q), -5, -2.5), palm = [q[0] / p.hand.width, v * PALM_LONG, 8 * ALL.length + FOLD.palm, lines];
     if (near > 8) return lines > 0 ? palm : [0, 0, 0, 0];
     const f = part.f, F = p.hand.fingers[f], th = f === 'thumb', js = p.joints[f], id = 8 * ALL.indexOf(f), out = [9, 0, id, 0];
-    const off = j => Math.abs(inner(minus(q, j.o), j.along)), onPalm = inner(n, js.reduce((a, j) => off(j) < off(a) ? j : a).up) < 0;
+    const off = j => size(minus(q, j.o)), onPalm = inner(n, js.reduce((a, j) => off(j) < off(a) ? j : a).up) < 0;
     let other = 9;                                           // how far the second nearest fold is
     // the fold over joint j, `behind` mm nearer the hand than the joint; it shows as much as `much`
     const offer = (j, behind, kind, much) => {
       const v = minus(q, j.o), a = (inner(v, j.along) / j.half + behind) / j.r, c = inner(v, j.s) / j.r;
+      if (size(v) > 2.6 * j.r + behind) return;              // in a fist another part of the finger can lie level with this joint
       if (Math.abs(a) >= Math.abs(out[0])) { other = Math.min(other, Math.abs(a)); return; }
       other = Math.abs(out[0]);
       out[0] = a; out[1] = c; out[2] = id + kind;
@@ -678,8 +723,13 @@ const quiet = (s, i) => { if (s.length < 5) return s; const e = calm(s.map(p => 
     // in a sharp crease the slope of distance() can point any way (a dark speck): there the triangles around the point give the normal
     const around = new Float64Array(pos.length), P = i => [pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]];
     for (let t = 0; t < index.length; t += 3) { const o = P(index[t]), g = times(minus(P(index[t + 1]), o), minus(P(index[t + 2]), o)); for (let c = 0; c < 9; c++) around[3 * index[t + Math.floor(c / 3)] + c % 3] += g[c % 3]; }
-    for (let i = 0; i < pos.length; i += 3) { const g = unit([around[i], around[i + 1], around[i + 2]]); if (g[0] * nor[i] + g[1] * nor[i + 1] + g[2] * nor[i + 2] < 0.6) for (let c = 0; c < 3; c++) nor[i + c] = g[c]; }
+    for (let i = 0; i < pos.length; i += 3) { const g = unit([around[i], around[i + 1], around[i + 2]]); if (g[0] * nor[i] + g[1] * nor[i + 1] + g[2] * nor[i + 2] < 0.85) for (let c = 0; c < 3; c++) nor[i + c] = g[c]; }
     for (let i = 0; i < pos.length; i += 3) open.push(openAt(at, P(i / 3), [nor[i], nor[i + 1], nor[i + 2]]));
+    for (let k = 0; k < 2; k++) {                            // from triangle to triangle the light does not jump
+      const sum = Float64Array.from(open), count = new Float32Array(open.length).fill(1);
+      for (let t = 0; t < index.length; t += 3) for (let c = 0; c < 3; c++) { const a = index[t + c], b = index[t + (c + 1) % 3]; sum[a] += open[b]; sum[b] += open[a]; count[a]++; count[b]++; }
+      for (let i = 0; i < open.length; i++) open[i] = sum[i] / count[i];
+    }
     return {positions: new Float32Array(pos), normals: new Float32Array(nor), folds: new Float32Array(fold), open: new Float32Array(open), index: new Uint32Array(index), pose: p};
   }
 
@@ -786,6 +836,6 @@ const quiet = (s, i) => { if (s.length < 5) return s; const e = calm(s.map(p => 
     for (const f of FOUR) out.fingers[f].knuckle = f === 'middle' ? 0 : Math.hypot(tops[f][0] - tops.middle[0], tops[f][1] - tops.middle[1]);
     return out;
   }
-  return {FINGERS: ALL, flesh, build, change, pose, distance, surface, measure, slice, read, knuckleGap};
+  return {FINGERS: ALL, flesh, build, change, pose, curl, distance, surface, measure, slice, read, knuckleGap};
 })();
 if (typeof module !== 'undefined') module.exports = Hand3D;

@@ -9,6 +9,7 @@
 .view3d{width:100%;aspect-ratio:1/1;max-height:78vh;touch-action:none;cursor:grab}
 .views{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;margin-top:10px}
 .views .btn{color:inherit;border-color:#3d6657;padding:10px 14px;min-height:44px}
+.views .poses{display:flex;flex-wrap:wrap;gap:8px 10px;flex:1 0 100%}
 .views label{display:flex;gap:8px;align-items:center;min-height:44px}.views input{accent-color:var(--yel)}
 [data-app] .web{display:none}
 </style>
@@ -44,6 +45,7 @@
 <button class="btn ghost" type="button" data-view="palm">ฝ่ามือ</button>
 <button class="btn ghost" type="button" data-view="thumb">ด้านนิ้วโป้ง</button>
 <button class="btn ghost" type="button" data-view="little">ด้านนิ้วก้อย</button>
+<span class="poses" role="group" aria-label="ท่ามือ"><button class="btn ghost" type="button" data-bend="0">แบมือ</button><button class="btn ghost" type="button" data-bend="50">พักมือ</button><button class="btn ghost" type="button" data-bend="100">กำมือ</button></span>
 <label>งอนิ้ว <input type="range" id="bend" min="0" max="100" value="0"><output class="web" id="angle" for="bend">0%</output></label>
 </div>
 <p class="cap" id="viewNote" role="status">ลากเพื่อหมุน เลื่อนล้อเมาส์หรือใช้สองนิ้วเพื่อซูม · ตาราง 1 ช่อง = 10 มม.</p>
@@ -79,6 +81,8 @@
 <script src="web/measure.js"></script>
 <script src="web/hand3d.js"></script>
 <script src="web/hand-skin.js"></script>
+<script src="web/fit/grip.js"></script>
+<script src="web/fit/skin.js"></script>
 <script type="module" src="web/hand3d_page.js"></script>
 </body>
 </html>

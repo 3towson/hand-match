@@ -102,6 +102,18 @@ jobs:
             test > screens.log 2>&1 || { grep -E "error:|failed|fatal" screens.log | sort -u | head -60; tail -60 screens.log; exit 1; }
           grep -E "Test Case|Executed" screens.log
 
+      # small copies in the log as well: a cloud session can read logs, but not download artifacts
+      - name: Print the pictures
+        if: always()
+        working-directory: ios/screens
+        run: |
+          for F in *.png; do
+            sips -Z 1100 -s format jpeg -s formatOptions 55 "$F" --out small.jpg > /dev/null
+            echo "PICTURE $F"
+            base64 -b 3000 -i small.jpg
+          done
+          echo "PICTURE end"
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:

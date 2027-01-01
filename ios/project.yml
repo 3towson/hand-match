@@ -22,7 +22,9 @@ targets:
     info:
       path: Support/Info.plist
       properties:
-        CFBundleDisplayName: Hand Match Dev
+        # On this branch an app of its own, Hand Match NonLiDAR, next to Hand Match Dev on one phone, until the owner says that the two become one:
+        # then put back the name (Hand Match Dev) and the bundle id (com.threetowson.handmeasure).
+        CFBundleDisplayName: Hand Match NonLiDAR
         HandMatchPaper: true                     # measures without LiDAR on a sheet of A4 (Paper.swift); Hand Match has not got this
         CFBundleShortVersionString: "30"
         CFBundleVersion: "1"
@@ -35,7 +37,7 @@ targets:
         ITSAppUsesNonExemptEncryption: false
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.threetowson.handmeasure
+        PRODUCT_BUNDLE_IDENTIFIER: com.threetowson.handmatchnonlidar
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: "NO"

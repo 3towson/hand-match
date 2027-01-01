@@ -109,7 +109,7 @@ struct HomeView: View {
                     }
                 }
             }
-            .navigationTitle("Hand Match Dev")
+            .navigationTitle(Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Hand Match Dev")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Text("เวอร์ชัน \(AppVersion.now)").font(.footnote).foregroundStyle(.secondary)

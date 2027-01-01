@@ -192,10 +192,9 @@ async function scanFromFrames(man, file) {
     (byCard ? ` · สเกลจากบัตร (เจอบัตรใน ${cardsSeen}/${chosen.length} เฟรม, ทางยาวโฟกัส ${focal ? Math.round(focal.f) + ' px จากบัตร ' + focal.n + ' เฟรม' : 'ใช้ค่าประมาณ ' + Math.round(results[0].K[0]) + ' px'})` : '') + (byPaper ? ` · ไม่ใช้ LiDAR ขนาดจริงจากกระดาษ A4 (เจอใน ${sheets}/${chosen.length} เฟรม)` : '') + (Object.keys(rejects).length ? ' · ตัดทิ้ง: ' + Object.entries(rejects).map(([a, b]) => a + ' ' + b).join(', ') : '') +
     (up ? (sum._crease.used ? ` · ความยาวมือวัดจากรอยพับข้อมือ (เจอใน ${sum._crease.found}/${sum._crease.of} เฟรม${sum._crease.averaged ? ' ไม่ชัดพอ จึงหาจากภาพเฉลี่ยของทุกเฟรม' : ''})${sum.hand_length ? ` ตามผิวมือแบบสายวัด ถ้าวัดแนวราบแบบไม้บรรทัดจะได้ ${sum._hl_flat.toFixed(1)} มม.` : ''}` : ` · เห็นรอยพับข้อมือไม่ชัดพอ (เจอใน ${sum._crease.found}/${sum._crease.of} เฟรม${perRound ? `, ได้ค่า ${perRound.filter(p => p.sum.hand_length).length}/${perRound.length} รอบ` : ''}) จึงไม่แสดงความยาวมือ`) : '') +
     (perRound ? ` · ${allIn ? 'ค่าเฉลี่ยจาก' : 'ค่าจาก'} ${perRound.length} รอบ: ${sum.hand_length ? `ความยาวมือ ${perRound.map(p => mm(p.sum.hand_length)).join(' / ')} มม.${took('hand_length')}, ` : ''}ความกว้างมือ ${perRound.map(p => mm(p.sum.hand_width)).join(' / ')} มม.${took('hand_width')}` : '');
-  const before = window.webkit && window.webkit.messageHandlers ? await fetch('history.json').then(r => r.json()).catch(() => []) : [];
   // one or two photos are no fault of the hand's: say what helps instead
   if (man.photos && results.length < 3 && sum.hand_width) delete sum.hand_width.few;
-  const warn = warnings(sum, usedFrames, perRound && perRound.map(p => p.sum), before, man.lifting === false);
+  const warn = warnings(sum, usedFrames, perRound && perRound.map(p => p.sum));
   if (man.photos && results.length < 3) warn.push(`วัดจากแค่ ${results.length} รูป · ถ่ายเพิ่มให้ครบ 3–5 รูปจะแน่ใจกว่า`);
   showWarnings([...warn, ...foldWarnings(sum)]);
   const wide = byPaper ? median(results.filter(r => r.paper).map(r => r.paper.wide)) : 0;

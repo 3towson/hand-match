@@ -1307,35 +1307,26 @@ function combineRounds(sums) {
   return out;
 }
 // What the owner of the scan should know before trusting it, the most important first: [text]. frames: the measured frames used; rounds: the
-// summaries of the rounds (or null); before: this person's other scans, [{key: mm}] (the app keeps them; empty elsewhere).
+// summaries of the rounds (or null). Everything comes from the scan itself, nothing from the person's other scans (the owner, 2027-01-01; versions 21 to 29.2
+// compared length, width and palm thickness with them).
 // The limits come from the 93 real scans of two hands (2026-12-27): a base width over the median of the four fingers lay in ODD_SHARE on all
-// but three scans, whose widths were wrong by 5 mm and more; the rounds of a lifted scan differed by 1.9 mm at most; and against the
-// median of the same hand's other scans palm thickness lay within THIN_PALM on all but three, whose length was 1.8-4.9 mm short (two on a leather
-// seat, which gives way and curves). How flat LiDAR sees the ground was tried first: it does not tell the seat from a table.
-const ODD_SHARE = {index: [0.88, 1.18], middle: [0.88, 1.18], ring: [0.88, 1.18], little: [0.7, 1.05]}, THIN_PALM = 3.5, ROUNDS_APART = 3, UNLIKE = {hand_length: 3, hand_width: 2.5};
-// still: the hand stayed where it was through all rounds (Hand Match Dev from version 29.2). Then the rounds cannot show that all of them took a wrong line, as 3 of 111 lifted
-// rounds did (9-21 mm off); the person's other scans can, so one of them is enough to say that the two differ.
-function warnings(sum, frames, rounds, before, still) {
+// but three scans, whose widths were wrong by 5 mm and more, and the rounds of a lifted scan differed by 1.9 mm at most.
+const ODD_SHARE = {index: [0.88, 1.18], middle: [0.88, 1.18], ring: [0.88, 1.18], little: [0.7, 1.05]}, ROUNDS_APART = 3;
+function warnings(sum, frames, rounds) {
   const out = [], up = !sum._down, mm = x => x.toFixed(1);
   if (up && !sum.hand_length) out.push(sum._cover != null && sum._cover < 25
     ? 'ไม่ได้ความยาวมือ เพราะแขนเสื้อ นาฬิกา หรือสายรัดอยู่ชิดหรือบังรอยพับข้อมือ · ถอดหรือถลกขึ้นไปอย่างน้อย 5 ซม. จากรอยพับ แล้วสแกนใหม่'
     : frames.filter(r => r.m._glare).length > frames.length / 2 ? 'ไม่ได้ความยาวมือ เพราะแสงจ้าจนมองไม่เห็นรอยพับข้อมือ · หลบแดดหรือไฟที่ส่องตรง ปิดไฟฉาย แล้วสแกนใหม่'
     : 'ไม่ได้ความยาวมือ เพราะเห็นรอยพับข้อมือไม่ชัด · ให้ข้อมือตรงและอยู่ในภาพ เพิ่มแสงหรือเปิดไฟฉาย แล้วสแกนใหม่');
-  if (sum.hand_length && sum._crease && sum._crease.bent) out.push(`รอยพับข้อมือจาง ความยาวมือครั้งนี้ใช้รอยที่เห็นแค่ลาง ๆ อาจคลาดได้ ${still ? 'หลาย' : '2–3'} มม. · ${still ? 'วางมือใหม่แล้ว' : ''}สแกนใหม่อีกครั้งจะแน่ใจกว่า`);
+  if (sum.hand_length && sum._crease && sum._crease.bent) out.push('รอยพับข้อมือจาง ความยาวมือครั้งนี้ใช้รอยที่เห็นแค่ลาง ๆ อาจคลาดได้ 2–3 มม. · สแกนใหม่อีกครั้งจะแน่ใจกว่า');
   if (!sum.hand_width) out.push('ไม่ได้ความกว้างมือ · กางนิ้วออกเล็กน้อย ให้นิ้วโป้งห่างจากฝ่ามือ แล้วสแกนใหม่');
   else if (sum.hand_width.few) out.push(`ความกว้างมือมาจากแค่ ${sum.hand_width.n} จาก ${sum.hand_width.few} เฟรม · กางนิ้วออกเล็กน้อย แล้วสแกนใหม่จะแน่ใจกว่า`);
   const gaps = frames.map(r => r.gap).filter(x => x != null);
   if (gaps.length && median(gaps) < NEAR_SKIN) out.push(`พื้นสีใกล้สีมือ ความกว้างมืออาจเกินจริง 1–2 มม. และจะวัดความอ้วนนิ้วบนพื้นนี้ไม่ได้ · ${NEAR_SKIN_TIP}`);
-  const usual = k => { const v = (before || []).map(b => b[k]).filter(x => x > 0); return v.length >= 2 ? median(v) : null; };
-  const palm = usual('palm_thickness'), thin = sum.palm_thickness && palm != null ? palm - sum.palm_thickness.median : 0;
-  if (thin > THIN_PALM) out.push(`ฝ่ามือดูบางกว่าสแกนก่อน ๆ ของคนนี้ ${mm(thin)} มม. พื้นน่าจะนุ่มหรือโค้ง เช่น เบาะ ความยาวมืออาจสั้นไปหลาย มม. · วางมือบนโต๊ะแข็งเรียบ แล้วสแกนใหม่`);
   for (const [k, what] of [['hand_length', 'ความยาวมือ'], ['hand_width', 'ความกว้างมือ']]) {
     if (!sum[k]) continue;
     const v = (rounds || []).map(r => r[k] && r[k].median).filter(x => x > 0), apart = v.length > 1 ? Math.max(...v) - Math.min(...v) : 0;
     if (apart > ROUNDS_APART) out.push(`${what}แต่ละรอบต่างกันถึง ${mm(apart)} มม. (ปกติไม่เกิน 2) · สแกนใหม่อีกครั้งจะแน่ใจกว่า`);
-    const u = usual(k), off = u == null ? 0 : sum[k].median - u, one = still && before && before.length === 1 && before[0][k] > 0 ? Math.abs(sum[k].median - before[0][k]) : 0;
-    if (one > UNLIKE[k]) out.push(`${what}ต่างจากสแกนก่อนของคนนี้ ${mm(one)} มม. ยังบอกไม่ได้ว่าครั้งไหนถูก · เช็กว่าใส่ชื่อเจ้าของมือถูกคน วางมือใหม่ แล้วสแกนอีกครั้ง`);
-    if (Math.abs(off) > UNLIKE[k] && thin <= THIN_PALM) out.push(`${what}${off > 0 ? 'มากกว่า' : 'น้อยกว่า'}สแกนก่อน ๆ ของคนนี้ ${mm(Math.abs(off))} มม. · เช็กว่าใส่ชื่อเจ้าของมือถูกคน แล้วสแกนซ้ำ`);
   }
   const four = Object.keys(ODD_SHARE), w = four.map(f => sum[f + '_width'] && sum[f + '_width'].median), seen = w.filter(x => x > 0);
   if (seen.length < 4) out.push(`ไม่ได้ความกว้างของนิ้ว${four.filter((f, i) => !w[i]).map(f => TH[f].replace(/^นิ้ว/, '')).join(' ')} · กางนิ้วออกเล็กน้อยให้เห็นพื้นระหว่างนิ้ว`);

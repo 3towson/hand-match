@@ -22,7 +22,7 @@ WRIST = '''() => { window.wrist = ({lines, at = 180, cover = null, seen = null, 
   return {tilt: 0, gap: 40, m: {hand_length: at - 6, hand_width: 85, _hl_crease: seen, _crease_cands: seen ? [{L: seen, rel: 1}] : [], _cover: cover,
     _crease_profile: L.map(x => [x, rough() / 4]), _crease_wide: wide, _crease_sides: sides}}; }); }'''
 ONE = 'o => bentCrease(wrist(o).map(r => r.m))'
-SCAN = '''rounds => { const c = combineRounds(rounds.map(o => summarize(wrist(o), true))); return {flat: c.hand_length ? c._hl_flat : null, used: c.hand_length ? c.hand_length.used : 0, bent: !!c._crease.bent, warn: warnings(c, [], null, []).filter(t => /รอยพับข้อมือจาง/.test(t)).length}; }'''
+SCAN = '''rounds => { const c = combineRounds(rounds.map(o => summarize(wrist(o), true))); return {flat: c.hand_length ? c._hl_flat : null, used: c.hand_length ? c.hand_length.used : 0, bent: !!c._crease.bent, warn: warnings(c, [], null).filter(t => /รอยพับข้อมือจาง/.test(t)).length}; }'''
 
 
 def main():

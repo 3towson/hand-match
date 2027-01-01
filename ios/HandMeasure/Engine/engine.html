@@ -2281,23 +2281,24 @@ function outlineCrease(frames) {                                  // frames: [[m
 // own width), can have hidden the crease, and the line is the second one farther up: then it has to be as dark as first creases are, dark, and within past mm of the edge sure. An edge farther up the arm:
 // the line must lie where the arm is slim. Otherwise no length, and the page says that a shadow is why.
 // From shadows drawn over the wrists of 75 real scans of four hands (2027-01-01; edge -12 to 18 mm from the crease, 25 to 60% of the light left): without this 26% of the answers were wrong by more than 2 mm.
-const EDGE = {least: 0.6, wide: [1, 2, 3.5, 5.5, 8], tilt: [-0.45, -0.3, -0.15, 0, 0.15, 0.3, 0.45], near: 14, hides: 6, past: 11, slim: 1.2, sure: 0.035, dark: 0.026};
+const EDGE = {least: 0.6, wide: [0.7, 1.5, 3], tilt: [-0.45, -0.3, -0.15, 0, 0.15, 0.3, 0.45], near: 14, hides: 5, past: 11, slim: 1.2, sure: 0.035, dark: 0.026};
 function shadowEdge(light, on, n, nx) {
   const S = WRIST.along, mid = (nx - 1) / 2, near = Math.round(EDGE.near / S), steps = EDGE.wide.map(w => Array.from({length: 2 * near + 1}, (_, i) => 1 / (1 + Math.exp(-(i - near) * S / w))));
-  const step = (row, q, e) => {                                 // the light as a + b q over near mm on both sides of row e: how much of it that explains, and the share left in the dark part
-    let m = 0, x = 0, y = 0, xx = 0, xy = 0, yy = 0;
-    for (let i = -near; i <= near; i++) { const v = row[e + i], u = q[i + near]; if (v > 0) { m++; x += u; y += v; xx += u * u; xy += u * v; yy += v * v; } }
+  const step = (row, q, e) => {                                 // log light = a + b i + c q over near mm on both sides of row e: how much c q adds to the even slope, against what is left, and the share of the light left
+    let m = 0, x = 0, y = 0, u = 0, xx = 0, xy = 0, xu = 0, uu = 0, uy = 0, yy = 0;
+    for (let i = -near; i <= near; i++) { const v = row[e + i], g = q[i + near]; if (v === v && v !== undefined) { m++; x += i; y += v; u += g; xx += i * i; xy += i * v; xu += i * g; uu += g * g; uy += g * v; yy += v * v; } }
     if (m < 1.2 * near) return {score: -1, k: 1};
-    const sxy = xy - x * y / m, sy = yy - y * y / m, b = sxy / (xx - x * x / m), a = (y - b * x) / m;
-    return {score: (2 * b * sxy - sy) * m / y / y, k: Math.max(0, Math.min(a, a + b) / Math.max(a, a + b))};
+    xx -= x * x / m; xy -= x * y / m; xu -= x * u / m; uu -= u * u / m; uy -= u * y / m; yy -= y * y / m;
+    const free = uu - xu * xu / xx, c = (uy - xu * xy / xx) / free, more = c * c * free;
+    return {score: 2 * more - (yy - xy * xy / xx), k: Math.exp(-Math.abs(c))};
   };
   let best = null;
   for (const t of EDGE.tilt) {
     // the light along the arm, all of it and its three thirds: the heel of the palm is often much lighter than the arm too, but not from side to side
-    const rows = [[-20, 20], [-20, -7], [-6, 6], [7, 20]].map(([from, to]) => Array.from({length: n}, (_, i) => { let a = 0, m = 0; for (let x = from; x <= to; x++) { const y = Math.round(i + t * x / S); if (y >= 0 && y < n && on[y * nx + mid + x]) { a += light[y * nx + mid + x]; m++; } } return m > 0.6 * (to - from) ? a / m : NaN; }));
-    steps.forEach(q => { for (let e = 8; e < n - 8; e++) {
+    const rows = [[-20, 20], [-20, -7], [-6, 6], [7, 20]].map(([from, to]) => Array.from({length: n}, (_, i) => { let a = 0, m = 0; for (let x = from; x <= to; x++) { const y = Math.round(i + t * x / S); if (y >= 0 && y < n && on[y * nx + mid + x]) { a += light[y * nx + mid + x]; m++; } } return m > 0.6 * (to - from) ? Math.log(a / m) : NaN; }));
+    steps.forEach((q, j) => { for (let e = 8; e < n - 8; e++) {
       const {score, k} = step(rows[0], q, e);
-      if (k < EDGE.least && !(best && best.score >= score) && rows.slice(1).every(row => step(row, q, e).k < EDGE.least)) best = {score, k, e, t, at: x => e + t * x / S};
+      if (k < EDGE.least && score > 0 && !(best && best.score >= score) && rows.slice(1).every(row => step(row, q, e).k < EDGE.least)) best = {score, k, e, t, wide: EDGE.wide[j], at: x => e + t * x / S};
     } });
   }
   return best;
@@ -2311,21 +2312,41 @@ function shadowEdge(light, on, n, nx) {
 // with share of the darkest one's darkness; none under dark.
 // Tried on 80 LiDAR scans of four hands measured without their depth (2026-12-31): of 230 rounds that the strip gives a length, 228 the same crease (sd 0.6 mm), one other round is the strip's
 // mistake and one gets none; single frames nearly as good. The numbers were chosen on the first half of them.
-const TOGETHER = {line: 0.6, near: 1.5, far: 5, half: 20, slope: [-0.3, 0.5], bow: [-0.01, -0.005, 0, 0.005, 0.01], deep: [-0.02, 0.05], apart: 3, gap: 2, free: 0.8, slim: [1.1, 1.25], share: 0.9, dark: 0.02};
-function creaseTogether(patches) {                                // {L: mm along the table from the middle fingertip, dark}, {shadow: true} or null
+const TOGETHER = {line: 0.6, near: 1.5, far: 5, half: 20, slope: [-0.3, 0.5], bow: [-0.01, -0.005, 0, 0.005, 0.01], deep: [-0.02, 0.05], apart: 3, gap: 2, free: 0.8, slim: [1.1, 1.25], share: 0.9, dark: 0.02, even: 3, fall: 0.6};
+function creaseTogether(patches, even) {                             // {L: mm along the table from the middle fingertip, dark}, {shadow: true} or null
   patches = patches.filter(Boolean);
   if (!patches.length) return null;
   const T = TOGETHER, S = WRIST.along, nx = patches[0].nx, mid = (nx - 1) / 2, lo = Math.min(...patches.map(p => p.from)), n = Math.round((Math.max(...patches.map(p => p.from + p.nL * S)) - lo) / S);
   const light = new Float64Array(n * nx), on = new Float64Array(n * nx);
   for (const p of patches) for (let i = 0, o = Math.round((p.from - lo) / S) * nx; i < p.nL * nx; i++) if (p.on[i]) { light[o + i] += ((p.lab[i * 3] + 16) / 116) ** 3; on[o + i]++; }
   for (let k = 0; k < n * nx; k++) { light[k] = on[k] >= 0.6 * patches.length ? light[k] / on[k] : 0; on[k] = on[k] >= 0.6 * patches.length ? 1 : 0; }
+  // how wide the arm is, and how wide past the tracked wrist point, which can lie 20 mm inside the palm
+  const rows = Array.from({length: n}, (_, i) => { let t = 0; for (let j = 0; j < nx; j++) t += on[i * nx + j]; return t * WRIST.across; }), w = rows.map((_, i) => { let t = 0, m = 0; for (let q = Math.max(0, i - 6); q <= Math.min(n - 1, i + 6); q++) { const g = Math.exp(-((q - i) ** 2) / 18); t += g * rows[q]; m += g; } return t / m; });
+  const wrist = median(patches.map(p => p.wrist)) - lo, arm = w.slice(Math.round((wrist + 14) / S), Math.round((wrist + 40) / S)).filter(v => v > 0);
+  if (arm.length < 8 / S) return null;                         // hardly any bare arm: nothing to tell the crease from a line of the palm by
+  const slim = pct(arm.filter(v => v > 0.85 * median(arm)), 20);
+  // how evenly the arm is lit: its darkest place against its lightest, across the middle
+  const lit = rows.map((_, i) => { let t = 0, m = 0; for (let x = -15; x <= 15; x++) { const k = i * nx + mid + x; if (on[k]) { t += light[k]; m++; } } return m > 20 ? t / m : NaN; }).filter((v, i) => v > 0 && w[i] > 0.85 * slim && w[i] <= T.slim[0] * slim && Math.abs(i * S - wrist - 12) < 28);
+  if (lit.length && Math.min(...lit) < T.fall * Math.max(...lit)) even = true;
   const bell = s => { const r = Math.ceil(3 * s), w = Array.from({length: 2 * r + 1}, (_, i) => Math.exp(-((i - r) ** 2) / 2 / s / s)), t = w.reduce((a, b) => a + b, 0); return w.map(v => v / t); };
   const blur = (a, s, along) => {
     const w = bell(s), r = (w.length - 1) / 2, out = new Float64Array(n * nx);
     for (let i = 0; i < n; i++) for (let j = 0; j < nx; j++) { let t = 0; for (let q = -r; q <= r; q++) { const y = along ? i + q : i, x = along ? j : j + q; if (y >= 0 && x >= 0 && y < n && x < nx) t += w[q + r] * a[y * nx + x]; } out[i * nx + j] = t; }
     return out;
   };
-  const smooth = (s, x) => { const a = blur(blur(light, s / S, true), x, false), b = blur(blur(on, s / S, true), x, false); return a.map((v, k) => b[k] > 0 ? v / b[k] : 0); };
+  const mean = (light, on, s, x) => { const a = blur(blur(light, s / S, true), x, false), b = blur(blur(on, s / S, true), x, false); return a.map((v, k) => b[k] > 0 ? v / b[k] : 0); };
+  // even: every picture first against its own light, so that a shadow that slowly grows darker up the arm is gone and pictures in different light count the same
+  let skin = light;
+  if (even) {
+    skin = new Float64Array(n * nx); const m = new Float64Array(n * nx);
+    for (const p of patches) {
+      const l = new Float64Array(n * nx), q = new Float64Array(n * nx);
+      for (let i = 0, o = Math.round((p.from - lo) / S) * nx; i < p.nL * nx; i++) if (p.on[i]) { l[o + i] = ((p.lab[i * 3] + 16) / 116) ** 3; q[o + i] = 1; }
+      mean(l, q, T.even, 4).forEach((v, k) => { if (q[k] && on[k] && v > 0) { skin[k] += l[k] / v; m[k]++; } });
+    }
+    for (let k = 0; k < n * nx; k++) skin[k] = m[k] ? skin[k] / m[k] : 1;
+  }
+  const smooth = (s, x) => mean(skin, on, s, x);
   const fine = smooth(T.line, 1), around = smooth(T.far / 2, 2), soft = smooth(0.8, 2), deep = new Float64Array(n * nx).fill(T.deep[0]), clip = v => Math.max(T.deep[0], Math.min(T.deep[1], v));
   const a = Math.round(T.near / S), b = Math.round(T.far / S), beside = (i, j, d) => { let t = 0, m = 0; for (let q = a; q <= b; q++) { const y = i + d * q; if (y >= 0 && y < n && on[y * nx + j]) { t += soft[y * nx + j]; m++; } } return m > (b - a) / 2 ? t / m : NaN; };
   for (let i = 0; i < n; i++) for (let j = 0; j < nx; j++) { const k = i * nx + j; if (on[k]) { const m = Math.min(beside(i, j, -1), beside(i, j, 1)); deep[k] = ((isNaN(m) ? T.deep[0] : clip(1 - fine[k] / m)) + clip(1 - fine[k] / around[k])) / 2; } }
@@ -2341,19 +2362,15 @@ function creaseTogether(patches) {                                // {L: mm alon
     for (let i = 0; i < n; i++) score[i] += best[i];
   }
   for (let i = 0; i < n; i++) score[i] /= 2 * T.half + 1;
-  // how wide the arm is, and how wide past the tracked wrist point, which can lie 20 mm inside the palm
-  const rows = Array.from({length: n}, (_, i) => { let t = 0; for (let j = 0; j < nx; j++) t += on[i * nx + j]; return t * WRIST.across; }), w = rows.map((_, i) => { let t = 0, m = 0; for (let q = Math.max(0, i - 6); q <= Math.min(n - 1, i + 6); q++) { const g = Math.exp(-((q - i) ** 2) / 18); t += g * rows[q]; m += g; } return t / m; });
-  const wrist = median(patches.map(p => p.wrist)) - lo, arm = w.slice(Math.round((wrist + 14) / S), Math.round((wrist + 40) / S)).filter(v => v > 0);
-  if (arm.length < 8 / S) return null;                         // hardly any bare arm: nothing to tell the crease from a line of the palm by
-  const slim = pct(arm.filter(v => v > 0.85 * median(arm)), 20), fit = i => Math.max(0, Math.min(1, (T.slim[1] - w[i] / slim) / (T.slim[1] - T.slim[0]))) * score[i];
+  const fit = i => Math.max(0, Math.min(1, (T.slim[1] - w[i] / slim) / (T.slim[1] - T.slim[0]))) * score[i];
   const peaks = score.map((_, i) => i).filter(i => i >= 4 && i < n - 4 && score[i] >= score[i - 1] && score[i] > score[i + 1]).sort((a, b) => fit(b) - fit(a) || score[b] - score[a]);
   const path = i => Array.from({length: 2 * T.half + 1}, (_, k) => { const x = k - T.half, [lean, bow] = way[i][x < 0 ? 0 : 1]; return i * S + lean * x + bow * x * x; });
   const own = (i, k) => { const p = path(i), q = path(k); return Math.abs(i - k) * S >= T.apart && p.filter((v, x) => Math.abs(v - q[x]) >= T.gap).length >= T.free * p.length; };
   const all = []; for (const i of peaks) if (all.every(k => own(i, k))) all.push(i);
-  const good = all.filter(i => i * S > wrist - 16 && fit(i) >= T.dark && w[i] > 0.85 * slim);
-  if (!good.length) return null;
+  const good = all.filter(i => i * S > wrist - 16 && i * S < wrist + 25 && fit(i) >= T.dark && w[i] > 0.85 * slim);
+  if (!good.length) return even ? null : creaseTogether(patches, true);
   const edge = shadowEdge(light, on, n, nx), off = i => { const p = path(i); return p.reduce((t, v, x) => t + v / S - edge.at(x - T.half), 0) / p.length * S; };
-  const clear = edge ? good.filter(i => Math.abs(off(i)) > EDGE.hides) : good;
+  const clear = edge ? good.filter(i => Math.abs(off(i)) > EDGE.hides + 1.5 * edge.wide) : good;
   if (!clear.length) return {shadow: true};
   const first = Math.min(...clear.filter(i => fit(i) >= T.share * fit(clear[0])));
   if (edge && (off(first) > 0 ? w[edge.e] < EDGE.slim * slim && fit(first) < (off(first) < EDGE.past ? EDGE.sure : EDGE.dark) : w[first] > T.slim[0] * slim)) return {shadow: true};

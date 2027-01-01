@@ -5,7 +5,7 @@
 // The version the owner sees in the app and next to every result, and the only place it is set (tools/make_engine.py
 // copies it into the app). The first number goes up when measured values change, the second when only the rest of the
 // app does. Every app file handed out gets a new one and a row in docs/VERSIONS-TH.md, with its errors on real scans.
-const VERSION = '30.1';
+const VERSION = '36';
 const $ = id => document.getElementById(id);
 const statusEl = $('status'), progEl = $('prog');
 const say = (t, p) => { statusEl.textContent = t; if (p != null) progEl.style.width = Math.round(p * 100) + '%'; };
@@ -141,18 +141,29 @@ function colourFit(c, groups, shade) {
   }
   return best;
 }
+// How dark skin may be on an arm that lies in the shade (see `dim` in measureFrame), as a share of the hand's main skin colour on the line to black: `more` under the share of the arm's middle colour, because
+// its sides are darker still. null when the arm is not in the shade: lighter than from, darker than to (no shadow leaves so little), or off the line (a sleeve). Half of the places looked at have to be
+// dark, so a watch or a hair tie is none; without that a brown one passed for skin and its edge for the crease (up to 14 mm off on painted copies).
+const DIM = {from: 0.85, to: 0.5, off: 8, more: 0.25};
+function armShade(skin, places) {
+  if (places.length < 50) return null;
+  const c = [0, 1, 2].map(i => median(places.map(p => p[i]))), g = (c[0] + 16) / (skin[0] + 16);
+  return g < DIM.from && g > DIM.to && Math.hypot(c[1] - g * skin[1], c[2] - g * skin[2]) < DIM.off ? g - DIM.more : null;
+}
 
 // Where the bare skin ends up the arm: a sleeve, a watch or a hair tie changes the colour of the wrist at once, skin only slowly. tone: the
 // mean Lab of a strip across the wrist every 0.5 mm, from the fingers' side up the arm, and its height above the table (a strip that has left
 // the arm sees the table, which is no sleeve). The first place where the next 3 mm are of another colour than
 // the 10 mm before them: the index into tone where the jump is half done, or -1. Size of the jump, as here (over 1 = cover): at most 0.9 in 658 frames of all 93 real scans (bare
 // wrists), 1.4 and more in painted copies with cuffs, straps and hair ties of eight colours. A sleeve of the skin's own colour is not seen.
+// shade: the arm lies in a shadow that leaves skin no darker than this share (armShade): a jump to darker skin is then the shadow's edge, no cover.
 const COVER_L = 17, COVER_AB = 21;
-function coverStart(tone) {
+function coverStart(tone, shade) {
   const mid = (a, b) => [0, 1, 2].map(i => median(tone.slice(a, b).filter(Boolean).map(c => c[i])));
   for (let i = 20; i <= tone.length - 6; i++) {
     const skin = mid(i - 20, i), d = sub(mid(i, i + 6), skin);
     if ((d[0] / COVER_L) ** 2 + (d[1] * d[1] + d[2] * d[2]) / COVER_AB ** 2 <= 1) continue;
+    if (shade) { const g = 1 + d[0] / (skin[0] + 16); if (g > shade && g < 1 && Math.hypot(d[1] + (1 - g) * skin[1], d[2] + (1 - g) * skin[2]) < 6) continue; }
     const to = [0, 1, 2, 3, 4, 5].map(k => tone[i + k] ? dot(sub(tone[i + k].slice(0, 3), skin), d) / dot(d, d) : 1), k = to.findIndex(x => x >= 0.5);
     return median(tone.slice(i + 4, i + 9).filter(Boolean).map(c => c[3])) > 10 ? i + Math.max(0, k) : -1;
   }
@@ -334,11 +345,17 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
   // near to the table (red fingers on beige or wood) was 18% and more.
   const tables = colourGroups(bg, 4), skinGroups = colourGroups(skin, 3), main = [skinGroups.reduce((a, b) => b.share > a.share ? b : a)];
   const skins = skinGroups.filter(g => g.share >= 0.15 || colourFit(g.m, tables, 0.45) > colourFit(g.m, main));
+  // On a sheet of paper the phone's or the user's own shadow can lie over wrist and arm; the darker skin there then went to the table, and no crease was found (an iPhone XR's photos, 2027-01-01).
+  // dim: how dark the skin of the arm may be there, a share of the palm's as in colourFit, from the middle of the arm past the wrist; null when the arm is as light as the hand or of another colour
+  const along = (X, Y) => (X - lm[0][0]) * axisU[0] + (Y - lm[0][1]) * axisU[1], beside = (X, Y) => Math.abs((Y - lm[0][1]) * axisU[0] - (X - lm[0][0]) * axisU[1]);
+  const arm = [];
+  if (onPaper) for (let y = 0; y < mh; y += 2) for (let x = 0; x < mw; x += 2) { const X = X0 + (x + 0.5) / s, Y = Y0 + (y + 0.5) / s, a = along(X, Y); if (a < 0 && a > -0.5 * span && beside(X, Y) < 0.12 * span) arm.push(lab.subarray((y * mw + x) * 3, (y * mw + x) * 3 + 3)); }
+  const dim = onPaper ? armShade(main[0].m, arm) : null;
   let mask = new Uint8Array(mw * mh);
   const onCard = ex ? new Uint8Array(mw * mh) : null;          // the card's pixels: not hand, but the hand goes on under it
   for (let y = 0; y < mh; y++) for (let x = 0; x < mw; x++) {
     const o = y * mw + x, c = lab.subarray(o * 3, o * 3 + 3), X = X0 + (x + 0.5) / s, Y = Y0 + (y + 0.5) / s, h = hAt(X, Y);
-    let d = colourFit(c, tables, 0.45) - colourFit(c, skins);
+    let d = colourFit(c, tables, 0.45) - (dim && along(X, Y) < 0.5 * span && beside(X, Y) < 1.1 * span ? Math.min(colourFit(c, skins), colourFit(c, skins, dim)) : colourFit(c, skins));
     if (hasDepth) { if (h > 12) d += 6; else if (h > 5) d += 2; else if (h < 0.8) d -= 2; }      // over 12 mm: surely the hand
     if (ex && inPoly([X, Y], ex)) onCard[o] = 1;
     mask[o] = d > 0 && !(onCard && onCard[o]) ? 1 : 0;
@@ -441,7 +458,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     // keep the part that runs back from the fingers' side until the strip leaves the hand for 2 mm
     let lo = all.length - 1, gap = 0;
     for (let i = all.length - 1; i >= 0; i--) { if (isNaN(all[i])) { if (++gap >= 8) break; } else { gap = 0; lo = i; } }
-    const at0 = coverStart(tone.reverse()), cover = at0 < 0 ? null : at0 / 2 - TP;
+    const at0 = coverStart(tone.reverse(), dim), cover = at0 < 0 ? null : at0 / 2 - TP;
     if (cover != null) {
       if (cover < COVER_HIDES) return {cover};
       lo = Math.max(lo, Math.ceil((40 - cover + COVER_RIM) / dt));
@@ -770,7 +787,8 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
       }
       if (hasDepth && placeAt) m._skin_extra = L => alongSkin(placeAt(L), midTip, L) - L;       // for a crease L from the tip
       if (onPaper) {                                           // the wrist as a picture, for all frames of a round together; and what this frame shows alone
-        const w = m._wrist = glare ? null : wristPatch(Bp, cover), own = w && creaseTogether([w]);
+        const w = m._wrist = glare ? null : wristPatch(Bp, cover), found = w && creaseTogether([w]), own = found && !found.shadow && found;
+        if (found && found.shadow) m._shadow = true;
         if (w) {
           m._place = L => w.at(L, 0);
           m._drawn = L => [[w.at(L, -12), w.at(L, 12), 'รอยพับ'], [w.at(L, 0), midTip, 'Len ' + L.toFixed(1)]];
@@ -950,6 +968,34 @@ function outlineCrease(frames) {                                  // frames: [[m
   }
   return out.length >= 3 ? median(out) : null;
 }
+// The edge of a shadow that lies across the wrist (the phone's, the user's own), in the picture creaseTogether looks at: {at(x): its row, x across the arm from the middle, e: the same in the
+// middle, t: its slope, k: the share of the light left in the shade} or null. It looks like a line and hides the crease where it falls on it. Found as the step of the light that explains it best over near mm to
+// both sides, soft over about 4 times wide mm; under least of the light left, in the middle and on both sides of the arm (a lamp's light on the heel of the palm ends as softly, but
+// seldom from side to side). What creaseTogether does with it: no line within hides mm of it counts. An edge nearer the fingers than the line found, where the arm is still slim (slim: times its
+// own width), can have hidden the crease, and the line is the second one farther up: then it has to be as dark as first creases are, dark, and within past mm of the edge sure. An edge farther up the arm:
+// the line must lie where the arm is slim. Otherwise no length, and the page says that a shadow is why.
+// From shadows drawn over the wrists of 75 real scans of four hands (2027-01-01; edge -12 to 18 mm from the crease, 25 to 60% of the light left): without this 26% of the answers were wrong by more than 2 mm.
+const EDGE = {least: 0.6, wide: [1, 2, 3.5, 5.5, 8], tilt: [-0.45, -0.3, -0.15, 0, 0.15, 0.3, 0.45], near: 14, hides: 6, past: 11, slim: 1.2, sure: 0.035, dark: 0.026};
+function shadowEdge(light, on, n, nx) {
+  const S = WRIST.along, mid = (nx - 1) / 2, near = Math.round(EDGE.near / S), steps = EDGE.wide.map(w => Array.from({length: 2 * near + 1}, (_, i) => 1 / (1 + Math.exp(-(i - near) * S / w))));
+  const step = (row, q, e) => {                                 // the light as a + b q over near mm on both sides of row e: how much of it that explains, and the share left in the dark part
+    let m = 0, x = 0, y = 0, xx = 0, xy = 0, yy = 0;
+    for (let i = -near; i <= near; i++) { const v = row[e + i], u = q[i + near]; if (v > 0) { m++; x += u; y += v; xx += u * u; xy += u * v; yy += v * v; } }
+    if (m < 1.2 * near) return {score: -1, k: 1};
+    const sxy = xy - x * y / m, sy = yy - y * y / m, b = sxy / (xx - x * x / m), a = (y - b * x) / m;
+    return {score: (2 * b * sxy - sy) * m / y / y, k: Math.max(0, Math.min(a, a + b) / Math.max(a, a + b))};
+  };
+  let best = null;
+  for (const t of EDGE.tilt) {
+    // the light along the arm, all of it and its three thirds: the heel of the palm is often much lighter than the arm too, but not from side to side
+    const rows = [[-20, 20], [-20, -7], [-6, 6], [7, 20]].map(([from, to]) => Array.from({length: n}, (_, i) => { let a = 0, m = 0; for (let x = from; x <= to; x++) { const y = Math.round(i + t * x / S); if (y >= 0 && y < n && on[y * nx + mid + x]) { a += light[y * nx + mid + x]; m++; } } return m > 0.6 * (to - from) ? a / m : NaN; }));
+    steps.forEach(q => { for (let e = 8; e < n - 8; e++) {
+      const {score, k} = step(rows[0], q, e);
+      if (k < EDGE.least && !(best && best.score >= score) && rows.slice(1).every(row => step(row, q, e).k < EDGE.least)) best = {score, k, e, t, at: x => e + t * x / S};
+    } });
+  }
+  return best;
+}
 // The first wrist crease on a sheet of paper, from the wrists of all frames of a round as one picture (wristPatch). On the first five scans of an iPhone XR the straight strip of findCrease
 // gave no length in three and one 4 or 11 mm off in the others: that crease is faint, bent, and 3-6 mm farther up the arm on the thumb's side. Averaged, it shows in all 15 rounds.
 // line: a line's own width (sigma) in mm; how dark it is counts against the skin up to far mm around it, half by the darker side alone, so that a shadow's edge does not pass for a line.
@@ -960,7 +1006,7 @@ function outlineCrease(frames) {                                  // frames: [[m
 // Tried on 80 LiDAR scans of four hands measured without their depth (2026-12-31): of 230 rounds that the strip gives a length, 228 the same crease (sd 0.6 mm), one other round is the strip's
 // mistake and one gets none; single frames nearly as good. The numbers were chosen on the first half of them.
 const TOGETHER = {line: 0.6, near: 1.5, far: 5, half: 20, slope: [-0.3, 0.5], bow: [-0.01, -0.005, 0, 0.005, 0.01], deep: [-0.02, 0.05], apart: 3, gap: 2, free: 0.8, slim: [1.1, 1.25], share: 0.9, dark: 0.02};
-function creaseTogether(patches) {                                // {L: mm along the table from the middle fingertip, dark} or null
+function creaseTogether(patches) {                                // {L: mm along the table from the middle fingertip, dark}, {shadow: true} or null
   patches = patches.filter(Boolean);
   if (!patches.length) return null;
   const T = TOGETHER, S = WRIST.along, nx = patches[0].nx, mid = (nx - 1) / 2, lo = Math.min(...patches.map(p => p.from)), n = Math.round((Math.max(...patches.map(p => p.from + p.nL * S)) - lo) / S);
@@ -1000,7 +1046,11 @@ function creaseTogether(patches) {                                // {L: mm alon
   const all = []; for (const i of peaks) if (all.every(k => own(i, k))) all.push(i);
   const good = all.filter(i => i * S > wrist - 16 && fit(i) >= T.dark && w[i] > 0.85 * slim);
   if (!good.length) return null;
-  const first = Math.min(...good.filter(i => fit(i) >= T.share * fit(good[0])));
+  const edge = shadowEdge(light, on, n, nx), off = i => { const p = path(i); return p.reduce((t, v, x) => t + v / S - edge.at(x - T.half), 0) / p.length * S; };
+  const clear = edge ? good.filter(i => Math.abs(off(i)) > EDGE.hides) : good;
+  if (!clear.length) return {shadow: true};
+  const first = Math.min(...clear.filter(i => fit(i) >= T.share * fit(clear[0])));
+  if (edge && (off(first) > 0 ? w[edge.e] < EDGE.slim * slim && fit(first) < (off(first) < EDGE.past ? EDGE.sure : EDGE.dark) : w[first] > T.slim[0] * slim)) return {shadow: true};
   return {L: lo + first * S, dark: score[first]};
 }
 // How far the last fold at a finger's base is from the fingertip (FOLD), from the pictures of one placement together: the skin round the base (alongFinger's fold) lined up by the
@@ -1074,7 +1124,7 @@ function summarize(results, up) {
   out._cover = covers.length >= Math.max(2, 0.4 * lwFrames.length) ? median(covers) : null;      // a sleeve or strap begins so many mm up the arm
   const sheet = lwFrames.some(r => r.m._wrist !== undefined);  // on a sheet of paper: one picture of the wrist from all frames
   if (sheet) {
-    const all = creaseTogether(lwFrames.map(r => r.m._wrist)), own = all ? hc.filter(x => Math.abs(x - all.L) <= 3) : [];
+    const all = creaseTogether(lwFrames.map(r => r.m._wrist)), own = all && !all.shadow ? hc.filter(x => Math.abs(x - all.L) <= 3) : [];
     out._crease.found = own.length;
     out._crease.together = true;
     if (own.length && own.length >= 0.4 * lwFrames.length) {
@@ -1185,8 +1235,10 @@ const ODD_SHARE = {index: [0.88, 1.18], middle: [0.88, 1.18], ring: [0.88, 1.18]
 function warnings(sum, frames, rounds) {
   const out = [], up = !sum._down, mm = x => x.toFixed(1);
   if (up && !sum.hand_length) out.push(sum._cover != null && sum._cover < 25
-    ? 'ไม่ได้ความยาวมือ เพราะแขนเสื้อ นาฬิกา หรือสายรัดอยู่ชิดหรือบังรอยพับข้อมือ · ถอดหรือถลกขึ้นไปอย่างน้อย 5 ซม. จากรอยพับ แล้วสแกนใหม่'
+    ? sum._crease && sum._crease.together ? 'ไม่ได้ความยาวมือ เพราะมีแขนเสื้อ นาฬิกา สายรัด หรือขอบเงาอยู่ใกล้รอยพับข้อมือ · ถอดหรือถลกขึ้นไปอย่างน้อย 5 ซม. และให้แสงส่องทั่วข้อมือ แล้ววัดใหม่'
+    : 'ไม่ได้ความยาวมือ เพราะแขนเสื้อ นาฬิกา หรือสายรัดอยู่ชิดหรือบังรอยพับข้อมือ · ถอดหรือถลกขึ้นไปอย่างน้อย 5 ซม. จากรอยพับ แล้วสแกนใหม่'
     : frames.filter(r => r.m._glare).length > frames.length / 2 ? 'ไม่ได้ความยาวมือ เพราะแสงจ้าจนมองไม่เห็นรอยพับข้อมือ · หลบแดดหรือไฟที่ส่องตรง ปิดไฟฉาย แล้วสแกนใหม่'
+    : frames.filter(r => r.m._shadow).length > frames.length / 2 ? 'ไม่ได้ความยาวมือ เพราะขอบเงาพาดตรงรอยพับข้อมือ · ขยับมือหรือโคมให้แสงส่องถึงข้อมือเท่ากันทั้งหมด แล้ววัดใหม่'
     : 'ไม่ได้ความยาวมือ เพราะเห็นรอยพับข้อมือไม่ชัด · ให้ข้อมือตรงและอยู่ในภาพ เพิ่มแสงหรือเปิดไฟฉาย แล้วสแกนใหม่');
   if (sum.hand_length && sum._crease && sum._crease.bent) out.push('รอยพับข้อมือจาง ความยาวมือครั้งนี้ใช้รอยที่เห็นแค่ลาง ๆ อาจคลาดได้ 2–3 มม. · สแกนใหม่อีกครั้งจะแน่ใจกว่า');
   if (!sum.hand_width) out.push('ไม่ได้ความกว้างมือ · กางนิ้วออกเล็กน้อย ให้นิ้วโป้งห่างจากฝ่ามือ แล้วสแกนใหม่');

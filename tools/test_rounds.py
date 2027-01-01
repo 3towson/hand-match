@@ -69,13 +69,6 @@ def main():
         pg.on('request', lambda r: asked.append(r.url) if r.url.startswith('http') else None)
         pg.goto(f'http://127.0.0.1:{port}/ios/HandMeasure/Engine/engine.html')
         pg.add_script_tag(url=f'http://127.0.0.1:{port}/tools/sim_hand.js')
-        # a shadow over a part of the sheet under the hand (2027-01-02): of lit paper, shaded paper and the floor around none has the half of the ground
-        LIT, DIM, FLOOR, FADE = [222, 221, 218], [108, 108, 106], [165, 95, 60], 9
-        for what, zones in (('a strip of it in the shade', [[0, 64, FLOOR, 0], [64, 96, DIM, FADE], [96, 184, LIT, 0], [184, 192, FLOOR, 0]]), ('most of it in the shade', [[0, 64, FLOOR, 0], [64, 96, LIT, FADE], [96, 184, DIM, 0], [184, 192, FLOOR, 0]])):
-            now, before = pg.evaluate(SHADE, [zones, True]), pg.evaluate(SHADE, [zones, False])
-            check(f'the ground, a sheet with {what}: level', now < 1, f'{now:.1f} degrees, {before:.1f} without the rule')
-        zones = [[0, 70, [30, 32, 30], 0], [70, 96, [60, 90, 120], 5], [96, 130, [120, 60, 50], 0], [130, 192, [90, 110, 60], 0]]
-        check('the ground in many colours, none of them in two lights: as before', abs(pg.evaluate(SHADE, [zones, True]) - pg.evaluate(SHADE, [zones, False])) < 1e-9, '')
         for n, size in ((1, 1), (2, 1), (3, 1), (4, 1.05)):       # 4: another length, as a wrong wrist line gives
             pg.evaluate(ROUND, [n, size, FRAMES])
         text = lambda r: f'length by round, against the first: {[round(x - r["rounds"][0], 1) for x in r["rounds"] or []]}, warnings: {r["warn"]}' if r['rounds'] else str(r)
@@ -115,6 +108,13 @@ def main():
         right, by, other = (pg.evaluate(MEASURE, [[n], False]) for n in (5, 6, 7))
         check('LiDAR 1% off: so is the length, but with ?sheet it is not', off['length'] - paper['length'] > 1 and abs(by['length'] - right['length']) < 0.5 and all(q and q['ok'] for q in by['sheet']), f"{off['length'] - paper['length']:+.2f} {by['length'] - right['length']:+.2f}")
         check('... and paper of another size counts for nothing', other['length'] - paper['length'] > 1 and not any(q and q['ok'] for q in other['sheet']), f"{other['length'] - paper['length']:+.2f} {other['sheet'][:2]}")
+        # a shadow over a part of the sheet under the hand (2027-01-02): of lit paper, shaded paper and the floor around none has the half of the ground
+        LIT, DIM, FLOOR, FADE = [222, 221, 218], [108, 108, 106], [165, 95, 60], 9
+        for what, zones in (('a strip of it in the shade', [[0, 64, FLOOR, 0], [64, 96, DIM, FADE], [96, 184, LIT, 0], [184, 192, FLOOR, 0]]), ('most of it in the shade', [[0, 64, FLOOR, 0], [64, 96, LIT, FADE], [96, 184, DIM, 0], [184, 192, FLOOR, 0]])):
+            now, before = pg.evaluate(SHADE, [zones, True]), pg.evaluate(SHADE, [zones, False])
+            check(f'the ground, a sheet with {what}: level', now < 1, f'{now:.1f} degrees, {before:.1f} without the rule')
+        zones = [[0, 70, [30, 32, 30], 0], [70, 96, [60, 90, 120], 5], [96, 130, [120, 60, 50], 0], [130, 192, [90, 110, 60], 0]]
+        check('the ground in many colours, none of them in two lights: as before', abs(pg.evaluate(SHADE, [zones, True]) - pg.evaluate(SHADE, [zones, False])) < 1e-9, '')
         named = [u.rsplit('/', 1)[1] for u in asked if not u.endswith(('engine.html', 'sim_hand.js'))]
         check('asked for nothing but the scan', not [u for u in named if 'history' in u], sorted(set(named)))
         check('no error on the page', not errors, errors)

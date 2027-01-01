@@ -2,9 +2,9 @@
 
     python tools/test_rounds.py
 
-Headless and offline, needs no scan (under a minute). The pictures come from tools/sim_hand.js, the app's side (its message handler, the values of the
-person's other scans) is played here. Checked: three rounds give their mean without a warning, a round with another length is left out, and a length unlike
-the person's one earlier scan is said, but only when the hand was not lifted ("lifting": false in manifest.json). How the app takes the rounds (ScanModel) is Swift and not checked here.
+Headless and offline, needs no scan (under a minute). The pictures come from tools/sim_hand.js, the app's side (its message handler) is played here.
+Checked: three rounds give their mean without a warning, a round with another length is left out, a scan whose hand was lifted between its rounds gives the
+same, and the page asks for nothing but the scan itself (no other scans of the person: the owner, 2027-01-01). How the app takes the rounds (ScanModel) is Swift and not checked here.
 """
 import os, sys
 
@@ -27,9 +27,8 @@ MEASURE = '''async ([rounds, lifting]) => { const t = window.__taken, frames = t
 
 
 def main():
-    import json
     from playwright.sync_api import sync_playwright
-    port, fails, html, history = serve(), [], open_engine(), []
+    port, fails, html, asked = serve(), [], open_engine(), []
 
     def check(what, ok, got):
         print(('ok    ' if ok else 'WRONG ') + what + f'   {got}')
@@ -43,7 +42,7 @@ def main():
         pg.on('pageerror', lambda e: errors.append(str(e)[:200]))
         pg.add_init_script(APP + SEEDED)
         pg.route('**/engine.html', lambda r: r.fulfill(body=html, content_type='text/html; charset=utf-8'))
-        pg.route('**/history.json', lambda r: r.fulfill(body=json.dumps(history), content_type='application/json'))
+        pg.on('request', lambda r: asked.append(r.url) if r.url.startswith('http') else None)
         pg.goto(f'http://127.0.0.1:{port}/ios/HandMeasure/Engine/engine.html')
         pg.add_script_tag(url=f'http://127.0.0.1:{port}/tools/sim_hand.js')
         for n, size in ((1, 1), (2, 1), (3, 1), (4, 1.05)):       # 4: another length, as a wrong wrist line gives
@@ -53,11 +52,10 @@ def main():
         check('three rounds: a result from all three, no warning', good['hand'] and len(good['rounds']) == 3 and good['warn'] == [], text(good))
         odd = pg.evaluate(MEASURE, [[1, 2, 4], False])
         check('one round with another length: left out, and said', abs(odd['length'] - good['length']) < 0.5 and any('แต่ละรอบ' in w for w in odd['warn']), f'{odd["length"] - good["length"]:+.2f} mm, {odd["warn"]}')
-        history.append({'hand_length': good['length'] + 12, 'hand_width': good['width']})
-        unlike = pg.evaluate(MEASURE, [[1, 2, 3], False])
-        check('12 mm off the one scan before: said', len(unlike['warn']) == 1 and 'ต่างจากสแกนก่อน' in unlike['warn'][0], unlike['warn'])
         lifted = pg.evaluate(MEASURE, [[1, 2, 3], None])
-        check('the same with the hand lifted between the rounds (Hand Match, older scans): as before', lifted['warn'] == [] and abs(lifted['length'] - unlike['length']) < 0.5, f'{lifted["length"] - unlike["length"]:+.2f} mm, {lifted["warn"]}')
+        check('the same with the hand lifted between the rounds (Hand Match, older scans)', lifted['warn'] == [] and abs(lifted['length'] - good['length']) < 0.5, f'{lifted["length"] - good["length"]:+.2f} mm, {lifted["warn"]}')
+        other = [u.rsplit('/', 1)[1] for u in asked if not u.endswith(('engine.html', 'sim_hand.js'))]
+        check('asked for nothing but the scan', not [u for u in other if 'history' in u], sorted(set(other)))
         check('no error on the page', not errors, errors)
         b.close()
     print('all passed' if not fails else f'{len(fails)} failed')

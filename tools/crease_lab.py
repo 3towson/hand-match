@@ -2,7 +2,7 @@
 
     python tools/crease_lab.py dump                    # every scan under scans/ (as tools/compare_scans.py finds them); 2-4 minutes
     python tools/crease_lab.py dump --engine <commit> scans/<folder> ...
-    python tools/crease_lab.py try [--engine <commit>]  # which line each round gives by several rules, from what dump kept; under a minute
+    python tools/crease_lab.py try [--short] [--engine <commit>]  # which line each round gives by several rules, from what dump kept; under a minute
 
 dump runs the app's page on the scans and writes scans/_lab/<scan>.json: per frame what findCrease saw (_crease_profile, _crease_wide, _crease_sides, the lines
 it offers), the other sizes and the tracked points, and per round one picture of the wrist from above (the mean of the frames, brightness only, 0.5 mm a
@@ -143,7 +143,7 @@ SIDES = '''window.sidesAt = frames => { if (!frames.length) return null; const f
   return out; }'''
 
 
-def rules(commit):
+def rules(commit, short):
     import math
     import numpy as np
     from playwright.sync_api import sync_playwright
@@ -162,10 +162,11 @@ def rules(commit):
                 continue
             got = pg.evaluate(LOOK, {'frames': s['frames']})
             fold = (s['summary'].get('middle_fold') or {})
+            extra = s['summary']['hand_length']['mm'] - s['flat'] if s['summary'].get('hand_length') and s.get('flat') else None
             lifted = bool(s.get('lifts'))
             n = len(got['rounds'])
             for i, (k, r) in enumerate([*got['rounds'].items(), *([('all', got['all'])] if got['all'] else [])]):
-                r.update(scan=name, round=k, hand=s['person'] or name, known=bool(s['person']), lifted=lifted, tape=s['owner'], fold=(fold['rounds'][i] if k != 'all' and fold.get('rounds') and len(fold['rounds']) == n else fold.get('mm')))
+                r.update(scan=name, round=k, hand=s['person'] or name, known=bool(s['person']), lifted=lifted, tape=(s['owner'] or [None])[0], extra=extra, fold=(fold['rounds'][i] if k != 'all' and fold.get('rounds') and len(fold['rounds']) == n else fold.get('mm')))
                 rows.append(r)
         b.close()
     now = lambda r: r['voted'] if r['voted'] is not None else r['averaged']
@@ -256,6 +257,65 @@ def rules(commit):
             if own:
                 v.append(max(own) / max(other) if other else 9)
         print(f'   {what}: {len(v)} rounds, not the darkest {sum(x < 1 for x in v)}; share at its lowest {min(v):.2f}, 5% {np.percentile(v, 5):.2f}, 25% {np.percentile(v, 25):.2f}; the line is missing in {len(good) - len(v)}')
+    # two searches, straight strip and bent line: where they disagree the place decides
+    fixed = {'size': lambda r: 2.232 * (r['fold'] * r['width']) ** 0.5 if r['fold'] and r['width'] else 2.151 * r['width'] if r['width'] else None}      # as the app would have it: the same numbers for everyone
+    def middle(*fs):
+        def f(r):
+            v = [x for x in (g(r) for g in fs) if x is not None]
+            return med(v) if v else None
+        return f
+    places = {'outline': lambda r: r['outline'], 'size (fixed)': fixed['size'], 'size (others)': guess['fold and width'], 'tracked wrist': guess['tracked wrist'],
+              'mean of outline, size': lambda r: float(np.mean([x for x in (r['outline'], fixed['size'](r)) if x is not None] or [float('nan')])),
+              'middle of outline, size, tracked wrist': middle(lambda r: r['outline'], fixed['size'], lambda r: r['wrist'])}
+    print('\n7. which of two lines is the right one, by the place alone: every other line (wide or strip) at least 0.6 as dark as the right one and 4-25 mm off; wrong choices by hand')
+    for name, f in places.items():
+        n, bad, per, off = 0, 0, {}, []
+        for r in good:
+            c, u = f(r), U(r)
+            if c is None or c != c:
+                continue
+            off.append(c - u)
+            for what in ('strip', 'wide'):
+                own = [d for L, d, *_ in r[what] if abs(L - u) <= 4]
+                for L, d, *_ in r[what]:
+                    if own and 4 < abs(L - u) <= 25 and d >= 0.6 * max(own):
+                        n += 1
+                        if abs(L - c) < abs(u - c):
+                            bad += 1; per[r['hand'] if r['known'] else '-'] = per.get(r['hand'] if r['known'] else '-', 0) + 1
+        print(f'   {name:40s} place: mean {np.mean(off):+.1f} sd {np.std(off):.1f}, over 8 off {sum(abs(x) > 8 for x in off)} of {len(off)}; {n} pairs, wrong {bad}  {per}')
+    DARK = 0.0095
+    def two(r, place, need, gone=False, rival=0):
+        """(line, how) of a round: the vote's, or the bent line where the two differ by over 4 mm and it lies nearer to the place; without a vote the bent line at most `need` from the place"""
+        v, lines = now(r), [(L, d) for L, d, *_ in r['wide'] if not (gone and abs(L - U(r)) <= 4)]
+        if gone and v is not None and abs(v - U(r)) <= 4:
+            v = None
+        w = max(lines, key=lambda q: q[1]) if lines and not r['cover'] else None
+        if w is None or w[1] < DARK or any(abs(L - w[0]) > 4 and d > rival * w[1] for L, d in lines if rival):
+            return v, 'vote'
+        c = place(r)
+        if v is None:
+            return (w[0], 'bent') if c is not None and abs(w[0] - c) <= need else (None, 'none')
+        if abs(v - w[0]) <= 4 or c is None:
+            return v, 'vote'
+        return (w[0], 'bent instead') if abs(w[0] - c) < abs(v - c) else (v, 'vote kept')
+    print('\n8. the two searches together, each round alone')
+    for name, f in places.items():
+        for need in (4, 6, 8):
+            x = [(two(r, f, need), U(r), r) for r in one]
+            d = [a[0] - u for a, u, _ in x if a[0] is not None]
+            gone = [(two(r, f, need, True)[0], U(r)) for r in one]
+            print(f'   {name:40s} need {need}: none {len(x) - len(d)}  over 4 off {sum(abs(e) > 4 for e in d)}  bent instead {sum(a[1] == "bent instead" for a, *_ in x)}  vote kept against it {sum(a[1] == "vote kept" for a, *_ in x)}'
+                  f'  bent where the vote had none {sum(a[1] == "bent" for a, *_ in x)}   right line taken out: gives another in {sum(g is not None for g, _ in gone)}')
+    print('   without the place, the bent line whenever it is there:', sum(1 for r in one if (lambda w: w and w[1] >= DARK and now(r) is not None and abs(w[0] - now(r)) > 4)(max(r['wide'], key=lambda q: q[1]) if r['wide'] else None)), 'rounds differ')
+    print('\n9. against the tape (rounds of scans with a real length), by hand: rounds, mean, sd, largest; now and with the two searches (mean of outline and size, 6)')
+    for h in hands:
+        v = [r for r in one if r['hand'] == h and r['tape'] and r['extra'] is not None]
+        for name, f in (('now', now), ('two', lambda r: two(r, places['mean of outline, size'], 6)[0])):
+            e = [f(r) + r['extra'] - r['tape'] for r in v if f(r) is not None]
+            if e:
+                print(f'   {h:4s} {name}: {len(e):3d}  {np.mean(e):+5.1f}  {np.std(e):4.1f}  {max(e, key=abs):+5.1f}')
+    if short:
+        return
     def pick(r, what, place, sigma, least, gone=False):
         """the line with the best of darkness and place; gone: as if the right line were not there"""
         lines = [(L, d) for L, d, *_ in r[what] if d >= least and not (gone and abs(L - U(r)) <= 4)]
@@ -293,6 +353,7 @@ if __name__ == '__main__':
     ap.add_argument('what', choices=['dump', 'try'])
     ap.add_argument('scans', nargs='*')
     ap.add_argument('--engine', help='a git version instead of the working copy')
+    ap.add_argument('--short', action='store_true', help='try: without the long table of rules (5) and what comes after it')
     ap.add_argument('--jobs', type=int, default=min(8, max(1, (os.cpu_count() or 2) // 2)))
     a = ap.parse_args()
-    dump(a.scans, a.engine, a.jobs) if a.what == 'dump' else rules(a.engine)
+    dump(a.scans, a.engine, a.jobs) if a.what == 'dump' else rules(a.engine, a.short)

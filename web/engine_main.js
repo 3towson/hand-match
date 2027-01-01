@@ -113,7 +113,7 @@ async function scanFromFrames(man, file) {
     const withCard = chosen.filter(ch => ch.card);
     if (man.focal === 'guess' && withCard.length) focal = focalFromCards(withCard.map(ch => ch.card.corners), withCard[0].fr.K[2], withCard[0].fr.K[3]);
   }
-  // the hand stayed where it was (Hand Match Dev from version 29.2): see summarize and GROUND. ?both: the same for older scans, for the tools
+  // the hand stayed where it was (Hand Match Dev from version 29.2): see summarize. ?both: the same for older scans, for the tools
   const both = man.lifting === false || new URLSearchParams(location.search).has('both'), level = new URLSearchParams(location.search).get('level');
   const upOf = p => p && [p[1], -p[5], -p[9]];                  // ARKit's world stands upright: its y in the picture's axes (x right, y down, z away)
   // pass 2: measure
@@ -197,7 +197,7 @@ async function scanFromFrames(man, file) {
   lastText = METRICS.map(([k, label]) => `${k}\t${label}\t${sum[k] ? sum[k].median.toFixed(1) : ''}`).join('\n') + `\nversion\t${VERSION}`;
   window.__result = {version: VERSION, source: byCard ? 'card' : 'scan', summary: sum, shape, frames: results.length, total: N, dist, rejects, up, focal, warnings: warn,
     rounds: perRound && perRound.map(p => ({round: p.round, hand_length: p.sum.hand_length && +p.sum.hand_length.median.toFixed(1), hand_width: p.sum.hand_width && +p.sum.hand_width.median.toFixed(1)})),
-    per: results.map(r => ({k: r.k, round: roundOf(r.k), beside: r.m._beside, raised: r.m._raised, ahead: r.m._ahead, slope: r.m._slope, d: +r.dist.toFixed(1), tilt: +r.tilt.toFixed(1), W: r.m.hand_width && +r.m.hand_width.toFixed(1), Wraw: r.m._hw_raw && +r.m._hw_raw.toFixed(1), sp: r.m._spread && +r.m._spread.toFixed(1),
+    per: results.map(r => ({k: r.k, round: roundOf(r.k), slope: r.m._slope, d: +r.dist.toFixed(1), tilt: +r.tilt.toFixed(1), W: r.m.hand_width && +r.m.hand_width.toFixed(1), Wraw: r.m._hw_raw && +r.m._hw_raw.toFixed(1), sp: r.m._spread && +r.m._spread.toFixed(1),
       len: (r.lines.find(l => /^Len/.test(l[2])) || []).slice(0, 2).map(p => p.map(v => +v.toFixed(1))),     // crease (or wrist) point, fingertip (px)
       L: r.m.hand_length && +r.m.hand_length.toFixed(1), C: r.m._hl_crease && +r.m._hl_crease.toFixed(1), off: r.m._crease_off,
       card: r.card && {d: +r.card.d.toFixed(1), tilt: +r.card.tilt.toFixed(1), rms: +r.card.rms.toFixed(2), corners: r.card.corners.map(p => p.map(v => +v.toFixed(2)))}, cands: (r.m._crease_cands || []).map(c => [+c.L.toFixed(1), +c.rel.toFixed(2), c.off]), hp: r.m.palm_thickness && +r.m.palm_thickness.toFixed(1)}))};

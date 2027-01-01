@@ -122,10 +122,6 @@ const SIM = (() => {
         } else {
           const shade = clear < 40 ? 1 - p.shadow * Math.exp(-Math.max(0, clear) / 5) : 1, gr = 1 + 0.05 * Math.sin((C[0] + dx * s0) * 2.1) * Math.sin((C[1] + dy * s0) * 1.9);
           r = tr * shade * gr; g = tg * shade * gr; bl = tb * shade * gr;
-          const X = C[0] + dx * s0, Y = C[1] + dy * s0, on = p.slab, ahead = p.block;
-          // slab: the hand lies on something `up` mm thick from x[0] to x[1] and y[0] to y[1], the table with its own colour lies lower; block: a thing `up` mm high from y on, before the fingers
-          if (on && (X < on.x[0] || X > on.x[1] || Y < on.y[0] || Y > on.y[1])) { Z = (-on.up - C[2]) / dz; [r, g, bl] = on.table.map(v => v * gr); }
-          if (ahead && Y > ahead.y) { const q = (ahead.up - C[2]) / dz; if (C[1] + dy * q > ahead.y) { Z = q; [r, g, bl] = ahead.colour; } }
         }
         rgb[o * 3] = r; rgb[o * 3 + 1] = g; rgb[o * 3 + 2] = bl; zmap[o] = Z;
       }

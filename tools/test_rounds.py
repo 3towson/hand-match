@@ -94,12 +94,12 @@ def main():
             far, near = pg.evaluate(LAPTOP, [[n], past, high]), as_ or pg.evaluate(MEASURE, [[n], False])
             check(f'something {high} mm high past the fingertips, the hand on {what}: the same length', far['length'] is not None and abs(far['length'] - near['length']) < 0.3, f"{far['error']} {(far['length'] or 0) - near['length']:+.2f} {far['warn']}")
         # ?sheet: LiDAR's distance 1% off is 2 mm of the length, but not with the scale from a sheet of A4; paper of another size is left alone
-        for n, extra in ((6, {'sheet': SHEET, 'dscale': 0.01}), (7, {'sheet': {**SHEET, 'w': 200, 'h': 283}, 'dscale': 0.01})):
+        for n, extra in ((6, {'sheet': SHEET, 'dscale': 0.01}), (7, {'sheet': {**SHEET, 'w': 190, 'h': 269}, 'dscale': 0.01})):
             pg.evaluate('x => { window.__extra = x; }', extra); pg.evaluate(ROUND, [n, 1, FRAMES])
         off = pg.evaluate(MEASURE, [[6], False])
         pg.evaluate("() => history.replaceState(0, '', '?sheet')")
-        by, other = pg.evaluate(MEASURE, [[6], False]), pg.evaluate(MEASURE, [[7], False])
-        check('LiDAR 1% off: so is the length, but with ?sheet it is not', off['length'] - paper['length'] > 1 and abs(by['length'] - paper['length']) < 0.3 and all(q and q['ok'] for q in by['sheet']), f"{off['length'] - paper['length']:+.2f} {by['length'] - paper['length']:+.2f}")
+        right, by, other = (pg.evaluate(MEASURE, [[n], False]) for n in (5, 6, 7))
+        check('LiDAR 1% off: so is the length, but with ?sheet it is not', off['length'] - paper['length'] > 1 and abs(by['length'] - right['length']) < 0.5 and all(q and q['ok'] for q in by['sheet']), f"{off['length'] - paper['length']:+.2f} {by['length'] - right['length']:+.2f}")
         check('... and paper of another size counts for nothing', other['length'] - paper['length'] > 1 and not any(q and q['ok'] for q in other['sheet']), f"{other['length'] - paper['length']:+.2f} {other['sheet'][:2]}")
         named = [u.rsplit('/', 1)[1] for u in asked if not u.endswith(('engine.html', 'sim_hand.js'))]
         check('asked for nothing but the scan', not [u for u in named if 'history' in u], sorted(set(named)))

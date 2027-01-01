@@ -15,8 +15,8 @@ APP = '''window.sent = []; window.webkit = {messageHandlers: {hm: {postMessage: 
 FRAMES = 6                                  # a round; fewer and the engine leaves the round out
 # one round of the hand, its size times `size`: pictures and depth kept in memory as the app saves them
 # lean: the phone over one side of the hand, 'thumb' or 'little' (the frames the app takes after the rounds, for the thickness of the fingers)
-ROUND = '''async ([round, size, frames, lean]) => { const all = window.__taken ||= {frames: [], files: {}}, base = {crease2: 0, curl: 3, dscale: 0}, c = SIM.cases(1, base, 0)[0];
-  const h = SIM.build({...c, s: c.s * size, crease: 0.25}), R = SIM.rng(c.seed + round);
+ROUND = '''async ([round, size, frames, lean, more]) => { const all = window.__taken ||= {frames: [], files: {}}, base = {crease2: 0, curl: 3, dscale: 0}, c = SIM.cases(1, base, 0)[0];
+  const h = SIM.build({...c, s: c.s * size, crease: 0.25, ...(more || {})}), R = SIM.rng(c.seed + round);
   for (let k = 0; k < frames; k++) {
     const t = R.r(36, 50) * Math.PI / 180, to = lean === 'thumb' ? -1 : 1, D = R.r(340, 400), cam = lean ? {x: -to * Math.sin(t) * D, y: 110 + R.r(-30, 30), h: Math.cos(t) * D, tilt: t * 180 / Math.PI, dir: to > 0 ? 0 : 180, roll: R.r(-8, 8)} : SIM.camera(R);
     const f = SIM.render(h, cam, R), n = `${round}-${k}`, cv = document.createElement('canvas'); cv.width = f.W; cv.height = f.H; cv.getContext('2d').putImageData(new ImageData(f.img, f.W, f.H), 0, 0);
@@ -62,6 +62,15 @@ def main():
         check('a scan of version 32, with the phone leaning to both sides after the rounds: length and width as without', lean['error'] is None and abs(lean['length'] - good['length']) < 0.02 and abs(lean['width'] - good['width']) < 0.02, f"{lean['error']} {(lean['length'] or 0) - good['length']:+.3f} {(lean['width'] or 0) - good['width']:+.3f}")
         check('... and the fingers too: those pictures are left out', lean['thick'] == good['thick'] and lean['lean'] is None, f"{lean['lean']}")
         check('the circumference from two hands where the hand was not lifted, from one where it was (Hand Match)', all(0.97 < good['thick'][f + '_circ'] / lifted['thick'][f + '_circ'] < 0.982 for f in ('index', 'middle', 'ring', 'little')) and 'index_thickness2' not in lifted['thick'], f"{[round(good['thick'][f + '_circ'] / lifted['thick'][f + '_circ'], 3) for f in ('index', 'middle', 'ring', 'little')]}")
+        # a tablet 12 mm thick under the hand, its rim 3-6 cm from the fingers, and a closed laptop 16 mm high right in front of the middle fingertip
+        slab, block = {'x': [-105, 125], 'y': [-45, 225], 'up': 12, 'table': [196, 170, 140]}, {'y': good['length'] - 4, 'up': 16, 'colour': [120, 122, 126]}
+        for n in (7, 8):
+            pg.evaluate(ROUND, [n, 1, FRAMES, None, {'slab': slab}])
+            pg.evaluate(ROUND, [n + 2, 1, FRAMES, None, {'block': block}])
+        tablet, old = pg.evaluate(MEASURE, [[7, 8], False]), pg.evaluate(MEASURE, [[7, 8], None])
+        check('on a tablet: the hand lies on the tablet, not on the table', tablet['error'] is None and abs(tablet['length'] - good['length']) < 1 and abs(tablet['width'] - good['width']) < 1, f"{(tablet['length'] or 0) - good['length']:+.2f} {(tablet['width'] or 0) - good['width']:+.2f} mm, {tablet['warn']}; as Hand Match has it {(old['length'] or 0) - good['length']:+.2f} {(old['width'] or 0) - good['width']:+.2f}")
+        touch = pg.evaluate(MEASURE, [[9, 10], False])
+        check('something at the fingertip: said', any('ปลายนิ้วกลาง' in w for w in touch['warn'] or []), f"{(touch['length'] or 0) - good['length']:+.2f} mm, {touch['error']} {touch['warn']}")
         other = [u.rsplit('/', 1)[1] for u in asked if not u.endswith(('engine.html', 'sim_hand.js'))]
         check('asked for nothing but the scan', not [u for u in other if 'history' in u], sorted(set(other)))
         check('no error on the page', not errors, errors)

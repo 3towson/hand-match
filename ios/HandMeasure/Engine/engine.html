@@ -1311,7 +1311,7 @@ AR.Detector.prototype.rotate2 = function (src, rotation) {
 // The version the owner sees in the app and next to every result, and the only place it is set (tools/make_engine.py
 // copies it into the app). The first number goes up when measured values change, the second when only the rest of the
 // app does. Every app file handed out gets a new one and a row in docs/VERSIONS-TH.md, with its errors on real scans.
-const VERSION = '33';
+const VERSION = '34';
 const $ = id => document.getElementById(id);
 const statusEl = $('status'), progEl = $('prog');
 const say = (t, p) => { statusEl.textContent = t; if (p != null) progEl.style.width = Math.round(p * 100) + '%'; };
@@ -1566,6 +1566,10 @@ function fleshEnd(at, ext, hm, labAt, K, pl) {
   }
   return best;
 }
+// A hand on a tablet, a book or a closed laptop: the plane with the most points is the desk beside it, 8-16 mm lower, so the palm came out that much too thick and the hand 2-10 mm too
+// long (2026-12-28, 2027-01-01). So the ground right beside the fingers (`close` times the hand's knuckle distance from them) is looked at on its own: where it lies over `up` mm above that
+// plane, is flat itself (`ratio` of its points within 4 mm of one plane) and level with it (`turn`, degrees), it is what the hand lies on.
+const GROUND = {close: 0.6, points: 60, up: 4, most: 60, ratio: 0.6, turn: 6};
 // Without LiDAR (depth null), opt.plane gives the table plane instead (the back of the hand, from a card on the palm:
 // web/card.js) and opt.exclude the card's outline, which is neither hand nor background; heights above the table are
 // then the anatomical constants below, and there is no palm thickness.
@@ -1590,7 +1594,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
   // on the fingers' side of the wrist: the forearm on the other side is raised, and without LiDAR its skin would be
   // taken for a colour of the table
   const beyondWrist = q => (q[0] - lm[0][0]) * axisU[0] + (q[1] - lm[0][1]) * axisU[1] >= 0.1 * span;
-  const near = [], far = [];
+  const near = [], far = [], close = [];
   if (hasDepth) for (let i = 0; i < dh; i += 2) for (let j = 0; j < dw; j += 2) {
     const Z = depth.data[i * dw + j];
     if (Z < 100 || Z > 1500 || (conf && conf.data[i * dw + j] < 2)) continue;
@@ -1600,9 +1604,16 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     if (inPoly(q, palmPoly0)) continue;
     let dmin = 1e9; for (const f of fingerPts) dmin = Math.min(dmin, Math.hypot(u - f[0], v - f[1]));
     if (dmin > 0.3 * span && dmin < 1.3 * span) near.push(P3(i, j));
+    if (dmin > 0.3 * span && dmin < GROUND.close * span) close.push(near[near.length - 1]);
   }
-  const pl = hasDepth ? fitPlane(near.length >= 120 ? near : far) : opt.plane;
+  let pl = hasDepth ? fitPlane(near.length >= 120 ? near : far) : opt.plane, beside = null, raised = null;
   if (!pl) return {reject: 'หาพื้นโต๊ะไม่เจอ'};
+  // both (Hand Match Dev): the hand lies on something that stands on the table, see GROUND
+  if (hasDepth && opt && opt.both && close.length >= GROUND.points) {
+    beside = median(close.map(p => dot(pl.n, p) + pl.d));
+    const own = beside > GROUND.up && beside < GROUND.most ? fitPlane(close) : null;
+    if (own && own.ratio >= GROUND.ratio && dot(own.n, pl.n) > Math.cos(GROUND.turn * Math.PI / 180)) { pl = own; raised = beside; }
+  }
   const tilt = Math.acos(Math.abs(pl.n[2])) * 180 / Math.PI;
   const lean = !!(opt && opt.lean);                            // a picture from the side on purpose, for the fingers' thickness (web/lean.js)
   if (tilt > (lean ? 62 : 35)) return {reject: 'กล้องเอียงเกินไป'};
@@ -2046,6 +2057,11 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
         lines.push([cr.e1, cr.e2, 'รอยพับ']);
       }
     }
+    if (opt && opt.both && hasDepth) {                         // how high it is 7-15 mm in front of the middle finger: something the fingertip touches (warnings)
+      const u = unit2(v2(lm[9], midTip)), mm = dist3(to3d(lm[9], FH.middle, K, pl), Bp) / len2(v2(lm[9], midTip)), at = [];
+      for (let a = 7; a <= 15; a += 1) for (let q = -4; q <= 4; q += 2) at.push([midTip[0] + (u[0] * a - u[1] * q) / mm, midTip[1] + (u[1] * a + u[0] * q) / mm]);
+      m._ahead = hSample(at, 50);
+    }
     if (!up || m._hl_crease) lines.push([start, midTip, 'Len ' + (m._hl_crease || m.hand_length).toFixed(1)]);
   }
   const dv = v2(lm[17], lm[5]);
@@ -2065,6 +2081,8 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     m.hand_width = w;
     lines.push([e1, e2, 'W ' + w.toFixed(1)]);
   } else m.hand_width = null;
+  if (beside != null) m._beside = beside;                       // the ground beside the fingers above the largest plane, and the same where the hand was taken to lie on it
+  if (raised != null) m._raised = raised;
   return {m, gap: colourGap(skins, tables), lines, raw, K, plane: pl, height, mask, roi: {X0, Y0, s, mw, mh}, dist: pl.d, tilt};
 }
 
@@ -2253,10 +2271,22 @@ function outlineCrease(frames) {                                  // frames: [[m
 // middle of the three, so that one of them may be far off. On 254 rounds of those hands (tools/crease_lab.py try): sd 1.5 mm, none over 8 off; of 89 pairs of the crease and another
 // line at least 0.6 as dark it is nearer to the crease in all (the outline alone in 85, the size alone in 88, the tracked wrist alone in 83).
 const CREASE_BY_SIZE = 2.232;
-function creasePlace(frames, fold, width) {                       // frames: the measured values (m) of each
+function creaseGuesses(frames, fold, width) {                     // frames: the measured values (m) of each
   const sides = frames.map(m => m._crease_sides).filter(Boolean), wrist = frames.map(m => m.hand_length).filter(x => x > 0);
-  const v = [sides.length ? outlineCrease(sides) : null, fold > 0 && width > 0 ? CREASE_BY_SIZE * Math.sqrt(fold * width) : null, wrist.length ? median(wrist) : null].filter(x => x != null);
-  return v.length ? median(v) : null;
+  return {outline: sides.length ? outlineCrease(sides) : null, size: fold > 0 && width > 0 ? CREASE_BY_SIZE * Math.sqrt(fold * width) : null, wrist: wrist.length ? median(wrist) : null};
+}
+const middleGuess = g => { const v = [g.outline, g.size, g.wrist].filter(x => x != null); return v.length ? median(v) : null; };
+const creasePlace = (frames, fold, width) => middleGuess(creaseGuesses(frames, fold, width));
+// The first crease can be fainter than the second (2027-01-01, worn wood, light from the side: clear at the little finger's side, lost in the middle where the skin bulges, 0.65 as dark
+// over the wrist): then the strip and the darkest line both take the second, 8 mm farther up the arm, and no check between the two notices. So where two guesses that have nothing to
+// do with each other, the outline of the arm and the size of the hand, say the same place (`agree`, mm), a line over the whole wrist at least `share` as dark as the darkest
+// and within `reach` of the middle of the two counts instead of one that lies `nearer` mm farther from it. On 335 rounds of 129 scans the two agree in 238; 5 rounds changed, all
+// of the two scans that had the second line, and every one came within 1 mm of that hand's usual line. Two people only, and the rule was made after seeing those scans.
+const FIRST = {agree: 3, share: 0.5, reach: 4, nearer: 3};
+function firstCrease(line, g, now) {                              // line: darkestLine's answer; g: creaseGuesses; now: the line that counts so far, or null -> mm from the fingertip or null
+  if (!line || g.outline == null || g.size == null || Math.abs(g.outline - g.size) > FIRST.agree) return null;
+  const c = (g.outline + g.size) / 2, off = L => Math.abs(L - c), near = line.lines.filter(p => p.d >= FIRST.share * line.d && off(p.L) <= FIRST.reach).sort((a, b) => off(a.L) - off(b.L))[0];
+  return near && (now == null || off(now) - off(near.L) >= FIRST.nearer) ? near.L : null;
 }
 // How far the last fold at a finger's base is from the fingertip (FOLD), from the pictures of one placement together: the skin round the base (alongFinger's fold) lined up by the
 // distance from the tip and averaged, as averagedCrease does for the wrist. {median, p25, p75, n, slant} or null; the range and n are the single pictures that show it at that place.
@@ -2290,7 +2320,8 @@ function baseFold(skins, of, f) {
 // round can outvote it. Where the two differ by over 4 mm, the one nearer to where the rest of the hand says the crease is (creasePlace) counts; where the strip has none, the dark line
 // is offered if it lies within BENT.near of that place. 260 rounds of 103 older scans, each taken by itself: 3 rounds 10-19 mm off and 3 without a line -> none of either, all others
 // as before. The numbers in it come from the same scans, so that is its best case.
-function summarize(results, up, both) {
+// guesses: the scan's own creaseGuesses, the middle of its rounds, instead of this round's (summarizeRounds).
+function summarize(results, up, both, guesses) {
   const out = {};
   // Hand length and hand width, the two values that matter most, come only from frames looking nearly straight down
   // when there are 5 or more: on the owner's scans, frames tilted over 20° gave a crease length about 2.6 mm shorter
@@ -2329,7 +2360,8 @@ function summarize(results, up, both) {
   let bent = null;
   if (both && up) {
     const ms = lwFrames.map(r => r.m), line = darkestLine(ms), strip = out.hand_length && out.hand_length.median;
-    const place = line && creasePlace(ms, out.middle_fold && out.middle_fold.median, out.hand_width && out.hand_width.median);
+    const own = creaseGuesses(ms, out.middle_fold && out.middle_fold.median, out.hand_width && out.hand_width.median), g = guesses || own, place = line && middleGuess(g);
+    out._guesses = own;
     if (line && place != null) {
       if (strip == null) bent = Math.abs(line.L - place) <= BENT.near ? line.L : null;
       else if (Math.abs(line.L - strip) > 4) {
@@ -2338,6 +2370,9 @@ function summarize(results, up, both) {
         if (better) { out.hand_length = {median: line.L, p25: line.L, p75: line.L, n: lwFrames.length}; out._crease.averaged = true; }
       }
     }
+    const now = out.hand_length ? out.hand_length.median : bent, first = firstCrease(line, g, now);
+    if (first != null && !out.hand_length) bent = first;
+    else if (first != null) { out._crease.other = now; out.hand_length = {median: first, p25: first, p75: first, n: lwFrames.length}; out._crease.averaged = true; }
   } else if (!out.hand_length) bent = bentCrease(lwFrames.map(r => r.m));
   const tape = L => {                                          // the frames were compared along the table; the result is the tape's
     const extra = lwFrames.map(r => r.m._skin_extra && r.m._skin_extra(L.median)).filter(x => x > 0), e = (extra.length >= 3 ? median(extra) : SKIN_EXTRA) + TAPE_EXTRA;
@@ -2369,6 +2404,14 @@ function summarize(results, up, both) {
     out[f + '_circ'] = {median: ci(w.median), p25: ci(w.p25), p75: ci(w.p75), n: w.n};
   }
   return out;
+}
+// The rounds of a scan, each on its own. Without a lift (both) the hand lies the same in all of them, so where the crease should be is the middle of what the rounds say: one round of
+// three can have its outline wrong (44 mm in one of 2027-01-01).
+function summarizeRounds(rounds, up, both) {
+  const sums = rounds.map(r => summarize(r, up, both));
+  if (!both || sums.length < 2 || !sums.some(s => s._guesses)) return sums;
+  const mid = k => { const v = sums.map(s => s._guesses && s._guesses[k]).filter(x => x != null); return v.length ? median(v) : null; }, g = {outline: mid('outline'), size: mid('size'), wrist: mid('wrist')};
+  return rounds.map(r => summarize(r, up, both, g));
 }
 // A scan made of several placements (the app's rounds: the hand lifted and put down again in between): each round is
 // summarized on its own, and every value is the mean of the rounds, leaving out a round more than 2 mm (or 2%) off the
@@ -2415,13 +2458,14 @@ function combineRounds(sums) {
   out._thumb_base = thumbs.length ? median(thumbs) : null;
   return out;
 }
+const AHEAD = 6;                                               // mm above the ground in front of the middle fingertip (_ahead): something lies there
 // What the owner of the scan should know before trusting it, the most important first: [text]. frames: the measured frames used; rounds: the
 // summaries of the rounds (or null). Everything comes from the scan itself, nothing from the person's other scans (the owner, 2027-01-01; versions 21 to 29.2
 // compared length, width and palm thickness with them).
 // The limits come from the 93 real scans of two hands (2026-12-27): a base width over the median of the four fingers lay in ODD_SHARE on all
 // but three scans, whose widths were wrong by 5 mm and more, and the rounds of a lifted scan differed by 1.9 mm at most.
 const ODD_SHARE = {index: [0.88, 1.18], middle: [0.88, 1.18], ring: [0.88, 1.18], little: [0.7, 1.05]}, ROUNDS_APART = 3;
-function warnings(sum, frames, rounds) {
+function warnings(sum, frames, rounds, both) {
   const out = [], up = !sum._down, mm = x => x.toFixed(1);
   if (up && !sum.hand_length) out.push(sum._cover != null && sum._cover < 25
     ? 'ไม่ได้ความยาวมือ เพราะแขนเสื้อ นาฬิกา หรือสายรัดอยู่ชิดหรือบังรอยพับข้อมือ · ถอดหรือถลกขึ้นไปอย่างน้อย 5 ซม. จากรอยพับ แล้วสแกนใหม่'
@@ -2429,6 +2473,9 @@ function warnings(sum, frames, rounds) {
     : 'ไม่ได้ความยาวมือ เพราะเห็นรอยพับข้อมือไม่ชัด · ให้ข้อมือตรงและอยู่ในภาพ เพิ่มแสงหรือเปิดไฟฉาย แล้วสแกนใหม่');
   if (sum.hand_length && sum._crease && sum._crease.other) out.push('เห็นเส้นที่ข้อมือ 2 เส้น แอปใช้เส้นที่เข้ากับรูปมือมากกว่า · ดูในภาพว่าเส้นสีเหลืองทับรอยพับแรกของข้อมือ ถ้าไม่ใช่ให้สแกนใหม่');
   if (sum.hand_length && sum._crease && sum._crease.bent) out.push('รอยพับข้อมือจาง ความยาวมือครั้งนี้ใช้รอยที่เห็นแค่ลาง ๆ อาจคลาดได้ 2–3 มม. · สแกนใหม่อีกครั้งจะแน่ใจกว่า');
+  if (both && sum.hand_length && (rounds || []).length > 1 && rounds.filter(r => r.hand_length).length === 1) out.push(`เห็นรอยพับข้อมือแค่รอบเดียวจาก ${rounds.length} รอบ ความยาวมือครั้งนี้จึงไม่มีรอบอื่นยืนยัน · เพิ่มแสง แล้วสแกนใหม่จะแน่ใจกว่า`);
+  const ahead = frames.map(r => r.m._ahead).filter(x => x != null);
+  if (both && sum.hand_length && ahead.length >= frames.length / 2 && median(ahead) > AHEAD) out.push('มีของอยู่ชิดปลายนิ้วกลาง ความยาวมืออาจสั้นกว่าจริงหลายมิลลิเมตร · ขยับมือให้ปลายนิ้วห่างจากของอื่นอย่างน้อย 3 ซม. แล้วสแกนใหม่');
   if (!sum.hand_width) out.push('ไม่ได้ความกว้างมือ · กางนิ้วออกเล็กน้อย ให้นิ้วโป้งห่างจากฝ่ามือ แล้วสแกนใหม่');
   else if (sum.hand_width.few) out.push(`ความกว้างมือมาจากแค่ ${sum.hand_width.n} จาก ${sum.hand_width.few} เฟรม · กางนิ้วออกเล็กน้อย แล้วสแกนใหม่จะแน่ใจกว่า`);
   const gaps = frames.map(r => r.gap).filter(x => x != null);
@@ -4280,6 +4327,8 @@ async function scanFromFrames(man, file) {
     const withCard = chosen.filter(ch => ch.card);
     if (man.focal === 'guess' && withCard.length) focal = focalFromCards(withCard.map(ch => ch.card.corners), withCard[0].fr.K[2], withCard[0].fr.K[3]);
   }
+  // the hand stayed where it was (Hand Match Dev from version 29.2): see summarize and GROUND. ?both: the same for older scans, for the tools
+  const both = man.lifting === false || new URLSearchParams(location.search).has('both');
   // pass 2: measure
   const results = [];
   for (let c = 0; c < chosen.length; c++) {
@@ -4293,7 +4342,7 @@ async function scanFromFrames(man, file) {
       const depth = {w: dw, h: dh, data};
       const conf = fr.conf ? {w: dw, h: dh, data: new Uint8Array(await bin(fr.conf))} : null;
       const img = g.getImageData(0, 0, W, H).data;
-      r = measureFrame(img, W, H, depth, conf, fr.K, ch.lm, up);
+      r = measureFrame(img, W, H, depth, conf, fr.K, ch.lm, up, {both});
     } else {
       if (!ch.card) { bump('ไม่เจอบัตร'); continue; }
       const K = focal ? [focal.f, focal.f, fr.K[2], fr.K[3]] : fr.K, cp = cardPose(ch.card.corners, K);
@@ -4318,9 +4367,7 @@ async function scanFromFrames(man, file) {
   const inRound = n => results.filter(r => roundOf(r.k) === n).length;
   let roundNos = [...new Set(results.map(r => roundOf(r.k)))].sort((a, b) => a - b);
   if (roundNos.some(n => inRound(n) >= 6)) roundNos = roundNos.filter(n => inRound(n) >= 6);
-  // the hand stayed where it was (Hand Match Dev from version 29.2): see summarize. ?both: the same for older scans, for the tools
-  const both = man.lifting === false || new URLSearchParams(location.search).has('both');
-  const perRound = roundNos.length > 1 ? roundNos.map(n => ({round: n, sum: summarize(results.filter(r => roundOf(r.k) === n), up, both)})) : null;
+  const perRound = roundNos.length > 1 ? summarizeRounds(roundNos.map(n => results.filter(r => roundOf(r.k) === n)), up, both).map((sum, i) => ({round: roundNos[i], sum})) : null;
   const usedFrames = results.filter(r => roundNos.includes(roundOf(r.k)));
   const sum = perRound ? combineRounds(perRound.map(p => p.sum)) : summarize(usedFrames, up, both), shape = fingerShape(usedFrames, sum);
   // the same person's side recording, kept by the app: measured finger thickness instead of the estimate
@@ -4356,14 +4403,14 @@ async function scanFromFrames(man, file) {
     (byCard ? ` · สเกลจากบัตร (เจอบัตรใน ${cardsSeen}/${chosen.length} เฟรม, ทางยาวโฟกัส ${focal ? Math.round(focal.f) + ' px จากบัตร ' + focal.n + ' เฟรม' : 'ใช้ค่าประมาณ ' + Math.round(results[0].K[0]) + ' px'})` : '') + (Object.keys(rejects).length ? ' · ตัดทิ้ง: ' + Object.entries(rejects).map(([a, b]) => a + ' ' + b).join(', ') : '') +
     (up ? (sum._crease.used ? ` · ความยาวมือวัดจากรอยพับข้อมือ (เจอใน ${sum._crease.found}/${sum._crease.of} เฟรม${sum._crease.averaged ? ' ไม่ชัดพอ จึงหาจากภาพเฉลี่ยของทุกเฟรม' : ''})${sum.hand_length ? ` ตามผิวมือแบบสายวัด ถ้าวัดแนวราบแบบไม้บรรทัดจะได้ ${sum._hl_flat.toFixed(1)} มม.` : ''}` : ` · หารอยพับข้อมือไม่เจอพอ (${sum._crease.found}/${sum._crease.of} เฟรม) จึงไม่แสดงความยาวมือ`) : '') +
     (perRound ? ` · ${allIn ? 'ค่าเฉลี่ยจาก' : 'ค่าจาก'} ${perRound.length} รอบ: ความยาวมือ ${perRound.map(p => mm(p.sum.hand_length)).join(' / ')} มม.${took('hand_length')}, ความกว้างมือ ${perRound.map(p => mm(p.sum.hand_width)).join(' / ')} มม.${took('hand_width')}` : '');
-  const warn = warnings(sum, usedFrames, perRound && perRound.map(p => p.sum));
+  const warn = warnings(sum, usedFrames, perRound && perRound.map(p => p.sum), both);
   showWarnings([...warn, ...foldWarnings(sum)]);
   const nails = Object.keys(FINGERS).map(f => [f, median(usedFrames.map(r => r.m._nail && r.m._nail[f]).filter(x => x != null))]).filter(([, x]) => x >= NAIL_MIN);
   if (nails.length) $('meta').textContent += ` · เล็บยาว (${nails.map(([f, x]) => `${TH[f]} ${x.toFixed(0)} มม.`).join(', ')}): วัดถึงปลายเนื้อนิ้ว ไม่นับเล็บ`;
   lastText = METRICS.map(([k, label]) => `${k}\t${label}\t${sum[k] ? sum[k].median.toFixed(1) : ''}`).join('\n') + `\nversion\t${VERSION}`;
   window.__result = {version: VERSION, source: byCard ? 'card' : 'scan', summary: sum, shape, frames: results.length, total: N, dist, rejects, up, focal, warnings: warn,
     rounds: perRound && perRound.map(p => ({round: p.round, hand_length: p.sum.hand_length && +p.sum.hand_length.median.toFixed(1), hand_width: p.sum.hand_width && +p.sum.hand_width.median.toFixed(1)})),
-    per: results.map(r => ({k: r.k, round: roundOf(r.k), d: +r.dist.toFixed(1), tilt: +r.tilt.toFixed(1), W: r.m.hand_width && +r.m.hand_width.toFixed(1), Wraw: r.m._hw_raw && +r.m._hw_raw.toFixed(1), sp: r.m._spread && +r.m._spread.toFixed(1),
+    per: results.map(r => ({k: r.k, round: roundOf(r.k), beside: r.m._beside, raised: r.m._raised, ahead: r.m._ahead, d: +r.dist.toFixed(1), tilt: +r.tilt.toFixed(1), W: r.m.hand_width && +r.m.hand_width.toFixed(1), Wraw: r.m._hw_raw && +r.m._hw_raw.toFixed(1), sp: r.m._spread && +r.m._spread.toFixed(1),
       len: (r.lines.find(l => /^Len/.test(l[2])) || []).slice(0, 2).map(p => p.map(v => +v.toFixed(1))),     // crease (or wrist) point, fingertip (px)
       L: r.m.hand_length && +r.m.hand_length.toFixed(1), C: r.m._hl_crease && +r.m._hl_crease.toFixed(1), off: r.m._crease_off,
       card: r.card && {d: +r.card.d.toFixed(1), tilt: +r.card.tilt.toFixed(1), rms: +r.card.rms.toFixed(2), corners: r.card.corners.map(p => p.map(v => +v.toFixed(2)))}, cands: (r.m._crease_cands || []).map(c => [+c.L.toFixed(1), +c.rel.toFixed(2), c.off]), hp: r.m.palm_thickness && +r.m.palm_thickness.toFixed(1)}))};

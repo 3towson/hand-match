@@ -333,8 +333,10 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
   for (const i of [5, 9, 13, 17, 1]) segs.push([lm[0], lm[i]]);
   const distSeg = (p) => { let m = 1e9; for (const [a, b] of segs) { const ab = v2(a, b), ap = v2(a, p), t = Math.max(0, Math.min(1, (ab[0] * ap[0] + ab[1] * ap[1]) / ((ab[0] ** 2 + ab[1] ** 2) || 1))); m = Math.min(m, Math.hypot(ap[0] - ab[0] * t, ap[1] - ab[1] * t)); } return m; };
   const skin = [], bg = [];
-  for (let k = 0; k < 4000; k++) {
-    const x = (Math.random() * mw) | 0, y = (Math.random() * mh) | 0, X = X0 + (x + 0.5) / s, Y = Y0 + (y + 0.5) / s, d = distSeg([X, Y]), c = lab.subarray((y * mw + x) * 3, (y * mw + x) * 3 + 3);
+  // On paper the samples lie evenly over the picture (the R2 sequence), three times as many and always the same ones: with samples at random the same photo of a hand in the shade was up to several mm narrower in some runs
+  // and now and then lost its arm (2027-01-01). The frames of a LiDAR scan are many and keep the old way, whose numbers are known.
+  for (let k = 0, n = onPaper ? 12000 : 4000; k < n; k++) {
+    const x = ((onPaper ? (0.5 + k * 0.7548776662) % 1 : Math.random()) * mw) | 0, y = ((onPaper ? (0.5 + k * 0.5698402910) % 1 : Math.random()) * mh) | 0, X = X0 + (x + 0.5) / s, Y = Y0 + (y + 0.5) / s, d = distSeg([X, Y]), c = lab.subarray((y * mw + x) * 3, (y * mw + x) * 3 + 3);
     if (ex && inPoly([X, Y], ex)) continue;
     if (d < 0.18 * fw) skin.push([...c]); else if (d > 1.3 * fw && hAt(X, Y) < 1.5 && beyondWrist([X, Y])) bg.push([...c]);
   }

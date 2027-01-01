@@ -6,7 +6,7 @@
 ติดตั้งคู่กันได้ ข้อมูลไม่ปนกัน ใช้ตัวสแกนกับสูตรวัดชุดเดียวกัน GitHub สร้างให้สองไฟล์: `HandMatch.ipa` และ `HandMeasure.ipa` (Hand Match Dev)
 ข้างล่างนี้คือรายละเอียดของส่วนวัดมือ
 
-แอป iPhone สำหรับวัดขนาดมือด้วยกล้องและ LiDAR (iPhone รุ่น Pro) เครื่องที่ไม่มี LiDAR ตั้งแต่ iPhone XR ขึ้นไปใช้กระดาษ A4 เปล่าวางใต้มือแทน (iOS 17 ขึ้นไป)
+แอป iPhone สำหรับวัดขนาดมือด้วยกล้องและ LiDAR (ต้องเป็น iPhone รุ่น Pro ที่มี LiDAR)
 
 - `HandMeasure/` โค้ด Swift (SwiftUI + ARKit + Vision)
 - `HandMeasure/Engine/engine.html` ส่วนคำนวณ ใช้โค้ดชุดเดียวกับหน้าเว็บ LiDAR ทำงานในเครื่อง ไม่ส่งภาพออกไปไหน

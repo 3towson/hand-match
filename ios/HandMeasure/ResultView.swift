@@ -301,10 +301,10 @@ struct ResultView: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-            } else if Paper.mode || hasThickness || person.isEmpty {          // finger thickness needs LiDAR
+            } else if hasThickness || person.isEmpty {
                 step("ดูมือ 3D", "hand.raised.fill") { showHand = true }
                     .buttonStyle(.borderedProminent)
-                if !person.isEmpty && !Paper.mode {
+                if !person.isEmpty {
                     step("วัดความอ้วนนิ้วใหม่", "camera") { takeThickness() }
                         .buttonStyle(.bordered)
                 }

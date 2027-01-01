@@ -1278,8 +1278,8 @@ function combineRounds(sums) {
 }
 // The table LiDAR sees against the phone's own sense of up, degrees, the middle of a scan's pictures. On 132 scans half under 1.3 (most of it LiDAR's own, the same every day) and 90% under 3.2. Over
 // this the plane is wrong or the ground is no table: black glass (a tablet: 7.8, 6.9), a laptop's deck taken for a part of the table (5.6, hand 5.7 mm short), a leather seat (7.4).
-// From `some` on it counts only together with ground that LiDAR reads far too deep (`deep`, a share): another tablet (5.5) and one on a desk (3.3, hand 10 mm too long). Every limit from those scans.
-const SLOPE = {much: 5, some: 3, deep: 0.1};
+// From `some` on it counts only together with ground that LiDAR reads far too deep (`deep`, a share): a tablet on a desk (3.2 and 0.08, hand 10 mm too long). Every limit from those scans, this one from a single one.
+const SLOPE = {much: 5, some: 3, deep: 0.07};
 // What the owner of the scan should know before trusting it, the most important first: [text]. frames: the measured frames used; rounds: the
 // summaries of the rounds (or null). Everything comes from the scan itself, nothing from the person's other scans (the owner, 2027-01-01; versions 21 to 29.2
 // compared length, width and palm thickness with them).

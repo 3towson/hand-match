@@ -15,8 +15,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_engine import SEEDED, serve  # noqa: E402
 
 # A round of n pictures of a wrist whose palm begins at 180 mm. lines: [mm from the fingertip in the arm's middle, darkness, lean and bow to the little finger's side, lean and bow to the
-# thumb's side, width]; slim: the arm's width; step: [mm, how much darker from there on]; bare: mm of bare arm past the tracked wrist point; dim, noise: the light
-WRIST_JS = '''({lines = [], n = 12, slim = 54, step = null, bare = 46, noise = 0.03, off = 0}) => {
+# thumb's side, width]; slim: the arm's width; step: [mm, how much darker from there on]; fade: [mm of its middle, how long, how much darker at its end, mm nearer the fingers per mm to the thumb's side]; bare: mm of bare arm past the tracked wrist point; dim, noise: the light
+WRIST_JS = '''({lines = [], n = 12, slim = 54, step = null, fade = null, bare = 46, noise = 0.03, off = 0}) => {
   const S = WRIST.along, nx = 2 * WRIST.half + 1, wob = a => (Math.random() - 0.5) * a, texture = Array.from({length: 4000}, () => wob(1));
   return Array.from({length: n}, () => {
     const wrist = 164 + wob(3), from = Math.round((wrist - WRIST.palm) / S) * S, nL = Math.round((WRIST.palm + bare) / S) + 1, lab = new Float32Array(nL * nx * 3), on = new Uint8Array(nL * nx), at = wob(0.8);
@@ -26,6 +26,7 @@ WRIST_JS = '''({lines = [], n = 12, slim = 54, step = null, bare = 46, noise = 0
       let l = 0.25 * (1 + 0.15 * Math.sin(L / 9)) * (1 - 0.25 * (2 * x / wide) ** 4);
       for (const [L0, dark, a = 0, b = 0, c = 0, d = 0, w = 0.6] of lines) { const y = x < 0 ? L0 + a * x + b * x * x : L0 + c * x + d * x * x; l *= 1 - dark * Math.exp(-((L - y) ** 2) / 2 / w / w); }
       if (step) l *= 1 - step[1] / (1 + Math.exp(-(L - step[0]) / 0.4));
+      if (fade) { const u = Math.max(0, Math.min(1, 0.5 + (L - fade[0] + fade[3] * x) / fade[1])); l *= 1 - fade[2] * u * u * (3 - 2 * u); }
       l *= 1 + noise * (wob(1) + 0.4 * texture[(Math.round(L * 2) * 37 + Math.round(x) * 101 + 40000) % 4000]);
       on[o] = 1; lab[o * 3] = 116 * Math.cbrt(l) - 16; lab[o * 3 + 1] = 18; lab[o * 3 + 2] = 20;
     }
@@ -91,6 +92,9 @@ def main():
                  ('the same with a palm line and a second fold', dict(lines=[bent, palm, far], step=[164, 0.6]), 180),
                  ('the edge of a shadow 1 mm beside the crease', dict(lines=[bent], step=[179, 0.6]), None),
                  ('the same with a second fold 18 mm up the arm', dict(lines=[bent, far], step=[179, 0.6]), None),
+                 ('a shadow that slowly grows darker up the arm, to a seventh of the light', dict(lines=[bent], fade=[185, 75, 0.86, 0.6]), 180),
+                 ('the same the other way round, with a palm line and a second fold', dict(lines=[bent, palm, far], fade=[190, 60, 0.8, -0.5]), 180),
+                 ('no crease in such a shadow', dict(fade=[185, 75, 0.86, 0.6]), None),
                  ('a single picture', dict(lines=[bent, palm], n=1), 180),
                  ('no crease', dict(), None),
                  ('no crease, but the palm line', dict(lines=[palm]), None),

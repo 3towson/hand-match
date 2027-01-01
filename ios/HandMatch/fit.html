@@ -982,12 +982,11 @@ function outlineCrease(frames) {                                  // frames: [[m
   return out.length >= 3 ? median(out) : null;
 }
 // The edge of a shadow that lies across the wrist (the phone's, the user's own), in the picture creaseTogether looks at: {at(x): its row, x across the arm from the middle, e: the same in the
-// middle, t: its slope, k: the share of the light left in the shade} or null. It looks like a line and hides the crease where it falls on it. Found as the step of the light that explains it best over near mm to
-// both sides, soft over about 4 times wide mm; under least of the light left, in the middle and on both sides of the arm (a lamp's light on the heel of the palm ends as softly, but
-// seldom from side to side). What creaseTogether does with it: no line within hides mm of it counts. An edge nearer the fingers than the line found, where the arm is still slim (slim: times its
-// own width), can have hidden the crease, and the line is the second one farther up: then it has to be as dark as first creases are, dark, and within past mm of the edge sure. An edge farther up the arm:
-// the line must lie where the arm is slim. Otherwise no length, and the page says that a shadow is why.
-// From shadows drawn over the wrists of 75 real scans of four hands (2027-01-01; edge -12 to 18 mm from the crease, 25 to 60% of the light left): without this 26% of the answers were wrong by more than 2 mm.
+// middle, t: its slope, k: the share of the light left behind it, wide} or null. It looks like a line and hides the crease where it falls on it. Found as the step that explains the light (its
+// logarithm) better than an even slope does, over near mm to both sides, soft over about 4 times wide mm; under least of the light left, in the middle and on both sides of the arm.
+// What creaseTogether does with it: no line within hides mm of it counts (1.5 times wide more where it is soft). An edge nearer the fingers than the line found, where the arm is still slim
+// (slim: times its own width), can have hidden the crease, and the line is the second one farther up: then it has to be as dark as first creases are, dark, and within past mm of the edge sure.
+// With an edge farther up the arm the line must lie where the arm is slim. Otherwise no length, and the page says that a shadow is why.
 const EDGE = {least: 0.6, wide: [0.7, 1.5, 3], tilt: [-0.45, -0.3, -0.15, 0, 0.15, 0.3, 0.45], near: 14, hides: 5, past: 11, slim: 1.2, sure: 0.035, dark: 0.026};
 function shadowEdge(light, on, n, nx) {
   const S = WRIST.along, mid = (nx - 1) / 2, near = Math.round(EDGE.near / S), steps = EDGE.wide.map(w => Array.from({length: 2 * near + 1}, (_, i) => 1 / (1 + Math.exp(-(i - near) * S / w))));
@@ -1019,8 +1018,11 @@ function shadowEdge(light, on, n, nx) {
 // with share of the darkest one's darkness; none under dark.
 // Tried on 80 LiDAR scans of four hands measured without their depth (2026-12-31): of 230 rounds that the strip gives a length, 228 the same crease (sd 0.6 mm), one other round is the strip's
 // mistake and one gets none; single frames nearly as good. The numbers were chosen on the first half of them.
-const TOGETHER = {line: 0.6, near: 1.5, far: 5, half: 20, slope: [-0.3, 0.5], bow: [-0.01, -0.005, 0, 0.005, 0.01], deep: [-0.02, 0.05], apart: 3, gap: 2, free: 0.8, slim: [1.1, 1.25], share: 0.9, dark: 0.02, even: 3, fall: 0.6};
-function creaseTogether(patches, even) {                             // {L: mm along the table from the middle fingertip, dark}, {shadow: true} or null
+// Shadows: where the arm is lit unevenly (its darkest place under fall of its lightest; 0.67 and more in 250 rounds without a shadow on it) or no line is found, every picture is first set
+// against its own light (even: mm, sigma). Shadows drawn over the wrists of 75 real scans of four hands (2027-01-01), edge -12 to 18 mm from the crease: with edges 2 to 15 mm wide 26% of the answers
+// were more than 2 mm off before and 3% now, and 53% are right (an edge within 6 mm of the crease gives no length); where the light falls slowly over 25 to 75 mm 90% are right, 30% before.
+const TOGETHER = {line: 0.6, near: 1.5, far: 5, half: 20, slope: [-0.3, 0.5], bow: [-0.01, -0.005, 0, 0.005, 0.01], deep: [-0.02, 0.05], apart: 3, gap: 2, free: 0.8, slim: [1.1, 1.25], share: 0.9, dark: 0.02, faint: 0.013, even: 3, fall: 0.6};
+function creaseTogether(patches, even, least = TOGETHER.dark) {                             // {L: mm along the table from the middle fingertip, dark}, {shadow: true} or null
   patches = patches.filter(Boolean);
   if (!patches.length) return null;
   const T = TOGETHER, S = WRIST.along, nx = patches[0].nx, mid = (nx - 1) / 2, lo = Math.min(...patches.map(p => p.from)), n = Math.round((Math.max(...patches.map(p => p.from + p.nL * S)) - lo) / S);
@@ -1074,8 +1076,8 @@ function creaseTogether(patches, even) {                             // {L: mm a
   const path = i => Array.from({length: 2 * T.half + 1}, (_, k) => { const x = k - T.half, [lean, bow] = way[i][x < 0 ? 0 : 1]; return i * S + lean * x + bow * x * x; });
   const own = (i, k) => { const p = path(i), q = path(k); return Math.abs(i - k) * S >= T.apart && p.filter((v, x) => Math.abs(v - q[x]) >= T.gap).length >= T.free * p.length; };
   const all = []; for (const i of peaks) if (all.every(k => own(i, k))) all.push(i);
-  const good = all.filter(i => i * S > wrist - 16 && i * S < wrist + 25 && fit(i) >= T.dark && w[i] > 0.85 * slim);
-  if (!good.length) return even ? null : creaseTogether(patches, true);
+  const good = all.filter(i => i * S > wrist - 16 && i * S < wrist + 25 && fit(i) >= least && w[i] > 0.85 * slim);
+  if (!good.length) return even ? null : creaseTogether(patches, true, least);
   const edge = shadowEdge(light, on, n, nx), off = i => { const p = path(i); return p.reduce((t, v, x) => t + v / S - edge.at(x - T.half), 0) / p.length * S; };
   const clear = edge ? good.filter(i => Math.abs(off(i)) > EDGE.hides + 1.5 * edge.wide) : good;
   if (!clear.length) return {shadow: true};
@@ -1154,7 +1156,10 @@ function summarize(results, up) {
   out._cover = covers.length >= Math.max(2, 0.4 * lwFrames.length) ? median(covers) : null;      // a sleeve or strap begins so many mm up the arm
   const sheet = lwFrames.some(r => r.m._wrist !== undefined);  // on a sheet of paper: one picture of the wrist from all frames
   if (sheet) {
-    const all = creaseTogether(lwFrames.map(r => r.m._wrist)), own = all && !all.shadow ? hc.filter(x => Math.abs(x - all.L) <= 3) : [];
+    const wrists = lwFrames.map(r => r.m._wrist), same = a => a && !a.shadow ? hc.filter(x => Math.abs(x - a.L) <= 3) : [];
+    let all = creaseTogether(wrists), own = same(all);
+    // photos are taken one by one, the hand lies a little differently in each and the joined line gets fainter: a fainter one counts when most of the photos show a clear one there by themselves
+    if (!all) { all = creaseTogether(wrists, true, TOGETHER.faint); own = same(all); if (own.length < Math.max(3, 0.6 * lwFrames.length)) own = []; }
     out._crease.found = own.length;
     out._crease.together = true;
     if (own.length && own.length >= 0.4 * lwFrames.length) {

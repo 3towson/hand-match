@@ -153,7 +153,7 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
 ## State (2026-12-15)
 
 - Version 37.2 (2027-01-02, branch `claude/project-thread-272n0i`, from 37.1): Hand Match's screens before, at and during the scan made new (the owner that night: "ออกแบบหน้าตา ux-ui ก่อนสแกน/ตอนสแกน/ระหว่างสแกนใหม่ด้วย"). Swift only; scanner and measuring are those of 37.1, Hand Match Dev looks as before.
-  **Looked at on simulator pictures only** (`ios/HandMatchTests`, job `screens`; they are in the job's log too, as a cloud session cannot download artifacts), not tried on a phone.
+  **Looked at on simulator pictures only** (`ios/HandMatchTests`, job `screens`; they are in the job's log too, as a cloud session cannot download artifacts). On the iPhone 13 Pro since 2 January (05:37), no scan with it seen yet.
   - One press instead of two, a hand to lay one's own on (as large as at 32 cm), three ticks (hand, straight above, light; on A4 the sheet too), one sentence at a time, a bar for the three rounds, the calculation's real progress. A scan that stands still for 6 s with 12 pictures or more may be ended early.
   - The buttons stay at the bottom left. The phone does not lock itself while it calculates (30 s is the shortest lock time, about as long as a calculation takes).
 - Version 37.1 (2027-01-02, branch `claude/project-thread-272n0i`, from 37; differences in mm): **Hand Match, the app for everyone, measures as Hand Match Dev 37 does** (owner's order of that night), with a sheet of A4 on phones without LiDAR, seen by the app itself, and from photos on A4. The measuring

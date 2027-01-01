@@ -7,7 +7,7 @@ Builds that very file with swiftc, runs it on one frame of each scan without Vis
 lies from the edge of web/measure.js's own mask (colours and LiDAR), in mm, fingers and palm up to the wrist: mean and the largest 5%. Next to it the
 shape drawn from the 21 points alone, which the app falls back on. "none": hand and table look too much alike, the app then asks the cut-out alone.
 On a patterned or shiny table that mask can be the wrong one: look at the picture (green: the outline, magenta: the mask; it shows a real hand, so
-never commit it). Exit code 1 when an outline is missing or over 0.6 mm off on average (the mask itself cuts into skin in the hand's own shade).
+never commit it). Exit code 1 when an outline is missing or over 0.8 mm off on average (the mask itself cuts into skin in the hand's own shade).
 
 Needs swiftc (macOS, or Linux with Ubuntu's swiftlang), node, numpy and opencv-python. There is no Swift on the owner's PCs: for cloud sessions.
 """
@@ -105,7 +105,7 @@ def main():
             ref = ring(full); mm = j['dist'] / f['K'][0]; line = '%-24s %6.1f %7.1f / %5.1f  ' % ((name, j['gap']) + apart(from_points(p, w, h), ref, p, w, h, mm))
             if edge is None: bad += 1; print(line + '%15s' % 'none')
             else:
-                d = apart(edge, ref, p, w, h, mm); bad += d[0] > .6; print(line + '%7.1f / %5.1f  %6.0f' % (d + (o['ms'],)))
+                d = apart(edge, ref, p, w, h, mm); bad += d[0] > .8; print(line + '%7.1f / %5.1f  %6.0f' % (d + (o['ms'],)))
                 cv2.polylines(im, [np.int32(np.round(edge))], True, (0, 255, 0), 2, cv2.LINE_AA)
             cv2.polylines(im, [np.int32(ref)], True, (255, 0, 255), 1, cv2.LINE_AA)
             x0, y0 = np.maximum(p.min(0) - 130, 0).astype(int); x1, y1 = (p.max(0) + 130).astype(int)

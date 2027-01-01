@@ -151,7 +151,7 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
 
 ## State (2026-12-15)
 
-- Version 35 (2027-01-01, branch `claude/project-thread-6nbxzo`, from 34; differences in mm): the table under the hand, and measuring from photos on a sheet of A4, **both in Hand Match Dev only**.
+- Version 35 (2027-01-01, branch `claude/project-thread-6nbxzo`, from 34; differences in mm): the table under the hand, and measuring from photos on a sheet of A4, **both in Hand Match Dev only**. On the iPhone 13 Pro since that evening, no scan or photo made with it seen yet.
   - Why: the owner's first four scans with 34 were 0.8, 1.9, 3.5 and 4.2 short, in two of them every round alike, and he asked why the length swings. A laptop stood past his fingertips and `fitPlane` took one tilted plane through table and laptop (3.6-3.9 degrees, in 16-38-10 of 34's list 7). Wrist line and fingertip
     were right. Now (`ownGround`, `GROUND`, for `both`) only ground of the colour right beside the fingers counts, and of that only what goes on level with it: the four are 0.6, 0.8, 0.6 and 1.7 short.
   - All 106 scans of the two hands, 34 -> 35. First hand, 82 without glass and leather: mean -0.53 -> -0.48, sd 1.38 -> 1.10, mean size 1.08 -> 0.98, largest 5.7 -> 3.0, within 2: 70 -> 77, within 1: 51 -> 45. Its 20 of that day: sd 1.56 -> 0.79, all within 2 (15 before), mean -1.0. Second hand, 15: +2.1 as before.

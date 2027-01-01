@@ -101,6 +101,10 @@ def main():
                  ('the heel of the palm grows darker towards the crease: no shadow', dict(lines=[bent], heel=[0.3, 14, 0.9]), 180),
                  ('no crease in such a shadow', dict(fade=[185, 75, 0.86, 0.6]), None),
                  ('a single picture', dict(lines=[bent, palm], n=1), 180),
+                 ('a hand 80 mm wide, both sides of its arm seen, a fainter line 18 mm up the arm', dict(lines=[bent, far], hand=80), 180),
+                 ('the same, 14 mm of the arm lost in the shade', dict(lines=[bent, far], hand=80, lost=[172, 14]), 180),
+                 ('the same, a single picture', dict(lines=[bent, far], hand=80, lost=[172, 14], n=1), 180),
+                 ('half of the arm lost', dict(lines=[bent, far], hand=80, lost=[172, 27]), None),
                  ('no crease', dict(), None),
                  ('no crease, but the palm line', dict(lines=[palm]), None),
                  ('no crease, a shadow over the arm', dict(step=[190, 0.4]), None),
@@ -118,22 +122,15 @@ def main():
                 check(6 < s['tape'] - s['L'] < 7.5, f'the hand length shown is a tape\'s on the skin, {s["tape"] - s["L"]:.1f} mm more')
         check('รอยพับข้อมือ' in s['table'], 'without a crease the table says why')
 
-        # a hand 80 mm wide: one side of its arm lost to the shade, and a second line that the hand's own size rules out
+        # where the hand's own size puts the crease: a second line farther up the arm is ruled out by it
         up_arm = [188, 0.15]
-        lost = dict(lines=[bent, up_arm], hand=80, lost=[172, 24])
-        for name, opt, want in (('an arm with both sides', {**lost, 'lines': [bent, [188, 0.08]], 'lost': None}, 180), ('one side of the arm lost in the shade, a second fold 8 mm up', lost, None), ('the same, a single picture', {**lost, 'n': 1}, None),
-                                ('a little of the side lost', {**lost, 'lines': [bent, [188, 0.08]], 'lost': [172, 8]}, 180)):
-            got = pg.evaluate(FIND, opt)
-            check(got is None if want is None else got is not None and abs(got - want) <= 1.2, f'{name}: {got}, drawn at {want}')
         for name, size, lines, want in (('only the second fold shows', 181, [up_arm], None), ('the second fold is the darker one', 181, [bent, [188, 0.3]], 180), ('a size guess 4 mm off', 184, [bent], 180)):
             got = pg.evaluate(SIZED, [size, dict(lines=lines)])
             check(got is None if want is None else got is not None and abs(got - want) <= 1.2, f'{name}, the crease at {size} by the size of the hand: {got}, drawn at {want}')
 
-        for opt in (dict(lines=[bent], step=[179, 0.6]), lost):
+        for name, opt in (('the edge of a shadow on the crease', dict(lines=[bent], step=[179, 0.6])), ('half of the arm lost in the shade', dict(lines=[bent, far], hand=80, lost=[172, 27]))):
             why = pg.evaluate(WHY, opt)
-            check(any('เงา' in w for w in why), f'a shadow is named: {why}')
-        why = pg.evaluate(WHY, dict(lines=[bent], step=[179, 0.6]))
-        check(any('เงา' in w for w in why), f'the edge of a shadow on the crease is named: {why}')
+            check(any('เงา' in w for w in why), f'{name} is named: {why}')
 
         for n in range(4):
             for r in pg.evaluate(SHADED, n):

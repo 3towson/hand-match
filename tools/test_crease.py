@@ -15,14 +15,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_engine import SEEDED, serve  # noqa: E402
 
 # A round of n pictures of a wrist whose palm begins at 180 mm. lines: [mm from the fingertip in the arm's middle, darkness, lean and bow to the little finger's side, lean and bow to the
-# thumb's side, width]; slim: the arm's width; step: [mm, how much darker from there on]; fade: [mm of its middle, how long, how much darker at its end, mm nearer the fingers per mm to the thumb's side]; heel: [how much darker the palm's heel gets towards 172 mm, over how many mm, the arm's light after it]; bare: mm of bare arm past the tracked wrist point; dim, noise: the light
-WRIST_JS = '''({lines = [], n = 12, slim = 54, step = null, fade = null, heel = null, bare = 46, noise = 0.03, off = 0}) => {
+# thumb's side, width]; slim: the arm's width; step: [mm, how much darker from there on]; fade: [mm of its middle, how long, how much darker at its end, mm nearer the fingers per mm to the thumb's side]; heel: [how much darker the palm's heel gets towards 172 mm, over how many mm, the arm's light after it]; bare: mm of bare arm past the tracked wrist point; lost: [mm from which on the arm's side is not seen as skin, how wide a strip of it]; hand: the hand's width; dim, noise: the light
+WRIST_JS = '''({lines = [], n = 12, slim = 54, step = null, fade = null, heel = null, bare = 46, noise = 0.03, off = 0, lost = null, hand = null}) => {
   const S = WRIST.along, nx = 2 * WRIST.half + 1, wob = a => (Math.random() - 0.5) * a, texture = Array.from({length: 4000}, () => wob(1));
   return Array.from({length: n}, () => {
     const wrist = 164 + wob(3), from = Math.round((wrist - WRIST.palm) / S) * S, nL = Math.round((WRIST.palm + bare) / S) + 1, lab = new Float32Array(nL * nx * 3), on = new Uint8Array(nL * nx), at = wob(0.8);
     for (let i = 0; i < nL; i++) for (let j = 0; j < nx; j++) {
       const L = from + i * S - at + off, x = j - WRIST.half, wide = slim + (L < 178 ? Math.min(24, (178 - L) * 1.6) : (L - 178) * 0.05), o = i * nx + j;
-      if (Math.abs(x) > wide / 2) continue;
+      if (Math.abs(x) > wide / 2 || lost && x > wide / 2 - lost[1] * Math.max(0, Math.min(1, (L - lost[0]) / 15))) continue;
       let l = 0.25 * (1 + 0.15 * Math.sin(L / 9)) * (1 - 0.25 * (2 * x / wide) ** 4);
       for (const [L0, dark, a = 0, b = 0, c = 0, d = 0, w = 0.6] of lines) { const y = x < 0 ? L0 + a * x + b * x * x : L0 + c * x + d * x * x; l *= 1 - dark * Math.exp(-((L - y) ** 2) / 2 / w / w); }
       if (step) l *= 1 - step[1] / (1 + Math.exp(-(L - step[0]) / 0.4));
@@ -31,11 +31,14 @@ WRIST_JS = '''({lines = [], n = 12, slim = 54, step = null, fade = null, heel = 
       l *= 1 + noise * (wob(1) + 0.4 * texture[(Math.round(L * 2) * 37 + Math.round(x) * 101 + 40000) % 4000]);
       on[o] = 1; lab[o * 3] = 116 * Math.cbrt(l) - 16; lab[o * 3 + 1] = 18; lab[o * 3 + 2] = 20;
     }
-    return {from, nL, nx, lab, on, wrist};
+    return {from, nL, nx, lab, on, wrist, hand};
   });
 }'''
 SAME = 'let seed = 77; Math.random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;'          # the same noise every time the test runs
 FIND = f'''opt => {{ {SAME} const c = creaseTogether(({WRIST_JS})(opt)); return c && c.L; }}'''
+# a round whose hand has the size that puts the crease `size` mm from the fingertip (creaseGuesses): what the length along the table is then
+SIZED = f'''([size, opt]) => {{ {SAME} const fold = baseFold; window.baseFold = (_, n, f) => ({{median: (size / CREASE_BY_SIZE) ** 2 / 80, p25: 0, p75: 0, n, slant: 0}});
+  try {{ const s = summarize(({WRIST_JS})(opt).map(w => {{ const own = creaseTogether([w]); return {{tilt: 2, m: {{hand_length: 170, hand_width: 80, _wrist: w, ...(own ? {{_hl_crease: own.L}} : {{}})}}}}; }}), true); return s.hand_length && s._hl_flat; }} finally {{ window.baseFold = fold; }} }}'''
 SUM = f'''opt => {{ {SAME} const make = {WRIST_JS}; const one = o => summarize(make(o).map(w => {{ const own = creaseTogether([w]); return {{tilt: 2, m: {{hand_length: 170, hand_width: 80, _wrist: w, ...(own ? {{_hl_crease: own.L}} : {{}})}}}}; }}), true);
   const s = combineRounds(opt.map(one)); renderTable(s); return {{L: s.hand_length && s._hl_flat, tape: s.hand_length && s.hand_length.median, W: s.hand_width && s.hand_width.median, used: !!s._crease.used, table: document.getElementById('tb').textContent}}; }}'''
 WHY = f'''opt => {{ {SAME} const fr = ({WRIST_JS})(opt).map(w => ({{tilt: 2, m: {{hand_length: 170, hand_width: 80, _wrist: w, ...((creaseTogether([w]) || {{}}).shadow ? {{_shadow: true}} : {{}})}}}})); return warnings(summarize(fr, true), fr); }}'''
@@ -115,6 +118,20 @@ def main():
                 check(6 < s['tape'] - s['L'] < 7.5, f'the hand length shown is a tape\'s on the skin, {s["tape"] - s["L"]:.1f} mm more')
         check('รอยพับข้อมือ' in s['table'], 'without a crease the table says why')
 
+        # a hand 80 mm wide: one side of its arm lost to the shade, and a second line that the hand's own size rules out
+        up_arm = [188, 0.15]
+        lost = dict(lines=[bent, up_arm], hand=80, lost=[172, 24])
+        for name, opt, want in (('an arm with both sides', {**lost, 'lines': [bent, [188, 0.08]], 'lost': None}, 180), ('one side of the arm lost in the shade, a second fold 8 mm up', lost, None), ('the same, a single picture', {**lost, 'n': 1}, None),
+                                ('a little of the side lost', {**lost, 'lines': [bent, [188, 0.08]], 'lost': [172, 8]}, 180)):
+            got = pg.evaluate(FIND, opt)
+            check(got is None if want is None else got is not None and abs(got - want) <= 1.2, f'{name}: {got}, drawn at {want}')
+        for name, size, lines, want in (('only the second fold shows', 181, [up_arm], None), ('the second fold is the darker one', 181, [bent, [188, 0.3]], 180), ('a size guess 4 mm off', 184, [bent], 180)):
+            got = pg.evaluate(SIZED, [size, dict(lines=lines)])
+            check(got is None if want is None else got is not None and abs(got - want) <= 1.2, f'{name}, the crease at {size} by the size of the hand: {got}, drawn at {want}')
+
+        for opt in (dict(lines=[bent], step=[179, 0.6]), lost):
+            why = pg.evaluate(WHY, opt)
+            check(any('เงา' in w for w in why), f'a shadow is named: {why}')
         why = pg.evaluate(WHY, dict(lines=[bent], step=[179, 0.6]))
         check(any('เงา' in w for w in why), f'the edge of a shadow on the crease is named: {why}')
 

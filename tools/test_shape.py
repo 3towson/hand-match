@@ -24,8 +24,8 @@ JS = '''([hand, opt]) => {
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const g = cv.getContext('2d', {willReadFrequently: true}), d = document.createElement('canvas'); d.width = 256; d.height = 192;
   const e = d.getContext('2d', {willReadFrequently: true}); e.scale(256 / W, 192 / H);
-  g.fillStyle = 'rgb(58,60,66)'; g.fillRect(0, 0, W, H); e.fillStyle = 'rgb(0,0,0)'; e.fillRect(0, 0, W, H);
-  const both = (draw, h) => { for (const c of [g, e]) { c.strokeStyle = c.fillStyle = c === g ? 'rgb(205,160,135)' : `rgb(${h},0,0)`; c.lineCap = 'round'; draw(c); } };
+  g.fillStyle = opt.floor || 'rgb(58,60,66)'; g.fillRect(0, 0, W, H); e.fillStyle = 'rgb(0,0,0)'; e.fillRect(0, 0, W, H);
+  const skin = opt.skin || 'rgb(205,160,135)', both = (draw, h) => { for (const c of [g, e]) { c.strokeStyle = c.fillStyle = c === g ? skin : `rgb(${h},0,0)`; c.lineCap = 'round'; draw(c); } };
   const lm = Array.from({length: 21}, () => [0, 0]), put = (i, x, y) => { lm[i] = [X(x), Y(y)]; };
   both(c => { c.lineWidth = 50 * s; c.beginPath(); c.moveTo(X(0), Y(-5)); c.lineTo(X(0), Y(120)); c.stroke(); }, 30);           // forearm
   both(c => { c.beginPath(); for (const p of [[-28, 0], [-41, -80], [-24, -98], [15, -106], [38, -92], [30, 0]]) c.lineTo(X(p[0]), Y(p[1])); c.fill(); }, 28);
@@ -38,6 +38,12 @@ JS = '''([hand, opt]) => {
     }
     const a = deg * Math.PI / 180, u = [Math.sin(a), -Math.cos(a)], r = [-u[1], u[0]], at = (t, o = 0) => [x + u[0] * (L - t) + r[0] * o, y + u[1] * (L - t) + r[1] * o];
     both(c => { c.lineWidth = w * s; c.beginPath(); c.moveTo(X(x), Y(y)); const q = at(w / 2); c.lineTo(X(q[0]), Y(q[1])); c.stroke(); }, 16);
+    if (opt.rim) {                                              // the side away from the light, opt.rim mm of it, as dark as orange tiles are: the finger again in shaded skin, the lit part over it
+      const q = at(w / 2), q2 = at(w / 2 + opt.rim / 2, opt.rim / 2); g.lineCap = 'round';
+      g.strokeStyle = 'rgb(100,52,52)'; g.lineWidth = w * s; g.beginPath(); g.moveTo(X(x), Y(y)); g.lineTo(X(q[0]), Y(q[1])); g.stroke();
+      g.strokeStyle = skin; g.lineWidth = (w - opt.rim) * s; g.beginPath(); g.moveTo(X(x + r[0] * opt.rim / 2), Y(y + r[1] * opt.rim / 2)); g.lineTo(X(q2[0]), Y(q2[1])); g.stroke();
+      const q3 = at(w / 2 + 14, opt.rim / 2); g.strokeStyle = opt.pad; g.beginPath(); g.moveTo(X(q3[0]), Y(q3[1])); g.lineTo(X(q2[0]), Y(q2[1])); g.stroke();       // the finger's pad, redder than the palm
+    }
     if (opt.creases) for (const t of [end, mid - 2.2, mid + 2.2]) {
       const p = at(t, -0.47 * w), q = at(t, 0.47 * w); g.strokeStyle = 'rgb(160,112,95)'; g.lineCap = 'butt'; g.lineWidth = 1.2 * s; g.beginPath(); g.moveTo(X(p[0]), Y(p[1])); g.lineTo(X(q[0]), Y(q[1])); g.stroke();
     }
@@ -46,12 +52,13 @@ JS = '''([hand, opt]) => {
     }
     const id = FINGERS[n]; put(id[0], x, y); put(id[1], ...at(mid + 7, 4)); put(id[2], ...at(end + 7, 4)); put(id[3], ...at(6, 4));
   }
+  if (opt.blur) { const m = document.createElement('canvas'); m.width = W; m.height = H; m.getContext('2d').drawImage(cv, 0, 0); g.filter = `blur(${opt.blur}px)`; g.drawImage(m, 0, 0); g.filter = 'none'; }
   const hs = e.getImageData(0, 0, 256, 192).data, depth = {w: 256, h: 192, data: new Float32Array(256 * 192)};
   for (let i = 0; i < 256 * 192; i++) depth.data[i] = Zt - hs[i * 4];
   if (!opt.up) for (const p of lm) p[0] = W - p[0];              // mirrored: the back of the same hand
   if (!opt.up) { const m = document.createElement('canvas'); m.width = W; m.height = H; const c = m.getContext('2d'); c.translate(W, 0); c.scale(-1, 1); c.drawImage(cv, 0, 0); g.drawImage(m, 0, 0);
     for (let y = 0; y < 192; y++) depth.data.subarray(y * 256, y * 256 + 256).reverse(); }
-  const frames = [0, 1, 2, 3].map(() => measureFrame(g.getImageData(0, 0, W, H).data, W, H, depth, null, K, lm, opt.up));
+  const frames = [0, 1, 2, 3].map(() => measureFrame(g.getImageData(0, 0, W, H).data, W, H, depth, null, K, lm, opt.up, {both: !!opt.both}));
   if (frames[0].reject) return {reject: frames[0].reject};
   const sum = summarize(frames, opt.up);
   return {shape: fingerShape(frames, sum), length: Object.fromEntries(Object.keys(hand).map(n => [n, sum[n + '_length'] && sum[n + '_length'].median])), past: JOINT_PAST_CREASE,
@@ -104,6 +111,15 @@ def main():
             if nail > 6:                                     # past the rays' reach: the flesh is found all the same, the nail's own length is not
                 continue
             check(all(abs(x - nail) < 0.5 for x in q['nail'].values()), 'nails found: ' + ', '.join(f'{x:.1f}' for x in q['nail'].values()) + ' mm')
+
+        # orange floor tiles, nearly as red as the finger (2027-01-01): short nails must not be cut off, long ones must, and the shaded rim of a finger is finger
+        dark, tiles = {'creases': True, 'up': True, 'both': True, 'blur': 1.5, 'rim': 1.2, 'skin': 'rgb(218,150,145)', 'pad': 'rgb(227,138,149)'}, {'floor': 'rgb(138,76,32)'}
+        d = pg.evaluate(JS, [HAND, dark])
+        for name, opt in (('short nails', {}), ('nails 5 mm long', {'nail': 5, 'nailWidth': 0.6}), ('nails 5 mm long, painted red', {'nail': 5, 'nailWidth': 0.6, 'polish': 'rgb(178,28,44)'})):
+            q = pg.evaluate(JS, [HAND, {**dark, **tiles, **opt}])
+            off = [q['length'][f] - d['length'][f] for f in HAND] + [q['hand'] - d['hand']] if 'shape' in q else [99]
+            wide = [(q['base'][f] or 0) - HAND[f][4] for f in HAND] if 'shape' in q else [99]
+            check(all(abs(x) < (1 if 'polish' in opt else 0.6) for x in off + wide), f'orange tiles, {name}: lengths ' + ', '.join(f'{x:+.2f}' for x in off) + ' mm off those on a dark table, widths ' + ', '.join(f'{x:+.2f}' for x in wide) + f' off the drawn ones {q.get("reject", "")}')
 
         for name, opt in (('no creases', {'creases': False, 'up': True}), ('back of the hand', {'creases': False, 'up': False})):
             r = pg.evaluate(JS, [HAND, opt])

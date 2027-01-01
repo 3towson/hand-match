@@ -197,7 +197,8 @@ function colourFit(c, groups, shade) {
 // came out 1 mm too narrow (2027-01-01). Only the hue tells them apart, so a pixel may be shaded skin only where a and b alone are nearer to the skin's than to any of the ground's, each
 // down to a part of its light, and red enough (a laptop's shadow beside the hand has a 6 where the rim has 20). On tables whose colour is near the
 // skin's (gap, colourGap) nothing changes: there it made fingers wider that were right.
-// On 99 scans of one hand against the tape: finger circumference 1.64 -> 1.44 mm off at the middle segment, 2.06 -> 1.80 at the base, hand width 0.59 -> 0.55. The numbers were chosen on the scans on tiles.
+// On 99 scans of one hand against the tape: finger circumference 1.64 -> 1.45 mm off at the middle segment, 2.06 -> 1.85 at the base, hand width 0.59 -> 0.54.
+// The numbers were chosen on the scans on tiles; on two made after that the widths were right again (circumference 3 mm too small before, within 1 now).
 const SHADE = {skin: 0.5, off: 10, nearer: 0.8, red: 0.6, gap: 20};
 function skinShade(skins, tables) {
   const main = skins.reduce((a, b) => b.share > a.share ? b : a), some = skins.filter(g => g.share >= 0.15 || g === main);
@@ -869,6 +870,24 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
       }
     }
   }
+  let widthLine = null;
+  const dv = v2(lm[17], lm[5]);
+  m._span = dist3(to3d(lm[5], FH.index, K, pl), to3d(lm[17], FH.index, K, pl));         // the outer knuckles: the same from above and from the side as long as the hand lies still (web/lean.js)
+  const d1 = edge(lm[5], dv, fw * 1.5), d2 = edge(lm[17], [-dv[0], -dv[1]], fw * 1.5);
+  if (d1 != null && d2 != null) {
+    const u = unit2(dv), e1 = [lm[5][0] + u[0] * d1, lm[5][1] + u[1] * d1], e2 = [lm[17][0] - u[0] * d2, lm[17][1] - u[1] * d2];
+    const he = hp == null ? 14 : Math.min(18, Math.max(10, hp / 2));       // the hand's outline is where it is widest: half its height
+    let w = dist3(to3d(e1, he, K, pl), to3d(e2, he, K, pl));
+    for (const [e, f, b, t] of [[e1, 'index', 5, 6], [e2, 'little', 17, 18]]) {
+      const ah = (atHand[f] || 2 * he) / 2, cs = obliqueCos(e, v2(lm[b], lm[t]), he, K, pl);
+      w -= ah * (1 / Math.max(cs, 0.5) - 1);
+    }
+    m._hw_raw = w;
+    m._spread = spreadDeg(lm);
+    if (up) w -= SPREAD_K * (Math.min(60, m._spread) - SPREAD_REF);
+    m.hand_width = w;
+    widthLine = [e1, e2, 'W ' + w.toFixed(1)];
+  } else m.hand_width = null;
   if (midTip) {
     const Bp = to3d(midTip, FH.middle, K, pl);
     m.hand_length = flat(to3d(lm[0], 12, K, pl), Bp);
@@ -886,7 +905,8 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
       }
       if (hasDepth && placeAt) m._skin_extra = L => alongSkin(placeAt(L), midTip, L) - L;       // for a crease L from the tip
       if (onPaper) {                                           // the wrist as a picture, for all frames of a round together; and what this frame shows alone
-        const w = m._wrist = glare ? null : wristPatch(Bp, cover), found = w && creaseTogether([w]), own = found && !found.shadow && found;
+        const w = m._wrist = glare ? null : wristPatch(Bp, cover); if (w) w.hand = m.hand_width;
+        const found = w && creaseTogether([w]), own = found && !found.shadow && found;
         if (found && found.shadow) m._shadow = true;
         if (w) {
           m._place = L => w.at(L, 0);
@@ -901,23 +921,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     }
     if (!up || m._hl_crease) lines.push([start, midTip, 'Len ' + (m._hl_crease || m.hand_length).toFixed(1)]);
   }
-  const dv = v2(lm[17], lm[5]);
-  m._span = dist3(to3d(lm[5], FH.index, K, pl), to3d(lm[17], FH.index, K, pl));         // the outer knuckles: the same from above and from the side as long as the hand lies still (web/lean.js)
-  const d1 = edge(lm[5], dv, fw * 1.5), d2 = edge(lm[17], [-dv[0], -dv[1]], fw * 1.5);
-  if (d1 != null && d2 != null) {
-    const u = unit2(dv), e1 = [lm[5][0] + u[0] * d1, lm[5][1] + u[1] * d1], e2 = [lm[17][0] - u[0] * d2, lm[17][1] - u[1] * d2];
-    const he = hp == null ? 14 : Math.min(18, Math.max(10, hp / 2));       // the hand's outline is where it is widest: half its height
-    let w = dist3(to3d(e1, he, K, pl), to3d(e2, he, K, pl));
-    for (const [e, f, b, t] of [[e1, 'index', 5, 6], [e2, 'little', 17, 18]]) {
-      const ah = (atHand[f] || 2 * he) / 2, cs = obliqueCos(e, v2(lm[b], lm[t]), he, K, pl);
-      w -= ah * (1 / Math.max(cs, 0.5) - 1);
-    }
-    m._hw_raw = w;
-    m._spread = spreadDeg(lm);
-    if (up) w -= SPREAD_K * (Math.min(60, m._spread) - SPREAD_REF);
-    m.hand_width = w;
-    lines.push([e1, e2, 'W ' + w.toFixed(1)]);
-  } else m.hand_width = null;
+  if (widthLine) lines.push(widthLine);
   if (fits) m._sheet = fits;
   if (slope != null) { m._slope = slope; m._deep = around ? deep / around : 0; }
   return {m, gap: colourGap(skins, tables), lines, raw, K, plane: pl, height, mask, roi: {X0, Y0, s, mw, mh}, dist: pl.d, tilt, lm};
@@ -1163,11 +1167,14 @@ function shadowEdge(light, on, n, nx) {
 // with share of the darkest one's darkness; none under dark.
 // Tried on 80 LiDAR scans of four hands measured without their depth (2026-12-31): of 230 rounds that the strip gives a length, 228 the same crease (sd 0.6 mm), one other round is the strip's
 // mistake and one gets none; single frames nearly as good. The numbers were chosen on the first half of them.
+// arm: an arm seen under that share of the hand's width has lost a side to the shade (a photo of 2027-01-01: 0.45 of it, 0.65 in good ones): the crease is then wider than "slim" and a line 19 mm farther up the
+// arm won, 17 mm too long without a word. No length there; and the arm is never taken for slimmer than the second share. place, reach: where the hand's own size says that the crease is
+// (creaseGuesses), from three pictures on: a line more than reach mm off is another one (the right ones were within 3 mm of it, second ones 7-21 farther up the arm).
 // Shadows: where the arm is lit unevenly (its darkest place under fall of its lightest; 0.67 and more in 250 rounds without a shadow on it) or no line is found, every picture is first set
 // against its own light (even: mm, sigma). Shadows drawn over the wrists of 75 real scans of four hands (2027-01-01), edge -12 to 18 mm from the crease: with edges 2 to 15 mm wide 28% of the
 // pictures gave a length more than 2 mm off before, 3% now; 56% give the right one (70% before), the rest none (an edge near the crease). Where the light falls slowly over 25 to 75 mm 87% are right, 31% before.
-const TOGETHER = {line: 0.6, near: 1.5, far: 5, half: 20, slope: [-0.3, 0.5], bow: [-0.01, -0.005, 0, 0.005, 0.01], deep: [-0.02, 0.05], apart: 3, gap: 2, free: 0.8, slim: [1.1, 1.25], share: 0.9, dark: 0.02, faint: 0.013, even: 3, fall: 0.6};
-function creaseTogether(patches, even, least = TOGETHER.dark) {                             // {L: mm along the table from the middle fingertip, dark}, {shadow: true} or null
+const TOGETHER = {line: 0.6, near: 1.5, far: 5, half: 20, slope: [-0.3, 0.5], bow: [-0.01, -0.005, 0, 0.005, 0.01], deep: [-0.02, 0.05], apart: 3, gap: 2, free: 0.8, slim: [1.1, 1.25], share: 0.9, dark: 0.02, faint: 0.013, even: 3, fall: 0.6, arm: [0.55, 0.58], reach: 6};
+function creaseTogether(patches, even, least = TOGETHER.dark, place = null) {                             // {L: mm along the table from the middle fingertip, dark}, {shadow: true} or null
   patches = patches.filter(Boolean);
   if (!patches.length) return null;
   const T = TOGETHER, S = WRIST.along, nx = patches[0].nx, mid = (nx - 1) / 2, lo = Math.min(...patches.map(p => p.from)), n = Math.round((Math.max(...patches.map(p => p.from + p.nL * S)) - lo) / S);
@@ -1178,7 +1185,8 @@ function creaseTogether(patches, even, least = TOGETHER.dark) {                 
   const rows = Array.from({length: n}, (_, i) => { let t = 0; for (let j = 0; j < nx; j++) t += on[i * nx + j]; return t * WRIST.across; }), w = rows.map((_, i) => { let t = 0, m = 0; for (let q = Math.max(0, i - 6); q <= Math.min(n - 1, i + 6); q++) { const g = Math.exp(-((q - i) ** 2) / 18); t += g * rows[q]; m += g; } return t / m; });
   const wrist = median(patches.map(p => p.wrist)) - lo, arm = w.slice(Math.round((wrist + 14) / S), Math.round((wrist + 40) / S)).filter(v => v > 0);
   if (arm.length < 8 / S) return null;                         // hardly any bare arm: nothing to tell the crease from a line of the palm by
-  const slim = pct(arm.filter(v => v > 0.85 * median(arm)), 20);
+  const hands = patches.map(p => p.hand).filter(v => v > 0), hand = hands.length ? median(hands) : 0, seen = pct(arm.filter(v => v > 0.85 * median(arm)), 20), slim = Math.max(seen, T.arm[1] * hand);
+  if (seen < T.arm[0] * hand) return {shadow: true};
   // how evenly the arm is lit: its darkest place against its lightest, across the middle
   const lit = rows.map((_, i) => { let t = 0, m = 0; for (let x = -15; x <= 15; x++) { const k = i * nx + mid + x; if (on[k]) { t += light[k]; m++; } } return m > 20 ? t / m : NaN; }).filter((v, i) => v > 0 && w[i] > 0.85 * slim && w[i] <= T.slim[0] * slim && Math.abs(i * S - wrist - 12) < 28);
   if (lit.length && Math.min(...lit) < T.fall * Math.max(...lit)) even = true;
@@ -1221,8 +1229,8 @@ function creaseTogether(patches, even, least = TOGETHER.dark) {                 
   const path = i => Array.from({length: 2 * T.half + 1}, (_, k) => { const x = k - T.half, [lean, bow] = way[i][x < 0 ? 0 : 1]; return i * S + lean * x + bow * x * x; });
   const own = (i, k) => { const p = path(i), q = path(k); return Math.abs(i - k) * S >= T.apart && p.filter((v, x) => Math.abs(v - q[x]) >= T.gap).length >= T.free * p.length; };
   const all = []; for (const i of peaks) if (all.every(k => own(i, k))) all.push(i);
-  const good = all.filter(i => i * S > wrist - 16 && i * S < wrist + 25 && fit(i) >= least && w[i] > 0.85 * slim);
-  if (!good.length) return even ? null : creaseTogether(patches, true, least);
+  const good = all.filter(i => i * S > wrist - 16 && i * S < wrist + 25 && fit(i) >= least && w[i] > 0.85 * slim && (place == null || Math.abs(lo + i * S - place) <= T.reach));
+  if (!good.length) return even ? null : creaseTogether(patches, true, least, place);
   const edge = shadowEdge(light, on, n, nx), off = i => { const p = path(i); return p.reduce((t, v, x) => t + v / S - edge.at(x - T.half), 0) / p.length * S; };
   const clear = edge ? good.filter(i => Math.abs(off(i)) > EDGE.hides + 1.5 * edge.wide) : good;
   if (!clear.length) return {shadow: true};
@@ -1287,10 +1295,15 @@ function summarize(results, up, both, guesses) {
   out._cover = covers.length >= Math.max(2, 0.4 * lwFrames.length) ? median(covers) : null;      // a sleeve or strap begins so many mm up the arm
   const sheet = lwFrames.some(r => r.m._wrist !== undefined);  // on a sheet of paper: one picture of the wrist from all frames
   if (sheet) {
-    const wrists = lwFrames.map(r => r.m._wrist), same = a => a && !a.shadow ? hc.filter(x => Math.abs(x - a.L) <= 3) : [];
-    let all = creaseTogether(wrists), own = same(all);
+    const wrists = lwFrames.map(r => r.m._wrist), same = a => a && !a.shadow ? alone.filter(x => Math.abs(x - a.L) <= 3) : [];
+    const size = creaseGuesses([], out.middle_fold && out.middle_fold.median, out.hand_width && out.hand_width.median).size;
+    let alone = hc, all = creaseTogether(wrists);
+    if (all && !all.shadow && size != null && Math.abs(all.L - size) > TOGETHER.reach) {
+      all = creaseTogether(wrists, false, TOGETHER.dark, size); alone = wrists.map(w => creaseTogether([w], false, TOGETHER.dark, size)).filter(a => a && !a.shadow).map(a => a.L);
+    }
+    let own = same(all);
     // photos are taken one by one, the hand lies a little differently in each and the joined line gets fainter: a fainter one counts when most of the photos show a clear one there by themselves
-    if (!all) { all = creaseTogether(wrists, true, TOGETHER.faint); own = same(all); if (own.length < Math.max(3, 0.6 * lwFrames.length)) own = []; }
+    if (!all) { all = creaseTogether(wrists, true, TOGETHER.faint, size); own = same(all); if (own.length < Math.max(3, 0.6 * lwFrames.length)) own = []; }
     out._crease.found = own.length;
     out._crease.together = true;
     if (own.length && own.length >= 0.4 * lwFrames.length) {

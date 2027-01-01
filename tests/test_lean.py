@@ -45,7 +45,7 @@ def run(jobs):
             pg.add_init_script(SEEDED)
             pg.goto(f'http://127.0.0.1:{port}/mat/hm-mat-a4.json')
             pg.set_content('<p id="status"></p><p id="prog"></p>')
-            pg.add_script_tag(content='\n'.join(open(os.path.join(ROOT, 'web', f), encoding='utf-8').read() for f in ('measure.js', 'side.js', 'lean.js')))
+            pg.add_script_tag(content='\n'.join(open(os.path.join(ROOT, 'web', 'measure', f), encoding='utf-8').read() for f in ('measure.js', 'side.js', 'lean.js')))
             pg.add_script_tag(url=f'http://127.0.0.1:{port}/tests/sim_hand.js')
             out.append(pg.evaluate(SEE, job))
             pg.close()

@@ -60,7 +60,7 @@ def run(job):
         pg.add_init_script(SEEDED)
         pg.goto(f'http://127.0.0.1:{port}/mat/hm-mat-a4.json')
         pg.set_content('<p id="status"></p><p id="prog"></p>')
-        pg.add_script_tag(content='\n'.join(open(os.path.join(ROOT, 'web', f), encoding='utf-8').read() for f in ('measure.js', 'side.js', 'lean.js')))
+        pg.add_script_tag(content='\n'.join(open(os.path.join(ROOT, 'web', 'measure', f), encoding='utf-8').read() for f in ('measure.js', 'side.js', 'lean.js')))
         out = pg.evaluate(RUN, ['/' + os.path.relpath(scan, ROOT).replace(os.sep, '/') + '/', start, pictures])
         b.close()
     return scan, out

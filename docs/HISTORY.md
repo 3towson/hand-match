@@ -12,7 +12,9 @@ a row in [VERSIONS-TH.md](VERSIONS-TH.md), and no absolute sizes of anyone's han
 
 ## Open issues
 
-1. Hand length vs tape: checked on 26 scans (see findings above), about +1 mm on the latest; how the tape value was
+Written in December 2026, before version 14. Some of it is settled since: how hand length and width compare with a tape (2026-12-23), the thumb's circumference (versions 15 and 24).
+
+1. Hand length vs tape: checked on 26 scans (see the findings further down), about +1 mm on the latest; how the tape value was
    taken is not known yet. Hand width has no reference value yet (ask for one with the fingers as when scanning).
    Tape values are in `scans/tape.txt`; never copy them into tracked files (public repo).
 2. Wrist creases ~1 cm apart: handled by the crease vote in `summarize` (2026-12-17); watch new scans for frames that

@@ -1103,27 +1103,28 @@ function outlineCrease(frames) {                                  // frames: [[m
 // The edge of a shadow that lies across the wrist (the phone's, the user's own), in the picture creaseTogether looks at: {at(x): its row, x across the arm from the middle, e: the same in the
 // middle, t: its slope, k: the share of the light left behind it, wide} or null. It looks like a line and hides the crease where it falls on it. Found as the step that explains the light (its
 // logarithm) better than an even slope does, over near mm to both sides, soft over about 4 times wide mm; under least of the light left, in the middle and on both sides of the arm.
+// left: and behind it, near mm farther on, it must still be darker than that share. The heel of a well lit palm grows darker towards the crease and the arm is light again after it, which looks like a step but is none.
 // What creaseTogether does with it: no line within hides mm of it counts (1.5 times wide more where it is soft). An edge nearer the fingers than the line found, where the arm is still slim
 // (slim: times its own width), can have hidden the crease, and the line is the second one farther up: then it has to be as dark as first creases are, dark, and within past mm of the edge sure.
 // With an edge farther up the arm the line must lie where the arm is slim. Otherwise no length, and the page says that a shadow is why.
-const EDGE = {least: 0.6, wide: [0.7, 1.5, 3], tilt: [-0.45, -0.3, -0.15, 0, 0.15, 0.3, 0.45], near: 14, hides: 5, past: 11, slim: 1.2, sure: 0.035, dark: 0.026};
+const EDGE = {least: 0.6, left: 0.78, wide: [0.7, 1.5, 3], tilt: [-0.45, -0.3, -0.15, 0, 0.15, 0.3, 0.45], near: 14, hides: 5, past: 11, slim: 1.2, sure: 0.035, dark: 0.026};
 function shadowEdge(light, on, n, nx) {
   const S = WRIST.along, mid = (nx - 1) / 2, near = Math.round(EDGE.near / S), steps = EDGE.wide.map(w => Array.from({length: 2 * near + 1}, (_, i) => 1 / (1 + Math.exp(-(i - near) * S / w))));
   const step = (row, q, e) => {                                 // log light = a + b i + c q over near mm on both sides of row e: how much c q adds to the even slope, against what is left, and the share of the light left
-    let m = 0, x = 0, y = 0, u = 0, xx = 0, xy = 0, xu = 0, uu = 0, uy = 0, yy = 0;
-    for (let i = -near; i <= near; i++) { const v = row[e + i], g = q[i + near]; if (v === v && v !== undefined) { m++; x += i; y += v; u += g; xx += i * i; xy += i * v; xu += i * g; uu += g * g; uy += g * v; yy += v * v; } }
-    if (m < 1.2 * near) return {score: -1, k: 1};
+    let m = 0, x = 0, y = 0, u = 0, xx = 0, xy = 0, xu = 0, uu = 0, uy = 0, yy = 0; const ends = [0, 0, 0, 0];
+    for (let i = -near; i <= near; i++) { const v = row[e + i], g = q[i + near]; if (v === v && v !== undefined) { m++; x += i; y += v; u += g; xx += i * i; xy += i * v; xu += i * g; uu += g * g; uy += g * v; yy += v * v; if (2 * Math.abs(i) > near) { const d = i < 0 ? 0 : 2; ends[d] += v; ends[d + 1]++; } } }
+    if (m < 1.2 * near || !ends[1] || !ends[3]) return {score: -1, k: 1};
     xx -= x * x / m; xy -= x * y / m; xu -= x * u / m; uu -= u * u / m; uy -= u * y / m; yy -= y * y / m;
     const free = uu - xu * xu / xx, c = (uy - xu * xy / xx) / free, more = c * c * free;
-    return {score: 2 * more - (yy - xy * xy / xx), k: Math.exp(-Math.abs(c))};
+    return {score: 2 * more - (yy - xy * xy / xx), k: Math.exp(-Math.abs(c)), left: Math.exp(-Math.abs(ends[0] / ends[1] - ends[2] / ends[3]))};
   };
   let best = null;
   for (const t of EDGE.tilt) {
     // the light along the arm, all of it and its three thirds: the heel of the palm is often much lighter than the arm too, but not from side to side
     const rows = [[-20, 20], [-20, -7], [-6, 6], [7, 20]].map(([from, to]) => Array.from({length: n}, (_, i) => { let a = 0, m = 0; for (let x = from; x <= to; x++) { const y = Math.round(i + t * x / S); if (y >= 0 && y < n && on[y * nx + mid + x]) { a += light[y * nx + mid + x]; m++; } } return m > 0.6 * (to - from) ? Math.log(a / m) : NaN; }));
     steps.forEach((q, j) => { for (let e = 8; e < n - 8; e++) {
-      const {score, k} = step(rows[0], q, e);
-      if (k < EDGE.least && score > 0 && !(best && best.score >= score) && rows.slice(1).every(row => step(row, q, e).k < EDGE.least)) best = {score, k, e, t, wide: EDGE.wide[j], at: x => e + t * x / S};
+      const {score, k, left} = step(rows[0], q, e);
+      if (k < EDGE.least && left < EDGE.left && score > 0 && !(best && best.score >= score) && rows.slice(1).every(row => step(row, q, e).k < EDGE.least)) best = {score, k, e, t, wide: EDGE.wide[j], at: x => e + t * x / S};
     } });
   }
   return best;
@@ -1139,7 +1140,7 @@ function shadowEdge(light, on, n, nx) {
 // mistake and one gets none; single frames nearly as good. The numbers were chosen on the first half of them.
 // Shadows: where the arm is lit unevenly (its darkest place under fall of its lightest; 0.67 and more in 250 rounds without a shadow on it) or no line is found, every picture is first set
 // against its own light (even: mm, sigma). Shadows drawn over the wrists of 75 real scans of four hands (2027-01-01), edge -12 to 18 mm from the crease: with edges 2 to 15 mm wide 28% of the
-// pictures gave a length more than 2 mm off before, 3% now; 56% give the right one (70% before), the rest none (an edge near the crease). Where the light falls slowly over 25 to 75 mm 89% are right, 31% before.
+// pictures gave a length more than 2 mm off before, 3% now; 56% give the right one (70% before), the rest none (an edge near the crease). Where the light falls slowly over 25 to 75 mm 87% are right, 31% before.
 const TOGETHER = {line: 0.6, near: 1.5, far: 5, half: 20, slope: [-0.3, 0.5], bow: [-0.01, -0.005, 0, 0.005, 0.01], deep: [-0.02, 0.05], apart: 3, gap: 2, free: 0.8, slim: [1.1, 1.25], share: 0.9, dark: 0.02, faint: 0.013, even: 3, fall: 0.6};
 function creaseTogether(patches, even, least = TOGETHER.dark) {                             // {L: mm along the table from the middle fingertip, dark}, {shadow: true} or null
   patches = patches.filter(Boolean);

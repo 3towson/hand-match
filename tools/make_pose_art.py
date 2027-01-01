@@ -1,4 +1,4 @@
-"""Draw the picture of the wrong finger pose for the app: ios/HandMeasure/Poses/pose-nail.png.
+"""Draw the picture of the wrong finger pose for the app: ios/Shared/Poses/pose-nail.png.
 
     python tools/make_pose_art.py
 
@@ -10,7 +10,7 @@ Needs playwright (as test_engine.py). FingerSideView.swift shows them by name.
 import os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DST = os.path.join(ROOT, 'ios', 'HandMeasure', 'Poses')
+DST = os.path.join(ROOT, 'ios', 'Shared', 'Poses')
 SKIN, DARK, LINE, NAIL = '#dba88b', '#c98f72', '#6b4030', '#f7dfd2'
 SHAPE = f'fill="{SKIN}" stroke="{LINE}" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"'
 FOLD = f'fill="none" stroke="{LINE}" stroke-width="4" stroke-linecap="round" opacity=".55"'

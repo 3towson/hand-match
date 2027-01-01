@@ -62,7 +62,7 @@ jobs:
           path: ios/HandMatch.ipa
           retention-days: 30
 
-  # ios/HandMeasureTests on a simulator. Apart from the build, so that nobody waits for it to get the app file.
+  # ios/Tests/HandMatchDev on a simulator. Apart from the build, so that nobody waits for it to get the app file.
   test:
     runs-on: macos-15-intel
     timeout-minutes: 40
@@ -82,7 +82,7 @@ jobs:
             test > test.log 2>&1 || { grep -E "error:|failed|fatal" test.log | sort -u | head -60; tail -60 test.log; exit 1; }
           grep -E "Test Case|Executed|the result page answered" test.log
 
-  # Every screen of Hand Match around the scan as a picture (ios/HandMatchTests), with a made-up hand: the artifact "screens".
+  # Every screen of Hand Match around the scan as a picture (ios/Tests/HandMatch), with a made-up hand: the artifact "screens".
   screens:
     runs-on: macos-15-intel
     timeout-minutes: 40

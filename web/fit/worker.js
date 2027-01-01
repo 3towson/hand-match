@@ -1,6 +1,6 @@
 // The slow parts, away from the page: building the hand, its skin, and solving the grips. The page starts two of these, one for the skin
 // (about a second a surface) and one for the grips (about 0.05 s each), so that turning the model never waits.
-importScripts('../hand3d.js', 'mice.js', 'mouse-shape.js', 'grip.js', 'skin.js', 'judge.js');
+importScripts('../hand3d/hand3d.js', 'mice.js', 'mouse-shape.js', 'grip.js', 'skin.js', 'judge.js');
 
 let hand = null, rig = null;
 const shapes = new Map();

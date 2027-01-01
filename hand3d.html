@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>มือ 3D · HandMatch</title>
-<link rel="stylesheet" href="web/style.css">
+<link rel="stylesheet" href="web/site/style.css">
 <style>
 .view3d{width:100%;aspect-ratio:1/1;max-height:78vh;touch-action:none;cursor:grab}
 .views{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;margin-top:10px}
@@ -14,8 +14,8 @@
 </style>
 <script type="importmap">{"imports": {"three": "./web/vendor/three/three.module.min.js", "three/addons/controls/OrbitControls.js": "./web/vendor/three/OrbitControls.js"}}</script>
 <!-- web-only -->
-<link rel="stylesheet" href="web/handmatch.css">
-<script src="web/handmatch.js" defer></script>
+<link rel="stylesheet" href="web/site/handmatch.css">
+<script src="web/site/handmatch.js" defer></script>
 <!-- /web-only -->
 </head>
 <body>
@@ -76,9 +76,9 @@
 </div>
 </section>
 </main>
-<script src="web/measure.js"></script>
-<script src="web/hand3d.js"></script>
-<script src="web/hand-skin.js"></script>
-<script type="module" src="web/hand3d_page.js"></script>
+<script src="web/measure/measure.js"></script>
+<script src="web/hand3d/hand3d.js"></script>
+<script src="web/hand3d/hand-skin.js"></script>
+<script type="module" src="web/hand3d/hand3d_page.js"></script>
 </body>
 </html>

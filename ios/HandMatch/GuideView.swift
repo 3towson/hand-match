@@ -55,7 +55,7 @@ extension ScanModel {
     }
 }
 
-/// The whole screen around whatever gives the picture: the camera, or in ios/HandMatchTests a made-up one.
+/// The whole screen around whatever gives the picture: the camera, or in ios/Tests/HandMatch a made-up one.
 struct ScanScreen<Camera: View>: View {
     let look: ScanLook
     let hint: ScanHint

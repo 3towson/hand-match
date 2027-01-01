@@ -144,7 +144,7 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
 ## State (2026-12-15)
 
 - Version 32 (2027-01-01, branch `claude/project-thread-6nbxzo`, from 31; differences in mm): finger thickness from the scan itself, the phone leaning over the flat hand, **in Hand Match Dev only** (`ScanModel(lean: true)`). The owner that day, after scanning with 31: length and width
-  are good now, finger thickness is hard to take and not accurate, find a better way or another pose. **No real hand has been measured this way yet: one scan decides whether it stays.**
+  are good now, finger thickness is hard to take and not accurate, find a better way or another pose. Hand Match Dev on the iPhone 13 Pro since that day. **No real hand has been measured this way yet: the first scans decide whether it stays.**
   - Why: the five finger poses (15 recordings since version 18) are no better than the width alone. Circumference against the tape, mean size, first / second hand: base 2.2 / 2.7 (width alone 1.2 / 1.9), middle segment 1.3 / 1.5 (width with the usual thickness 1.1 / 1.7); 11-30 takes and
     60-130 s each, many right poses refused. So they are off the main way (still under "ความอ้วนนิ้วที่ถ่ายไว้"); their `back` photo still gives the 3D hand its joints.
   - Now, after the three rounds and with the hand where it is, the phone leans over it to the thumb's side and to the little finger's (33-54 degrees, 8 pictures each, `LeanGauge` shows how far, can be skipped). `leanSide` (web/lean.js): an outline seen from angle q is w^2 = P + Q cos 2q + R sin 2q;

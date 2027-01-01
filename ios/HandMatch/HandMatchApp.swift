@@ -16,7 +16,3 @@ struct HandMatchApp: App {
         }
     }
 }
-
-extension Color {
-    static let violet = Color(red: 0.416, green: 0.271, blue: 0.918)      // --violet of web/fit/app.css
-}

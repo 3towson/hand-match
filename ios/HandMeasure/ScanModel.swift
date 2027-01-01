@@ -24,6 +24,14 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     @Published var canCapture = false              // hand ready and the phone straight above it
     @Published var message = "วางมือบนโต๊ะ ถือมือถือตรงเหนือมือ 30–35 ซม. แล้วกด ถ่ายกรอบมือ"
     @Published var tilt: Double = 0
+    // The same for a camera screen that says it in its own words (Hand Match, GuideView):
+    @Published private(set) var trouble: String? = nil     // before a scan: what keeps it from starting, worst first
+    @Published private(set) var going = false              // during a scan: nothing is in the way
+    @Published private(set) var level = false              // the phone is straight above the hand
+    @Published private(set) var lit = false                // the palm is neither too dark nor glaring
+    @Published private(set) var beyond: CGSize? = nil      // where the phone is beside the hand, in degrees as on the screen (+ right, + down); nil: not known
+    @Published private(set) var saving = false             // the scan is over and being written
+    private var startWithOutline = false                   // begin() was pressed: the scan starts as soon as the outline is made
     @Published var saved = 0                       // frames saved in all rounds
     static let straightFrames = 12                 // frames from straight above that make one round
     /// A scan is 3 placements: after each round the hand is lifted and put down again, and the engine averages the
@@ -174,7 +182,16 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         message = "ถือนิ่ง ๆ กำลังทำกรอบมือ…"
     }
 
+    /// One press instead of two: makes the outline from the next good picture and starts the scan with it.
+    func begin() {
+        guard canCapture, !makingTemplate, !scanning, !saving else { return }
+        clearTemplate()
+        startWithOutline = true
+        makingTemplate = true
+    }
+
     func clearTemplate() {
+        startWithOutline = false
         template = nil
         templateEdge = nil
         pinned = nil
@@ -234,6 +251,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     func finish() {
         guard scanning, let w = writer else { return }
         scanning = false
+        saving = true
         betweenRounds = false
         message = "กำลังบันทึก…"
         var extra: [String: Any] = ["lifts": lifts, "lifting": lifting]
@@ -243,6 +261,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         if Paper.mode { extra["paper"] = Paper.size; extra["model"] = Paper.model }
         w.finish(palmUp: palmUp, skipped: skipped, extra: extra) { [weak self] url in
             guard let self = self else { return }
+            self.saving = false
             if let url = url {
                 People.setName(UserDefaults.standard.string(forKey: "person") ?? "", of: url)   // typed in on the home screen
                 self.finishedURL = url
@@ -649,6 +668,8 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
     }
 
     private func handle(frame: ARFrame, hand: [CGPoint]?, edge: [CGPoint]?, triedEdge: Bool, W: CGFloat, H: CGFloat, display: CGAffineTransform) {
+        var fine = false
+        defer { if going != fine { going = fine } }
         if Paper.mode { followPaper(frame, hand, W: W, H: H, display: display) }
         watchLift(frame, hand, W: W, H: H)
         guard let hand = hand else {
@@ -656,6 +677,10 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
             handReady = false
             handFits = false
             canCapture = false
+            trouble = nil
+            level = false
+            lit = false
+            beyond = nil
             skip("no hand")
             settling = []
             if leaning {
@@ -698,12 +723,16 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         if let g = guide { lastZone = g.zone }
         if leaning { lean(frame: frame, hand: hand, inside: inside, rightSide: rightSide, guide: guide); return }
         handReady = inside && wristInView && straight && rightSide && spreadOK
-        canCapture = handReady && guide != nil && tilt < 8 && (!Paper.mode || corners.count == 4)
+        level = guide != nil && tilt < 8
+        canCapture = handReady && level && (!Paper.mode || corners.count == 4)
+        beyond = guide.map { ScanModel.onView($0, points) }
+        lit = brightness.map { !tooDark && $0 <= ScanModel.maxBrightness } ?? false
         if makingTemplate && triedEdge && canCapture {             // this frame was looked at for the hand's edge
             template = points
             templateEdge = edge?.map(toView)
             pin(frame, hand, edge)
             makingTemplate = false
+            if startWithOutline { startWithOutline = false; start() }
         }
         let noTable = Paper.mode ? "ก้มกล้องลง ถือให้ตรงเหนือมือ" : "ส่ายมือถือช้า ๆ ให้ระบบเห็นพื้นโต๊ะ"
         let outlineHint: String? = template == nil ? nil : self.outlineHint(frame, W: W, H: H, display: display)
@@ -723,6 +752,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
         else if tooDark { problem = darkHint }
         else if let b = brightness, b > ScanModel.maxBrightness { problem = "แสงจ้าไป รอยพับข้อมือจะไม่เห็น หลบแดด หรือปิดไฟฉาย" }
         else { problem = nil }
+        trouble = problem
 
         if !scanning {
             if let problem = problem { message = problem }
@@ -774,6 +804,7 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
             lastSaveTime = frame.timestamp
             tick.impactOccurred()
         }
+        fine = outlineHint == nil
         if roundSaved >= ScanModel.straightFrames {
             if round >= ScanModel.rounds {
                 guard leanAfter else { finish(); return }
@@ -900,6 +931,16 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
 
     /// beside: degrees from straight above the hand to its side, + on the thumb's; along: the same towards the fingertips.
     struct Guide { let tilt: Double; let zone: Zone; let beside: Double; let along: Double }
+
+    /// The phone's place beside the hand as seen on the screen: a hand may point anywhere in the picture.
+    static func onView(_ g: Guide, _ p: [CGPoint]) -> CGSize {
+        guard p.count == 21 else { return .zero }
+        let dx = p[9].x - p[0].x, dy = p[9].y - p[0].y, long = max(hypot(dx, dy), 1), u = CGPoint(x: dx / long, y: dy / long)
+        var s = CGPoint(x: -u.y, y: u.x)                       // across the hand, to the thumb's side
+        if (p[2].x - p[0].x) * s.x + (p[2].y - p[0].y) * s.y < 0 { s = CGPoint(x: -s.x, y: -s.y) }
+        let a = CGFloat(g.along), b = CGFloat(g.beside)
+        return CGSize(width: u.x * a + s.x * b, height: u.y * a + s.y * b)
+    }
 
     /// Camera position relative to the hand on the table, from ARKit raycasts onto the table plane.
     private func guidance(frame: ARFrame, hand: [CGPoint], W: CGFloat, H: CGFloat) -> Guide? {

@@ -2,11 +2,15 @@
 
     python tools/crease_lab.py dump                    # every scan under scans/ (as tools/compare_scans.py finds them); 2-4 minutes
     python tools/crease_lab.py dump --engine <commit> scans/<folder> ...
+    python tools/crease_lab.py try [--engine <commit>]  # which line each round gives by several rules, from what dump kept; under a minute
 
 dump runs the app's page on the scans and writes scans/_lab/<scan>.json: per frame what findCrease saw (_crease_profile, _crease_wide, _crease_sides, the lines
 it offers), the other sizes and the tracked points, and per round one picture of the wrist from above (the mean of the frames, brightness only, 0.5 mm a
 pixel along the hand and 1 mm across), next to whose hand it is and its real sizes (scans/version-set.tsv, person.txt). Then all of it goes into scans/_lab.json.gz, with P1, P2, ... for names.
-It holds real measurements: scans/ is git-ignored and it must stay there. The random parts of the calculation are seeded.
+It holds real measurements: scans/ is git-ignored and it must stay there.
+
+try takes every round as if it were the only placement of the hand, and compares the line with the one that hand usually has (the median of all its rounds;
+along the table). It prints differences in mm only, never a size, and P1, P2, ... for the hands. The random parts of the calculation are seeded.
 """
 import argparse, gzip, json, os, re, subprocess, sys, time
 from concurrent.futures import ProcessPoolExecutor
@@ -76,12 +80,17 @@ def run(job):
     return out
 
 
-def dump(tops, commit, jobs):
+def open_page(commit):
+    """engine.html of a git version or of the working copy, its script's names reachable from outside (as open_engine in test_engine.py)"""
     page = subprocess.run(['git', 'show', f'{commit}:{ENGINE}'], cwd=ROOT, capture_output=True, check=True).stdout.decode('utf-8') if commit else open(os.path.join(ROOT, ENGINE), encoding='utf-8').read()
-    a, z = '<script>\n{\n// Measuring code', '\n}\n</script>\n</body>'            # as open_engine in test_engine.py: its names reachable from outside
+    a, z = '<script>\n{\n// Measuring code', '\n}\n</script>\n</body>'
     page = page.replace('\r\n', '\n')
     assert page.count(a) == 1 and page.count(z) == 1
-    page = page.replace(a, a.replace('{\n', '')).replace(z, z.replace('}\n', ''))
+    return page.replace(a, a.replace('{\n', '')).replace(z, z.replace('}\n', ''))
+
+
+def dump(tops, commit, jobs):
+    page = open_page(commit)
     seen, scans = set(), []
     for s in [os.path.abspath(s) for top in (tops or [os.path.join(ROOT, 'scans')]) for s in find(top, bool(tops))]:
         if os.path.basename(s) not in seen:                                       # the same scan can lie in two folders
@@ -113,12 +122,177 @@ def dump(tops, commit, jobs):
         print('  ', k, v)
 
 
+# per scan and round: the lines every step of the search sees, and what else tells where the wrist is
+LOOK = '''s => { const val = (v, f) => v.map(x => x == null ? NaN : x / f), rounds = {};
+  for (const f of s.frames) { if (!f.L) continue; const L = val(f.L, 100), d = val(f.d, 1e5);
+    const m = {...f.num, _crease_profile: L.map((x, i) => [x, d[i]]), _crease_wide: f.wide && f.wide.map(w => w && val(w, 1e5)), _crease_sides: f.sides && f.sides.map(q => val(q, 100)), _crease_cands: f.cands.map(c => ({L: c[0], rel: c[1], off: c[2]})), _cover: f.num._cover ?? null};
+    (rounds[f.round] = rounds[f.round] || []).push({tilt: f.tilt, m}); }
+  const look = all => { const straight = all.filter(r => r.tilt < 10), ms = (straight.length >= 5 ? straight : all).map(r => r.m), mid = k => { const v = ms.map(m => m[k]).filter(x => x > 0); return v.length ? median(v) : null; };
+    const c = votedCrease(ms), hc = ms.filter(m => m._hl_crease > 0), voted = c && hc.length >= Math.max(3, 0.4 * ms.length) ? median(c.map(x => x.L)) : null, use = ms.filter(m => m._crease_wide && m._crease_sides);
+    return {n: ms.length, seen: hc.length, cover: ms.some(m => m._cover != null), voted, averaged: averagedCrease(ms.map(m => m._crease_profile)), bent: bentCrease(ms), strip: averagedLines(ms.map(m => m._crease_profile)).map(p => [p.L, p.d, p.clear]),
+      wide: use.length >= 5 ? bentLines(use).map(p => [p.L, p.d]) : [], outline: use.length ? outlineCrease(use.map(m => m._crease_sides)) : null, sides: sidesAt(use.map(m => m._crease_sides)), width: mid('hand_width'), middle: mid('middle_length'), index: mid('index_length'), ring: mid('ring_length'), wrist: mid('hand_length'), fw: mid('middle_width'),
+      from: Math.min(...ms.flatMap(m => m._crease_profile.map(p => p[0]))), to: Math.max(...ms.flatMap(m => m._crease_profile.map(p => p[0])))}; };
+  return {rounds: Object.fromEntries(Object.entries(rounds).map(([n, r]) => [n, look(r)])), all: Object.keys(rounds).length > 1 ? look(Object.values(rounds).flat()) : null}; }'''
+# where the arm is so much wider than at its narrowest, both sides together and each alone: [[share, mm from the fingertip by both, by one side, by the other], ...], and the narrowest places
+SIDES = '''window.sidesAt = frames => { if (!frames.length) return null; const from = Math.ceil(Math.min(...frames.map(f => f[0][0]))), to = Math.max(...frames.map(f => f[f.length - 1][0])), x = []; for (let L = from; L < to; L++) x.push(L);
+  const at = (f, L, k) => { const i = f.findIndex(p => p[0] >= L); if (i < 0 || !i && f[0][0] > L) return NaN; if (f[i][0] === L) return f[i][k]; const t = (L - f[i - 1][0]) / (f[i][0] - f[i - 1][0]); return f[i - 1][k] * (1 - t) + f[i][k] * t; };
+  const half = k => x.map(L => { const v = frames.map(f => at(f, L, k)).filter(v => !isNaN(v)); return v.length ? median(v) : NaN; }), one = half(1), other = half(2), both = one.map((v, i) => v + other[i]);
+  const smooth = v => v.map((_, i) => { const w = v.slice(Math.max(0, i - 3), i + 4).filter(q => !isNaN(q)); return w.length ? w.reduce((s, q) => s + q, 0) / w.length : NaN; }), out = [];
+  for (const more of [0.05, 0.1, 0.15, 0.2, 0.3]) out.push([more, ...[both, one, other].map(raw => { const v = smooth(raw), ok = v.map((q, i) => isNaN(q) ? -1 : i).filter(i => i >= 0 && x[i] > x[0] + 20); if (!ok.length) return null;
+    const slim = ok.reduce((p, i) => v[i] < v[p] ? i : p); let i = slim; while (i > 0 && !(v[i] >= v[slim] * (1 + more))) i--; return i > 0 ? x[i] : null; })]);
+  return out; }'''
+
+
+def rules(commit):
+    import math
+    import numpy as np
+    from playwright.sync_api import sync_playwright
+    page, every = open_page(commit), json.load(gzip.open(LAB + '.json.gz', 'rt', encoding='utf-8'))
+    rows = []                                                      # one per round
+    with sync_playwright() as p:
+        exe, port = os.environ.get('CHROME'), serve()
+        b = p.chromium.launch(executable_path=exe) if exe else p.chromium.launch()
+        pg = b.new_page()
+        pg.add_init_script(SEEDED)
+        pg.route(re.compile(r'/engine\.html'), lambda r: r.fulfill(body=page, content_type='text/html; charset=utf-8'))
+        pg.goto(f'http://127.0.0.1:{port}/{ENGINE}')
+        pg.evaluate(SIDES if SIDES.startswith('()') else '() => { ' + SIDES + ' }')
+        for name, s in sorted(every.items()):
+            if 'error' in s or not s.get('up') or not s['frames']:
+                continue
+            got = pg.evaluate(LOOK, {'frames': s['frames']})
+            fold = (s['summary'].get('middle_fold') or {})
+            lifted = bool(s.get('lifts'))
+            n = len(got['rounds'])
+            for i, (k, r) in enumerate([*got['rounds'].items(), *([('all', got['all'])] if got['all'] else [])]):
+                r.update(scan=name, round=k, hand=s['person'] or name, known=bool(s['person']), lifted=lifted, tape=s['owner'], fold=(fold['rounds'][i] if k != 'all' and fold.get('rounds') and len(fold['rounds']) == n else fold.get('mm')))
+                rows.append(r)
+        b.close()
+    now = lambda r: r['voted'] if r['voted'] is not None else r['averaged']
+    one = [r for r in rows if r['round'] != 'all' and r['n'] >= 5]
+    usual = {}
+    for h in {r['hand'] for r in one}:
+        v = [now(r) for r in one if r['hand'] == h and now(r) is not None]
+        if v:
+            usual[h] = float(np.median(v))
+    one = [r for r in one if r['hand'] in usual]
+    U = lambda r: usual[r['hand']]
+    hands = sorted({r['hand'] for r in one if r['known']}, key=lambda h: int(h[1:]))
+    print(f'{len(one)} rounds of {len({r["scan"] for r in one})} scans; {len(hands)} hands with a name, {len({r["hand"] for r in one if not r["known"]})} scans without')
+    print('\n1. the rule as it is, each round alone: rounds, none found, over 4 mm from the usual line, sd of the others')
+    for h in hands + ['no name']:
+        v = [r for r in one if (r['hand'] == h if h != 'no name' else not r['known'])]
+        d = [now(r) - U(r) for r in v if now(r) is not None]
+        good = [x for x in d if abs(x) <= 4]
+        print(f'   {h:8s} {len(v):4d} {len(v) - len(d):3d} {len(d) - len(good):3d}  {np.std(good) if good else float("nan"):.2f}')
+    # what else tells where the crease is
+    def made(r):
+        out = {'outline': r['outline'], 'tracked wrist': r['wrist']}
+        for j, (more, *v) in enumerate(r['sides'] or []):
+            for q, x in zip(('both', 'one', 'other'), v):
+                out[f'sides {q} +{more:.0%}'] = x
+        return out
+    def size(r):
+        return {'finger to fold': r['fold'], 'middle finger': r['middle'], 'hand width': r['width'], 'fold and width': (r['fold'] * r['width']) ** 0.5 if r['fold'] and r['width'] else None,
+                'fingers': (r['middle'] + r['index'] + r['ring']) / 3 if r['middle'] and r['index'] and r['ring'] else None, 'fold2 width': (r['fold'] ** 2 * r['width']) ** (1 / 3) if r['fold'] and r['width'] else None}
+    good = [r for r in one if now(r) is not None and abs(now(r) - U(r)) <= 4]
+    med = lambda v: float(np.median(v)) if len(v) else float('nan')
+    guess = {}                                                     # name -> function(row, hand left out) -> mm from the fingertip
+    def spread(name, per_hand, all_err):
+        between = [med(v) for v in per_hand.values() if v]
+        within = [x - med(v) for v in per_hand.values() for x in v]
+        print(f'   {name:20s} {len(all_err):4d} rounds  sd {np.std(all_err):5.1f}  between hands {np.std(between):5.1f}  in one hand {np.std(within):5.1f}  over 8 off {sum(abs(x) > 8 for x in all_err):3d}   by hand ' + ' '.join(f'{med(per_hand[h]):+.0f}' if per_hand.get(h) else '.' for h in hands))
+    print('\n2. where the crease should be by something else, against the usual line, every hand judged by what the OTHER hands say')
+    def groups(val):
+        per = {}
+        for r in good:
+            x = val(r)
+            if x is not None:
+                per.setdefault(r['hand'] if r['known'] else 'no name', []).append(x)
+        return per
+    for name in made(good[0]):
+        per = groups(lambda r: None if made(r)[name] is None else made(r)[name] - U(r))
+        if len(per) < 3:
+            continue
+        off = lambda h, per=per: med([med(v) for k, v in per.items() if k != h and v])
+        guess[name] = lambda r, name=name, off=off: None if made(r).get(name) is None else made(r)[name] - off(r['hand'] if r['known'] else 'no name')
+        per2 = groups(lambda r: None if guess[name](r) is None else guess[name](r) - U(r))
+        spread(name, per2, [x for v in per2.values() for x in v])
+    for name in size(good[0]):
+        per = groups(lambda r: None if not size(r)[name] else U(r) / size(r)[name])
+        if len(per) < 3:
+            continue
+        k = lambda h, per=per: med([med(v) for q, v in per.items() if q != h and v])
+        guess[name] = lambda r, name=name, k=k: None if not size(r)[name] else size(r)[name] * k(r['hand'] if r['known'] else 'no name')
+        per2 = groups(lambda r: None if guess[name](r) is None else guess[name](r) - U(r))
+        spread(name, per2, [x for v in per2.values() for x in v])
+        print(f'      (usual line / this size, middle of the hands: {med([med(v) for v in per.values()]):.3f})')
+    def both(*names):
+        def f(r):
+            v = [guess[n](r) for n in names if guess[n](r) is not None]
+            return sum(v) / len(v) if v else None
+        return f
+    guess['outline + fold'] = both('outline', 'finger to fold')
+    guess['outline + fold&width'] = both('outline', 'fold and width')
+    guess['outline + width'] = both('outline', 'hand width')
+    for name in ('outline + fold', 'outline + fold&width', 'outline + width'):
+        per2 = groups(lambda r: None if guess[name](r) is None else guess[name](r) - U(r))
+        spread(name, per2, [x for v in per2.values() for x in v])
+    show = lambda v, u: ' '.join(f'{x[0] - u:+.0f}({x[1] * 1000:.0f})' for x in v)
+    print('\n3. rounds over 4 mm off, or without a line: every line seen, as mm from the usual one (darkness x 1000)')
+    for r in one:
+        x = now(r)
+        if x is None or abs(x - U(r)) > 4:
+            u, top = U(r), lambda v: sorted(sorted(v, key=lambda q: -q[1])[:6])
+            g = ' '.join(f'{n} {guess[n](r) - u:+.0f}' for n in ('outline', 'finger to fold', 'fold and width') if guess[n](r) is not None)
+            off = lambda v: 'none' if v is None else f'{v - u:+.1f}'
+            who, cover = r['hand'] if r['known'] else '-', ', cover' if r['cover'] else ''
+            print(f"   {r['scan']} #{r['round']} {who}: {off(x)} ({r['seen']}/{r['n']} frames{cover}) bent {off(r['bent'])} | strip {show(top(r['strip']), u)} | wide {show(top(r['wide']), u)} | {g}")
+    print('\n4. how dark the right line is against the darkest other one over 4 mm away (strip / wide): share of rounds where it is not the darkest')
+    for what in ('strip', 'wide'):
+        v = []
+        for r in good:
+            own, other = [d for L, d, *_ in r[what] if abs(L - U(r)) <= 4], [d for L, d, *_ in r[what] if abs(L - U(r)) > 4]
+            if own:
+                v.append(max(own) / max(other) if other else 9)
+        print(f'   {what}: {len(v)} rounds, not the darkest {sum(x < 1 for x in v)}; share at its lowest {min(v):.2f}, 5% {np.percentile(v, 5):.2f}, 25% {np.percentile(v, 25):.2f}; the line is missing in {len(good) - len(v)}')
+    def pick(r, what, place, sigma, least, gone=False):
+        """the line with the best of darkness and place; gone: as if the right line were not there"""
+        lines = [(L, d) for L, d, *_ in r[what] if d >= least and not (gone and abs(L - U(r)) <= 4)]
+        if place is not None:
+            c = guess[place](r)
+            if c is None:
+                return None
+            lines = [(L, math.log(d) - 0.5 * ((L - c) / sigma) ** 2) for L, d in lines if abs(L - c) <= 2.5 * sigma]
+        return max(lines, key=lambda q: q[1])[0] if lines else None
+    def line(name, f, g=None):
+        x = [(f(r), U(r), r) for r in one]
+        d = [a - u for a, u, _ in x if a is not None]
+        bad = [e for e in d if abs(e) > 4]
+        gone = '' if g is None else f'   right line taken out: gives another in {sum(g(r) is not None for r in one)}'
+        print(f'   {name:52s} none {len(x) - len(d):3d}  over 4 off {len(bad):3d}  over 8 off {sum(abs(e) > 8 for e in d):3d}  mean size of the rest {np.mean([abs(e) for e in d if abs(e) <= 4]):.2f}{gone}')
+    print('\n5. rules, each round alone')
+    line('now (vote, then average)', now)
+    line('now, or the bent line', lambda r: now(r) if now(r) is not None else r['bent'])
+    for what, leasts in (('strip', (0.004, 0.006)), ('wide', (0.005, 0.007, 0.0095))):
+        for least in leasts:
+            line(f'{what}, darkest, at least {least}', lambda r: pick(r, what, None, 0, least), lambda r: pick(r, what, None, 0, least, True))
+            for place in ('outline', 'fold and width', 'outline + fold&width'):
+                for sigma in (3, 4, 5, 6, 8):
+                    line(f'{what}, at least {least}, {place}, sigma {sigma}', lambda r: pick(r, what, place, sigma, least), lambda r: pick(r, what, place, sigma, least, True))
+    print('\n6. scans whose hand was not lifted, all their frames as one: none / over 4 off')
+    pooled = [r for r in rows if r['round'] == 'all' and not r['lifted'] and r['hand'] in usual]
+    for name, f in (('now', now), ('strip, outline + fold&width, 5', lambda r: pick(r, 'strip', 'outline + fold&width', 5, 0.004)), ('wide, outline + fold&width, 5', lambda r: pick(r, 'wide', 'outline + fold&width', 5, 0.007))):
+        d = [f(r) - U(r) for r in pooled if f(r) is not None]
+        print(f'   {name:36s} {len(pooled)} scans: none {len(pooled) - len(d)}, over 4 off {sum(abs(x) > 4 for x in d)}')
+
+
 if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8')
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('what', choices=['dump'])
+    ap.add_argument('what', choices=['dump', 'try'])
     ap.add_argument('scans', nargs='*')
     ap.add_argument('--engine', help='a git version instead of the working copy')
     ap.add_argument('--jobs', type=int, default=min(8, max(1, (os.cpu_count() or 2) // 2)))
     a = ap.parse_args()
-    dump(a.scans, a.engine, a.jobs)
+    dump(a.scans, a.engine, a.jobs) if a.what == 'dump' else rules(a.engine)

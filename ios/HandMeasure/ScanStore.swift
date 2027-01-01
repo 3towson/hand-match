@@ -127,16 +127,6 @@ enum ScanStore {
         return out
     }
 
-    /// The saved values of the person's other palm-up scans, [{key: mm}]: the result page compares a new scan with them (warnings in web/measure.js).
-    /// Results of versions before 8 are left out: their hand length was 7 mm shorter. When a later version moves hand length or width again, raise this number.
-    static func others(of scan: URL) -> [[String: Double]] {
-        let person = People.name(of: scan)
-        guard !person.isEmpty else { return [] }
-        return list().filter { $0.lastPathComponent != scan.lastPathComponent && People.name(of: $0) == person && (Double(version(of: $0) ?? "") ?? 0) >= 8 }
-            .map { Dictionary(values(of: $0).map { ($0.key, $0.mm) }, uniquingKeysWith: { first, _ in first }) }
-            .filter { $0["hand_length"] != nil }
-    }
-
     /// Whose hand, its length and how far off it is, for the list of scans.
     static func summary(of dir: URL) -> String? {
         let person = People.name(of: dir)

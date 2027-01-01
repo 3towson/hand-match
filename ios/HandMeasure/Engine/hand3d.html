@@ -934,6 +934,31 @@ const CIRC_K = 0.99;
 // In 150 rounds of 53 scans of two hands the first crease was the darkest line, no palm line reached 0.7 and no line farther up the arm was over
 // 0.8 of it: with 0.8 the four wrong rounds come right and the other 145 with a crease do not move at all.
 const CREASE_SHARE = 0.8;
+// The wrist has several creases about 1 cm apart and frames can lock onto different ones, so the frames vote: each
+// offers its clear valleys (at least CREASE_SHARE as deep as its deepest; fainter ones are often palm lines, which would
+// make the hand too short), and the crease nearest the palm (shortest length) that 40% of the offering frames, and at
+// least 3, share within 2 mm is the first crease. On the owner's 15 scans against tape: mean error 0.6 mm, at most
+// 1.2 mm, where one median per frame had been 5.8 mm long on a scan whose frames split between two creases.
+function votedCrease(frames) {                                    // frames: the measured values (m) of each; the lines that belong to the crease, [{L, rel, off}] or null
+  const offers = frames.map(m => (m._crease_cands || []).filter(c => c.rel >= CREASE_SHARE)).filter(o => o.length);
+  const need = Math.max(3, 0.4 * offers.length);
+  let crease = null;
+  for (const first of offers.flat().map(c => c.L).sort((a, b) => a - b)) {
+    let v = first, mem = [];
+    for (let it = 0; it < 3; it++) {                          // settle the cluster on its own median
+      mem = [];
+      for (const o of offers) {
+        let best = null;
+        for (const c of o) if (Math.abs(c.L - v) <= 2 && (!best || Math.abs(c.L - v) < Math.abs(best.L - v))) best = c;
+        if (best) mem.push(best);
+      }
+      if (mem.length < need) break;
+      v = median(mem.map(c => c.L));
+    }
+    if (mem.length >= need) { crease = mem; break; }
+  }
+  return crease;
+}
 // The first wrist crease from all frames together, for light too dim to show it in one: the frames' profiles, lined up by
 // their distance from the middle fingertip (the tracker's wrist point drifts by cm in dim light), are averaged, so the
 // noise goes down and the crease stays. The valley nearest the palm at least CREASE_SHARE as deep as the deepest, as in the vote,
@@ -941,7 +966,11 @@ const CREASE_SHARE = 0.8;
 // On 14 real scans dimmed to 25-45% (2026-12-22) it found the crease in 37 of 39 cases, all within 1 mm of the bright
 // scan, and gave an answer to 3 of 1560 profiles made of those frames' noise alone.
 function averagedCrease(profiles) {
-  if (profiles.length < 5) return null;
+  const valleys = averagedLines(profiles), deepest = Math.max(...valleys.map(p => p.d)), first = valleys.find(p => p.d >= CREASE_SHARE * deepest);
+  return first && first.clear ? first.L : null;
+}
+function averagedLines(profiles) {                                // [{L, d: darkness, clear}], the farthest up the arm last
+  if (profiles.length < 5) return [];
   const STEP = 0.25, mean = v => v.reduce((a, b) => a + b, 0) / v.length, line = [];
   const frames = profiles.map(profile => { const at = new Map(); for (const [L, d] of profile) { const k = Math.round(L / STEP); at.set(k, (at.get(k) || []).concat(d)); } return at; });
   const places = frames.flatMap(at => [...at.keys()]), last = Math.max(...places);
@@ -951,11 +980,9 @@ function averagedCrease(profiles) {
     const d = mean(v), off = Math.sqrt(v.reduce((t, x) => t + (x - d) ** 2, 0) / (v.length - 1) / v.length);
     line.push({L: k * STEP, d, clear: d >= 5 * off});
   }
-  if (line.length < 60) return null;
+  if (line.length < 60) return [];
   const bar = Math.max(0.004, 2.5 * 1.4826 * median(line.map(p => Math.abs(p.d))));
-  const valleys = line.filter((p, i) => i >= 8 && i < line.length - 8 && p.d >= bar && line.slice(i - 6, i + 7).every(q => q.d <= p.d));
-  const deepest = Math.max(...valleys.map(p => p.d)), first = valleys.find(p => p.d >= CREASE_SHARE * deepest);
-  return first && first.clear ? first.L : null;
+  return line.filter((p, i) => i >= 8 && i < line.length - 8 && p.d >= bar && line.slice(i - 6, i + 7).every(q => q.d <= p.d));
 }
 // The first wrist crease where neither the vote nor averagedCrease finds one: with the wrist laid out flat the crease can be faint, and it
 // is bent (3-5 mm lower towards the thumb), so the straight 12 mm strip of findCrease smears what is left of it (2026-12-28: 0 of 36 frames,
@@ -971,6 +998,14 @@ const BENT = {step: 1, dark: 0.0095, rival: 0.87, near: 4};       // mm; darknes
 function bentCrease(frames) {                                     // frames: the measured values (m) of each
   const use = frames.filter(m => m._crease_wide && m._crease_sides);
   if (use.length < 5 || frames.some(m => m._cover != null)) return null;
+  const peaks = bentLines(use);
+  if (!peaks.length) return null;
+  const best = peaks.reduce((p, q) => q.d > p.d ? q : p);
+  if (best.d < BENT.dark || peaks.some(p => Math.abs(p.L - best.L) > 4 && p.d > BENT.rival * best.d)) return null;
+  const place = outlineCrease(use.map(m => m._crease_sides));
+  return place != null && Math.abs(best.L - place) <= BENT.near ? best.L : null;
+}
+function bentLines(use) {                                         // [{L, d: darkness}] of every line
   const STEP = 0.25, C = WIDE.length, MID = (C - 1) / 2, reach = Math.round(BENT.step / STEP);
   const Ls = use.flatMap(m => m._crease_profile.map(p => p[0])), k0 = Math.round(Math.min(...Ls) / STEP), n = Math.round(Math.max(...Ls) / STEP) - k0 + 1;
   const dark = WIDE.map(() => new Float64Array(n)), seen = WIDE.map(() => new Uint16Array(n));
@@ -993,11 +1028,7 @@ function bentCrease(frames) {                                     // frames: the
   const a = side([...Array(MID).keys()]), b = side([...Array(MID).keys()].map(c => C - 1 - c)), line = a.map((v, i) => (v + b[i] + dark[MID][i]) / C);
   const peaks = [];
   for (let i = 8; i < n - 8; i++) { const w = line.slice(i - 8, i + 9); if (w.every(v => v > -1 && v <= line[i])) peaks.push({L: (i + k0) * STEP, d: line[i]}); }
-  if (!peaks.length) return null;
-  const best = peaks.reduce((p, q) => q.d > p.d ? q : p);
-  if (best.d < BENT.dark || peaks.some(p => Math.abs(p.L - best.L) > 4 && p.d > BENT.rival * best.d)) return null;
-  const place = outlineCrease(use.map(m => m._crease_sides));
-  return place != null && Math.abs(best.L - place) <= BENT.near ? best.L : null;
+  return peaks;
 }
 // Where the crease should be by the outline alone (mm from the middle fingertip): from the narrowest place of the wrist towards the fingers, the
 // arm is 10 and 20% wider this far past the crease, both sides together and the side of the little finger alone. The middle of the four; on 206 rounds of
@@ -1064,28 +1095,7 @@ function summarize(results, up) {
   }
   // seen in too few frames to be sure of, by the crease's own rule: a fuller round counts instead (combineRounds), else it is said (warnings)
   if (out.hand_width && out.hand_width.n < Math.max(3, 0.4 * lwFrames.length)) out.hand_width.few = lwFrames.length;
-  // The wrist has several creases about 1 cm apart and frames can lock onto different ones, so the frames vote: each
-  // offers its clear valleys (at least CREASE_SHARE as deep as its deepest; fainter ones are often palm lines, which would
-  // make the hand too short), and the crease nearest the palm (shortest length) that 40% of the offering frames, and at
-  // least 3, share within 2 mm is the first crease. On the owner's 15 scans against tape: mean error 0.6 mm, at most
-  // 1.2 mm, where one median per frame had been 5.8 mm long on a scan whose frames split between two creases.
-  const offers = lwFrames.map(r => (r.m._crease_cands || []).filter(c => c.rel >= CREASE_SHARE)).filter(o => o.length);
-  const need = Math.max(3, 0.4 * offers.length);
-  let crease = null, averaged = null;
-  for (const first of offers.flat().map(c => c.L).sort((a, b) => a - b)) {
-    let v = first, mem = [];
-    for (let it = 0; it < 3; it++) {                          // settle the cluster on its own median
-      mem = [];
-      for (const o of offers) {
-        let best = null;
-        for (const c of o) if (Math.abs(c.L - v) <= 2 && (!best || Math.abs(c.L - v) < Math.abs(best.L - v))) best = c;
-        if (best) mem.push(best);
-      }
-      if (mem.length < need) break;
-      v = median(mem.map(c => c.L));
-    }
-    if (mem.length >= need) { crease = mem; break; }
-  }
+  let crease = votedCrease(lwFrames.map(r => r.m)), averaged = null;
   const hc = lwFrames.map(r => r.m._hl_crease).filter(x => x != null && isFinite(x));
   out._crease = {found: hc.length, of: lwFrames.length};
   const covers = lwFrames.map(r => r.m._cover).filter(x => x != null);
@@ -1185,35 +1195,26 @@ function combineRounds(sums) {
   return out;
 }
 // What the owner of the scan should know before trusting it, the most important first: [text]. frames: the measured frames used; rounds: the
-// summaries of the rounds (or null); before: this person's other scans, [{key: mm}] (the app keeps them; empty elsewhere).
+// summaries of the rounds (or null). Everything comes from the scan itself, nothing from the person's other scans (the owner, 2027-01-01; versions 21 to 29.2
+// compared length, width and palm thickness with them).
 // The limits come from the 93 real scans of two hands (2026-12-27): a base width over the median of the four fingers lay in ODD_SHARE on all
-// but three scans, whose widths were wrong by 5 mm and more; the rounds of a lifted scan differed by 1.9 mm at most; and against the
-// median of the same hand's other scans palm thickness lay within THIN_PALM on all but three, whose length was 1.8-4.9 mm short (two on a leather
-// seat, which gives way and curves). How flat LiDAR sees the ground was tried first: it does not tell the seat from a table.
-const ODD_SHARE = {index: [0.88, 1.18], middle: [0.88, 1.18], ring: [0.88, 1.18], little: [0.7, 1.05]}, THIN_PALM = 3.5, ROUNDS_APART = 3, UNLIKE = {hand_length: 3, hand_width: 2.5};
-// still: the hand stayed where it was through all rounds (Hand Match Dev from version 29.2). Then the rounds cannot show that all of them took a wrong line, as 3 of 111 lifted
-// rounds did (9-21 mm off); the person's other scans can, so one of them is enough to say that the two differ.
-function warnings(sum, frames, rounds, before, still) {
+// but three scans, whose widths were wrong by 5 mm and more, and the rounds of a lifted scan differed by 1.9 mm at most.
+const ODD_SHARE = {index: [0.88, 1.18], middle: [0.88, 1.18], ring: [0.88, 1.18], little: [0.7, 1.05]}, ROUNDS_APART = 3;
+function warnings(sum, frames, rounds) {
   const out = [], up = !sum._down, mm = x => x.toFixed(1);
   if (up && !sum.hand_length) out.push(sum._cover != null && sum._cover < 25
     ? 'ไม่ได้ความยาวมือ เพราะแขนเสื้อ นาฬิกา หรือสายรัดอยู่ชิดหรือบังรอยพับข้อมือ · ถอดหรือถลกขึ้นไปอย่างน้อย 5 ซม. จากรอยพับ แล้วสแกนใหม่'
     : frames.filter(r => r.m._glare).length > frames.length / 2 ? 'ไม่ได้ความยาวมือ เพราะแสงจ้าจนมองไม่เห็นรอยพับข้อมือ · หลบแดดหรือไฟที่ส่องตรง ปิดไฟฉาย แล้วสแกนใหม่'
     : 'ไม่ได้ความยาวมือ เพราะเห็นรอยพับข้อมือไม่ชัด · ให้ข้อมือตรงและอยู่ในภาพ เพิ่มแสงหรือเปิดไฟฉาย แล้วสแกนใหม่');
-  if (sum.hand_length && sum._crease && sum._crease.bent) out.push(`รอยพับข้อมือจาง ความยาวมือครั้งนี้ใช้รอยที่เห็นแค่ลาง ๆ อาจคลาดได้ ${still ? 'หลาย' : '2–3'} มม. · ${still ? 'วางมือใหม่แล้ว' : ''}สแกนใหม่อีกครั้งจะแน่ใจกว่า`);
+  if (sum.hand_length && sum._crease && sum._crease.bent) out.push('รอยพับข้อมือจาง ความยาวมือครั้งนี้ใช้รอยที่เห็นแค่ลาง ๆ อาจคลาดได้ 2–3 มม. · สแกนใหม่อีกครั้งจะแน่ใจกว่า');
   if (!sum.hand_width) out.push('ไม่ได้ความกว้างมือ · กางนิ้วออกเล็กน้อย ให้นิ้วโป้งห่างจากฝ่ามือ แล้วสแกนใหม่');
   else if (sum.hand_width.few) out.push(`ความกว้างมือมาจากแค่ ${sum.hand_width.n} จาก ${sum.hand_width.few} เฟรม · กางนิ้วออกเล็กน้อย แล้วสแกนใหม่จะแน่ใจกว่า`);
   const gaps = frames.map(r => r.gap).filter(x => x != null);
   if (gaps.length && median(gaps) < NEAR_SKIN) out.push(`พื้นสีใกล้สีมือ ความกว้างมืออาจเกินจริง 1–2 มม. และจะวัดความอ้วนนิ้วบนพื้นนี้ไม่ได้ · ${NEAR_SKIN_TIP}`);
-  const usual = k => { const v = (before || []).map(b => b[k]).filter(x => x > 0); return v.length >= 2 ? median(v) : null; };
-  const palm = usual('palm_thickness'), thin = sum.palm_thickness && palm != null ? palm - sum.palm_thickness.median : 0;
-  if (thin > THIN_PALM) out.push(`ฝ่ามือดูบางกว่าสแกนก่อน ๆ ของคนนี้ ${mm(thin)} มม. พื้นน่าจะนุ่มหรือโค้ง เช่น เบาะ ความยาวมืออาจสั้นไปหลาย มม. · วางมือบนโต๊ะแข็งเรียบ แล้วสแกนใหม่`);
   for (const [k, what] of [['hand_length', 'ความยาวมือ'], ['hand_width', 'ความกว้างมือ']]) {
     if (!sum[k]) continue;
     const v = (rounds || []).map(r => r[k] && r[k].median).filter(x => x > 0), apart = v.length > 1 ? Math.max(...v) - Math.min(...v) : 0;
     if (apart > ROUNDS_APART) out.push(`${what}แต่ละรอบต่างกันถึง ${mm(apart)} มม. (ปกติไม่เกิน 2) · สแกนใหม่อีกครั้งจะแน่ใจกว่า`);
-    const u = usual(k), off = u == null ? 0 : sum[k].median - u, one = still && before && before.length === 1 && before[0][k] > 0 ? Math.abs(sum[k].median - before[0][k]) : 0;
-    if (one > UNLIKE[k]) out.push(`${what}ต่างจากสแกนก่อนของคนนี้ ${mm(one)} มม. ยังบอกไม่ได้ว่าครั้งไหนถูก · เช็กว่าใส่ชื่อเจ้าของมือถูกคน วางมือใหม่ แล้วสแกนอีกครั้ง`);
-    if (Math.abs(off) > UNLIKE[k] && thin <= THIN_PALM) out.push(`${what}${off > 0 ? 'มากกว่า' : 'น้อยกว่า'}สแกนก่อน ๆ ของคนนี้ ${mm(Math.abs(off))} มม. · เช็กว่าใส่ชื่อเจ้าของมือถูกคน แล้วสแกนซ้ำ`);
   }
   const four = Object.keys(ODD_SHARE), w = four.map(f => sum[f + '_width'] && sum[f + '_width'].median), seen = w.filter(x => x > 0);
   if (seen.length < 4) out.push(`ไม่ได้ความกว้างของนิ้ว${four.filter((f, i) => !w[i]).map(f => TH[f].replace(/^นิ้ว/, '')).join(' ')} · กางนิ้วออกเล็กน้อยให้เห็นพื้นระหว่างนิ้ว`);

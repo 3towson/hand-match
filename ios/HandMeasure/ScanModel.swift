@@ -294,7 +294,9 @@ final class ScanModel: NSObject, ObservableObject, ARSessionDelegate {
                                        luma: UnsafePointer(yBase.assumingMemoryBound(to: UInt8.self)), lumaRow: CVPixelBufferGetBytesPerRowOfPlane(buffer, 0),
                                        chroma: UnsafePointer(cBase.assumingMemoryBound(to: UInt8.self)), chromaRow: CVPixelBufferGetBytesPerRowOfPlane(buffer, 1))
         let helped: [CGPoint]?? = mask.flatMap { m in
-            withMask(m) { at, full in HandEdge.trace(picture, hand: hand, cutOut: { x, y in at(x / W, y / H) / full }) }
+            withMask(m) { at, full in
+                withoutActuallyEscaping(at) { look in HandEdge.trace(picture, hand: hand, cutOut: { x, y in look(x / W, y / H) / full }) }
+            }
         }
         return (helped ?? nil) ?? HandEdge.trace(picture, hand: hand, cutOut: nil)
     }

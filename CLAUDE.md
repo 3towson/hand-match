@@ -152,7 +152,7 @@ on `openai/gpt-6-luna`, second opinions on `deepseek/deepseek-v4.1-flash-1017`, 
 
 ## State (2026-12-15)
 
-- Version 41 (2027-01-02, branch `claude/project-thread-6nbxzo`, 39 joined with 37.2; differences in mm; 40 is kept for the NonLiDAR chat): the ground under the hand where somebody's shadow lies over a part of it, **in Hand Match Dev only** (`DEV`), LiDAR only. Not tried on the iPhone yet.
+- Version 41 (2027-01-02, branch `claude/project-thread-6nbxzo`, 39 joined with 37.2; differences in mm; 40 is kept for the NonLiDAR chat): the ground under the hand where somebody's shadow lies over a part of it, **in Hand Match Dev only** (`DEV`), LiDAR only. On the iPhone 13 Pro since that day (06:41), no scan made with it seen yet.
   - From the first ten scans with 37 on the iPhone 13 Pro (first hand), length against the tape: orange tiles -1.9 -1.5, green cutting mat -1.5 -1.2, LiDAR on A4 -1.1 and **-4.3**, A4 without LiDAR -1.9 -2.2 -2.5, eight photos -1.7; width within 1.1 but -1.8 in the -4.3 one; wrist line and fingertip right in all ten, no warning in any.
     All are short, as with 35: the owner says his hand is about 1 less than the tape size noted; asked for a new one.
   - The -4.3: half the sheet and the arm in a shadow, the floor around the sheet. Beside the fingers lay lit paper 45%, shaded paper 12%, floor 43%; the middle L, a and b, each by itself, made a colour that is nobody's, `ownGround` kept a strip of shaded paper along the thumb, and the plane was 4 degrees off (under `SLOPE`, so nothing was said).

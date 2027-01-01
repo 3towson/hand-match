@@ -863,6 +863,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     if (!up || m._hl_crease) lines.push([start, midTip, 'Len ' + (m._hl_crease || m.hand_length).toFixed(1)]);
   }
   const dv = v2(lm[17], lm[5]);
+  m._span = dist3(to3d(lm[5], FH.index, K, pl), to3d(lm[17], FH.index, K, pl));         // the outer knuckles: the same from above and from the side as long as the hand lies still (web/lean.js)
   const d1 = edge(lm[5], dv, fw * 1.5), d2 = edge(lm[17], [-dv[0], -dv[1]], fw * 1.5);
   if (d1 != null && d2 != null) {
     const u = unit2(dv), e1 = [lm[5][0] + u[0] * d1, lm[5][1] + u[1] * d1], e2 = [lm[17][0] - u[0] * d2, lm[17][1] - u[1] * d2];

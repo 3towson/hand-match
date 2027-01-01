@@ -750,6 +750,7 @@ function sideRatio(f, s, spot) {
 // circumference of the ellipse the two make. side: summarizeSide's result for the same hand, or null (nothing changes).
 function applySide(sum, side, shape) {
   if (!side || !side.fingers) return sum;
+  const from = side.way === 'lean' ? 'วัดจากภาพที่เอียงมือถือดูนิ้วจากด้านข้าง' : 'วัดจากภาพด้านข้าง';
   for (const [f, s] of Object.entries(side.fingers)) {
     const half = (s.spread || 0) / 2, put = (key, x, how, more) => { sum[key] = {median: x, p25: x - half, p75: x + half, n: s.sets, how, ...more}; };      // est: worked out, not seen there
     // a scan's thumb lies on its side, so its width there is really the thickness: only the side recording has both
@@ -761,7 +762,7 @@ function applySide(sum, side, shape) {
       let at = s[spot];
       // at the same place as the scan's width (middleSpots, baseShare); both count from the end of the flesh
       if (at && own) { const t = sideAt(s.thickness, own, 2.5); at = {at: own, width: w && w.median, thickness: t, est: t == null}; }
-      if (at && at.thickness != null && !at.est) put(f + key, at.thickness, 'วัดจากภาพด้านข้าง');
+      if (at && at.thickness != null && !at.est) put(f + key, at.thickness, from);
       else if (at && s.ratio != null && w) put(f + key, (at.est && at.thickness != null ? at.thickness / at.width : spot === 'base' ? sideRatio(s, at.at, spot) : s.ratio) * w.median, 'ภาพด้านข้างมองไม่ถึงจุดนี้: คิดจากสัดส่วนหนาต่อกว้างที่วัดได้ของนิ้วนี้', {est: true});
     }
     const w = f === 'thumb' && !(s.base && s.base.width != null) ? null : sum[f + '_width'], t = sum[f + '_thickness'];

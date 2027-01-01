@@ -14,16 +14,18 @@ from test_engine import SEEDED, open_engine, serve  # noqa: E402
 APP = '''window.sent = []; window.webkit = {messageHandlers: {hm: {postMessage: m => window.sent.push(m)}}};'''
 FRAMES = 6                                  # a round; fewer and the engine leaves the round out
 # one round of the hand, its size times `size`: pictures and depth kept in memory as the app saves them
-ROUND = '''async ([round, size, frames]) => { const all = window.__taken ||= {frames: [], files: {}}, base = {crease2: 0, curl: 3, dscale: 0}, c = SIM.cases(1, base, 0)[0];
+# lean: the phone over one side of the hand, 'thumb' or 'little' (the frames the app takes after the rounds, for the thickness of the fingers)
+ROUND = '''async ([round, size, frames, lean]) => { const all = window.__taken ||= {frames: [], files: {}}, base = {crease2: 0, curl: 3, dscale: 0}, c = SIM.cases(1, base, 0)[0];
   const h = SIM.build({...c, s: c.s * size, crease: 0.25}), R = SIM.rng(c.seed + round);
   for (let k = 0; k < frames; k++) {
-    const f = SIM.render(h, SIM.camera(R), R), n = `${round}-${k}`, cv = document.createElement('canvas'); cv.width = f.W; cv.height = f.H; cv.getContext('2d').putImageData(new ImageData(f.img, f.W, f.H), 0, 0);
+    const t = R.r(36, 50) * Math.PI / 180, to = lean === 'thumb' ? -1 : 1, D = R.r(340, 400), cam = lean ? {x: -to * Math.sin(t) * D, y: 110 + R.r(-30, 30), h: Math.cos(t) * D, tilt: t * 180 / Math.PI, dir: to > 0 ? 0 : 180, roll: R.r(-8, 8)} : SIM.camera(R);
+    const f = SIM.render(h, cam, R), n = `${round}-${k}`, cv = document.createElement('canvas'); cv.width = f.W; cv.height = f.H; cv.getContext('2d').putImageData(new ImageData(f.img, f.W, f.H), 0, 0);
     all.files[n + '.jpg'] = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.92)); all.files[n + '.bin'] = new Blob([Float32Array.from(f.depth.data, x => x / 1000)]);
-    all.frames.push({jpg: n + '.jpg', depth: n + '.bin', K: f.K, lm: f.lm, look: [0, -1, 0], round}); } }'''
+    all.frames.push({jpg: n + '.jpg', depth: n + '.bin', K: f.K, lm: f.lm, look: [0, -1, 0], round, ...(lean ? {lean} : {})}); } }'''
 MEASURE = '''async ([rounds, lifting]) => { const t = window.__taken, frames = t.frames.filter(f => rounds.includes(f.round)); window.sent.length = 0; window.__error = null;
   await window.runFrames({palmUp: true, lifting, lifts: [], image: {w: 1920, h: 1440}, depth: {w: 256, h: 192}, frames}, async n => t.files[n]);
   const m = window.sent.find(m => m.type === 'result'), s = window.__result && window.__result.summary;
-  return {hand: !!(m && m.hand), length: s && s.hand_length && s.hand_length.median, width: s && s.hand_width && s.hand_width.median, rounds: s && s.hand_length && s.hand_length.rounds, warn: m && m.warn, error: window.__error}; }'''
+  return {hand: !!(m && m.hand), length: s && s.hand_length && s.hand_length.median, width: s && s.hand_width && s.hand_width.median, rounds: s && s.hand_length && s.hand_length.rounds, how: s && s.index_thickness2 && s.index_thickness2.how, thick: s && Object.fromEntries(Object.entries(s).filter(([k, v]) => v && /_(thickness2?|circ)$/.test(k)).map(([k, v]) => [k, +v.median.toFixed(1)])), way: window.__result && window.__result.shape.index && window.__result.shape.index.from.thickness, warn: m && m.warn, error: window.__error}; }'''
 
 
 def main():
@@ -54,6 +56,11 @@ def main():
         check('one round with another length: left out, and said', abs(odd['length'] - good['length']) < 0.5 and any('แต่ละรอบ' in w for w in odd['warn']), f'{odd["length"] - good["length"]:+.2f} mm, {odd["warn"]}')
         lifted = pg.evaluate(MEASURE, [[1, 2, 3], None])
         check('the same with the hand lifted between the rounds (Hand Match, older scans)', lifted['warn'] == [] and abs(lifted['length'] - good['length']) < 0.5, f'{lifted["length"] - good["length"]:+.2f} mm, {lifted["warn"]}')
+        for n, side in ((5, 'thumb'), (6, 'little')):
+            pg.evaluate(ROUND, [n, 1, FRAMES, side])
+        lean = pg.evaluate(MEASURE, [[1, 2, 3, 5, 6], False])
+        check('the phone leaning to both sides after the rounds: length and width as without', lean['error'] is None and abs(lean['length'] - good['length']) < 0.02 and abs(lean['width'] - good['width']) < 0.02, f"{lean['error']} {(lean['length'] or 0) - good['length']:+.3f} {(lean['width'] or 0) - good['width']:+.3f}")
+        check('... and the fingers measured from there, the thumb too', lean['way'] == 'scan' and all(k in lean['thick'] for k in ('index_circ', 'middle_circ', 'ring_circ', 'little_circ', 'thumb_circ')) and 'thumb_circ' not in good['thick'], f"{sorted(lean['thick'])}, above only: {sorted(good['thick'])}")
         other = [u.rsplit('/', 1)[1] for u in asked if not u.endswith(('engine.html', 'sim_hand.js'))]
         check('asked for nothing but the scan', not [u for u in other if 'history' in u], sorted(set(other)))
         check('no error on the page', not errors, errors)

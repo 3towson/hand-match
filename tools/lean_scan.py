@@ -28,15 +28,15 @@ RUN = '''async ([base, from, pictures]) => {
   }
   if (!up.length) return {error: 'no frame from above', bad};
   const sum = summarize(up, true), shape = fingerShape(up, sum); middleSpots(sum, shape);
-  const beside = r => r.m._along && Object.values(r.m._along).map(a => a && a.widths.length && a.widths[a.widths.length >> 1][2]).find(x => x != null), sides = {both: lean, thumb: lean.filter(r => beside(r) > 0), little: lean.filter(r => beside(r) < 0)}, out = {};
+  const beside = r => r.m._along && Object.values(r.m._along).map(a => a && a.widths.length && a.widths[a.widths.length >> 1][2]).find(x => x != null), sides = {both: lean, thumb: lean.filter(r => beside(r) > 0), little: lean.filter(r => beside(r) < 0)}, out = {}, why = {};
   const at = (list, d) => { const i = list.findIndex(p => p[0] >= d); return i < 0 ? null : i ? list[i - 1][1] + (list[i][1] - list[i - 1][1]) * (d - list[i - 1][0]) / (list[i][0] - list[i - 1][0]) : list[0][1]; };
-  for (const [name, frames] of Object.entries(sides)) { const s = leanSide(up, frames, shape); if (!s) continue;
+  for (const [name, frames] of Object.entries(sides)) { const s = leanSide(up, frames, shape, name === 'both' ? why : {}); if (!s) continue;
     for (const [f, q] of Object.entries(s.fingers)) for (const spot of ['base', 'mid']) if (q[spot] && q[spot].thickness) (out[f + ' ' + spot] = out[f + ' ' + spot] || {})[name] = {w: q[spot].width, t: q[spot].thickness, est: q[spot].est, sets: q.sets, roll: q.roll}; }
   const wide = {}; for (const f of ['index', 'middle', 'ring', 'little']) for (const spot of ['base', 'mid']) { const w = sum[f + (spot === 'base' ? '_width' : '_width2')]; if (w) wide[f + ' ' + spot] = w.median; }
   const ellipse = {}; for (const [k, v] of Object.entries(out)) for (const [n, q] of Object.entries(v)) q.c = ramanujan((k.startsWith('thumb') ? q.w : wide[k] || q.w) / 2, q.t / 2);
   const shares = {}; for (const [name, side] of [['thumb', 1], ['little', -1]]) for (const f of ['index', 'middle', 'ring', 'little']) { const v = {}; for (const r of sides[name]) for (const [d, w, q] of (r.m._along[f] || {widths: []}).widths) { const a = shape[f] && shape[f].widths.find(p => p[0] === d); if (a) (v[d] = v[d] || []).push([w / a[1], q]); }
     shares[name + ' ' + f] = Object.entries(v).map(([d, x]) => `${d}:${median(x.map(y => y[0])).toFixed(2)}@${Math.round(median(x.map(y => y[1])))}`).join(' '); }
-  return {n: [up.length, sides.thumb.length, sides.little.length], tilts: lean.map(r => Math.round(r.tilt) * Math.sign(beside(r) || 0)), out, wide, k: CIRC_K, bad, shots, shares}; }'''
+  return {n: [up.length, sides.thumb.length, sides.little.length], tilts: lean.map(r => Math.round(r.tilt) * Math.sign(beside(r) || 0)), out, wide, k: CIRC_K, bad, shots, shares, why}; }'''
 
 
 def run(job):
@@ -71,6 +71,7 @@ def main():
             alone = 3.14159 * r['k'] * w if w else None
             cell = lambda q: f"{q['t'] / q['w']:.2f}{'*' if q['est'] else ' '}" + (f" {q['c'] - want:+5.1f}" if want else f" {q['c'] - alone:+5.1f}~" if alone else '')
             print(f"   {k:12}" + '  '.join(f'{n}: {cell(v[n]) if n in v else "-":14}' for n in ('both', 'thumb', 'little')) + (f'  width alone {alone - want:+5.1f}' if want and alone else '') + f"  roll {v.get('both', {}).get('roll')}")
+        if r['why']: print('      not used:', r['why'])
         for k, v in r['shares'].items():
             if v: print(f'      outline/width {k:14} {v}')
         if a.pictures:

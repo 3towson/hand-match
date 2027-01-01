@@ -38,6 +38,7 @@ async function scanFromFolder(base) {
   const man = await (await fetch(base + 'manifest.json')).json();
   return scanFromFrames(man, async name => (await fetch(base + name)).blob());
 }
+const MID_THICK = 0.86;
 // A scan's frames without depth (a webcam, or an iPhone without LiDAR) are measured against a card pressed on the palm
 // (web/card.js): the card gives the plane and the scale. With man.focal 'guess' (a webcam: K from an assumed field of
 // view) the focal length is taken from the cards when enough of them are seen at an angle.
@@ -163,9 +164,12 @@ async function scanFromFrames(man, file) {
     if (r.reject) bump('เอียง: ' + r.reject); else { r.mask = r.height = null; leaned.push(r); }
     await new Promise(res => setTimeout(res, 0));
   }
-  const own = leaned.length ? leanSide(usedFrames, leaned, shape) : null;
+  const why = {}, own = leaned.length ? leanSide(usedFrames, leaned, shape, why) : null;
   if (own) side = {...own, ...(side && side.back ? {back: side.back} : {})};
   applySide(sum, side, shape);
+  // not seen from a side: what the two hands there is a tape for have on average (thickness over width in the middle 0.89 and 0.82; 0.87 and 0.90 at the joint in Nag et al. 2003, 95 women)
+  if (both) for (const f of ['index', 'middle', 'ring', 'little']) { const w = sum[f + '_width2'], k = MID_THICK;
+    if (w && !sum[f + '_thickness2']) sum[f + '_thickness2'] = {median: k * w.median, p25: k * w.p25, p75: k * w.p75, n: w.n, how: 'ประมาณจากความกว้าง (นิ้วคนทั่วไปหนาราว 0.86 ของความกว้าง)', est: true}; }
   renderTable(sum);
   renderShape(shape);
   drawBest(results[0], W, H, sum);
@@ -191,6 +195,7 @@ async function scanFromFrames(man, file) {
       len: (r.lines.find(l => /^Len/.test(l[2])) || []).slice(0, 2).map(p => p.map(v => +v.toFixed(1))),     // crease (or wrist) point, fingertip (px)
       L: r.m.hand_length && +r.m.hand_length.toFixed(1), C: r.m._hl_crease && +r.m._hl_crease.toFixed(1), off: r.m._crease_off,
       card: r.card && {d: +r.card.d.toFixed(1), tilt: +r.card.tilt.toFixed(1), rms: +r.card.rms.toFixed(2), corners: r.card.corners.map(p => p.map(v => +v.toFixed(2)))}, cands: (r.m._crease_cands || []).map(c => [+c.L.toFixed(1), +c.rel.toFixed(2), c.off]), hp: r.m.palm_thickness && +r.m.palm_thickness.toFixed(1)}))};
+  if (leanFrames.length) window.__result.lean = {frames: leanFrames.length, measured: leaned.length, fingers: own ? own.measured : [], why};
   if (side) window.__result.shape = addSideShape(window.__result.shape || {}, side);
   $('out').style.display = 'block';
   say('เสร็จแล้ว ใส่ค่าที่วัดเองในตารางเพื่อดูความคลาด', 1);

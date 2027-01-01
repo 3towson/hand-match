@@ -219,7 +219,7 @@ struct ShareSheet: UIViewControllerRepresentable {
     func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
 }
 
-/// The result of a scan, and the way on from there: length and width, then finger thickness (FingerSideCamera), then the 3D hand.
+/// The result of a scan, and the way on from there: the 3D hand.
 /// Also the result of a side recording by itself.
 struct ResultView: View {
     let scanURL: URL
@@ -231,11 +231,7 @@ struct ResultView: View {
     @State private var person = ""
     @State private var typed = ""
     @State private var naming = false
-    @State private var hasThickness = false                // this person's fingers were measured from the side, by this version
-    @State private var takingThickness = false
-    @State private var sidesBefore = 0                     // side recordings there were when the camera screen opened
     @State private var showHand = false
-    @State private var thenHand = false                    // the thickness was just taken: show the 3D hand once the scan is measured again
     private var isScan: Bool { scanURL.deletingLastPathComponent().lastPathComponent != ScanStore.sideRoot.lastPathComponent }
 
     final class BridgeHolder: ObservableObject {
@@ -293,7 +289,7 @@ struct ResultView: View {
         }
     }
 
-    /// The way on: finger thickness first, then the 3D hand.
+    /// The way on: the 3D hand.
     private var next: some View {
         VStack(spacing: 8) {
             if !holder.has3D {
@@ -301,18 +297,10 @@ struct ResultView: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-            } else if hasThickness || person.isEmpty {
+            } else {
+                // the thickness of the fingers comes with the scan (ScanModel.lean, from version 32); the five finger poses are in the list of recordings on the home screen
                 step("ดูมือ 3D", "hand.raised.fill") { showHand = true }
                     .buttonStyle(.borderedProminent)
-                if !person.isEmpty {
-                    step("วัดความอ้วนนิ้วใหม่", "camera") { takeThickness() }
-                        .buttonStyle(.bordered)
-                }
-            } else {
-                step("ต่อไป: วัดความอ้วนนิ้ว", "camera") { takeThickness() }
-                    .buttonStyle(.borderedProminent)
-                step("ข้ามไปดูมือ 3D (ความอ้วนนิ้วเป็นค่าประมาณ)", "hand.raised") { showHand = true }
-                    .buttonStyle(.bordered)
             }
         }
         .controlSize(.large)
@@ -328,36 +316,16 @@ struct ResultView: View {
         }
     }
 
-    private func takeThickness() {
-        sidesBefore = ScanStore.list(in: ScanStore.sideRoot).count
-        takingThickness = true
-    }
-
-    private func lookForThickness() { hasThickness = ScanStore.side(of: person) != nil }
-
     var body: some View {
         page
             .navigationTitle(person.isEmpty ? "ผลวัดมือ" : "มือของ \(person)")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
                 person = People.name(of: scanURL)
-                lookForThickness()
                 if !ready { measure() }
-            }
-            .onChange(of: holder.measured) { _, measured in
-                guard measured else { return }
-                lookForThickness()
-                if thenHand && holder.has3D { showHand = true }
-                thenHand = false
             }
             .navigationDestination(isPresented: $showHand) {
                 HandView(scanURL: scanURL, person: person)
-            }
-            .fullScreenCover(isPresented: $takingThickness, onDismiss: {
-                // also after a recording that was broken off: the fingers it gave count
-                if thenHand || ScanStore.list(in: ScanStore.sideRoot).count != sidesBefore { measure() }
-            }) {
-                FingerSideCamera(scan: scanURL) { thenHand = true }
             }
             .onChange(of: thickness.bridge == nil) { _, none in
                 if none { ready = true }

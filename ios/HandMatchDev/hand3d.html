@@ -137,7 +137,7 @@ td input{width:86px;font:16px 'IBM Plex Mono',monospace;padding:6px;border:1px s
 // The version the owner sees in the app and next to every result, and the only place it is set (tools/make_engine.py
 // copies it into the app). The first number goes up when measured values change, the second when only the rest of the
 // app does. Every app file handed out gets a new one and a row in docs/VERSIONS-TH.md, with its errors on real scans.
-const VERSION = '42';
+const VERSION = '43';
 // Only Hand Match Dev opens its page with ?dev (Paper.dev in ios/Shared/Paper.swift): what the owner has not yet ordered for Hand Match, the app for everyone, too. In the tools: compare_scans.py --dev.
 let DEV = new URLSearchParams(location.search).has('dev');
 const $ = id => document.getElementById(id);
@@ -1270,6 +1270,9 @@ function firstCrease(line, g, now) {                              // line: darke
   const c = (g.outline + g.size) / 2, off = L => Math.abs(L - c), near = line.lines.filter(p => p.d >= FIRST.share * line.d && off(p.L) <= FIRST.reach).sort((a, b) => off(a.L) - off(b.L))[0];
   return near && (now == null || off(now) - off(near.L) >= FIRST.nearer) ? near.L : null;
 }
+// How far the line that counts may lie from there (mm). Over `none` it is no wrist crease but the edge of a sleeve or a fold of the arm or of the ball of the thumb, and the round has no
+// length; over `sure` the length is given and the page says that the line may be wrong.
+const SPOT = {sure: 8, none: 14}, PEN_TIP = 'ถ้ารอยพับจางมาก ให้ใช้ปากกาขีดเส้นบาง ๆ ทับรอยพับแรก';
 // The edge of a shadow that lies across the wrist (the phone's, the user's own), in the picture creaseTogether looks at: {at(x): its row, x across the arm from the middle, e: the same in the
 // middle, t: its slope, k: the share of the light left behind it, wide} or null. It looks like a line and hides the crease where it falls on it. Found as the step that explains the light (its
 // logarithm) better than an even slope does, over near mm to both sides, soft over about 4 times wide mm; under least of the light left, in the middle and on both sides of the arm.
@@ -1489,6 +1492,11 @@ function summarize(results, up, both, guesses) {
     const now = out.hand_length ? out.hand_length.median : bent, first = firstCrease(line, g, now);
     if (first != null && !out.hand_length) bent = first;
     else if (first != null) { out._crease.other = now; out.hand_length = {median: first, p25: first, p75: first, n: lwFrames.length}; out._crease.averaged = true; }
+    const last = out.hand_length ? out.hand_length.median : bent, spot = DEV ? middleGuess(g) : null;
+    if (last != null && spot != null) {
+      out._crease.off = last - spot;
+      if (Math.abs(last - spot) > SPOT.none) { out._hl_vision = out.hand_length || out._hl_vision; out.hand_length = bent = null; out._crease.used = out._crease.averaged = false; out._crease.astray = true; }
+    }
   } else if (!out.hand_length && !sheet) bent = bentCrease(lwFrames.map(r => r.m));
   const tape = L => {                                          // the frames were compared along the table; the result is the tape's
     const extra = lwFrames.map(r => r.m._skin_extra && r.m._skin_extra(L.median)).filter(x => x > 0), e = (extra.length >= 3 ? median(extra) : SKIN_EXTRA) + TAPE_EXTRA;
@@ -1563,7 +1571,9 @@ function combineRounds(sums) {
   out._crease = {found: sums.reduce((a, s) => a + s._crease.found, 0), of: sums.reduce((a, s) => a + s._crease.of, 0)};
   // one good round is enough for the value, but when the width was missing in most frames of the scan it is said all the same
   if (out.hand_width && sums.reduce((a, s) => a + (s.hand_width ? s.hand_width.n : 0), 0) < Math.max(3, 0.4 * out._crease.of)) out.hand_width.few = out._crease.of;
-  if (used.length && out.hand_length) { out._crease.used = true; out._crease.averaged = used.some(s => s._crease.averaged); out._crease.bent = used.some(s => s._crease.bent); out._crease.other = used.some(s => s._crease.other != null); }
+  if (used.length && out.hand_length) { out._crease.used = true; out._crease.averaged = used.some(s => s._crease.averaged); out._crease.bent = used.some(s => s._crease.bent); out._crease.other = used.some(s => s._crease.other != null);
+    const off = used.map(s => s._crease.off).filter(x => x != null); if (off.length) out._crease.off = median(off); }
+  out._crease.astray = !out.hand_length && sums.some(s => s._crease.astray);
   const flats = sums.map(s => s._hl_flat).filter((x, i) => x != null && out.hand_length && !out.hand_length.dropped.includes(i));
   if (flats.length) out._hl_flat = flats.reduce((a, b) => a + b, 0) / flats.length;
   if (!out.hand_length) out._hl_vision = (sums.find(s => s._hl_vision) || {})._hl_vision || null;
@@ -1592,7 +1602,9 @@ function warnings(sum, frames, rounds, both) {
     : 'ไม่ได้ความยาวมือ เพราะแขนเสื้อ นาฬิกา หรือสายรัดอยู่ชิดหรือบังรอยพับข้อมือ · ถอดหรือถลกขึ้นไปอย่างน้อย 5 ซม. จากรอยพับ แล้วสแกนใหม่'
     : frames.filter(r => r.m._glare).length > frames.length / 2 ? 'ไม่ได้ความยาวมือ เพราะแสงจ้าจนมองไม่เห็นรอยพับข้อมือ · หลบแดดหรือไฟที่ส่องตรง ปิดไฟฉาย แล้วสแกนใหม่'
     : frames.filter(r => r.m._shadow).length > frames.length / 2 ? 'ไม่ได้ความยาวมือ เพราะขอบเงาพาดตรงรอยพับข้อมือ · ขยับมือหรือโคมให้แสงส่องถึงข้อมือเท่ากันทั้งหมด แล้ววัดใหม่'
-    : 'ไม่ได้ความยาวมือ เพราะเห็นรอยพับข้อมือไม่ชัด · ให้ข้อมือตรงและอยู่ในภาพ เพิ่มแสงหรือเปิดไฟฉาย แล้วสแกนใหม่');
+    : sum._crease && sum._crease.astray ? `ไม่ได้ความยาวมือ เพราะเส้นที่เห็นอยู่ไกลจากรอยพับข้อมือเกินไป น่าจะเป็นขอบแขนเสื้อหรือรอยอื่น · ถลกแขนเสื้อขึ้นอย่างน้อย 5 ซม. ${PEN_TIP} แล้วสแกนใหม่`
+    : `ไม่ได้ความยาวมือ เพราะเห็นรอยพับข้อมือไม่ชัด · ให้ข้อมือตรงและอยู่ในภาพ เพิ่มแสงหรือเปิดไฟฉาย ${DEV && both ? PEN_TIP + ' ' : ''}แล้วสแกนใหม่`);
+  if (sum.hand_length && sum._crease && Math.abs(sum._crease.off) > SPOT.sure) out.push(`เส้นข้อมือที่แอปใช้อยู่${sum._crease.off > 0 ? 'ไปทางแขน' : 'เข้ามาในฝ่ามือ'}กว่าที่ควรจะเป็น ความยาวมือครั้งนี้อาจผิดหลายมิลลิเมตร · ดูในภาพว่าเส้นสีเหลืองทับรอยพับแรกของข้อมือ ถ้าไม่ใช่ให้สแกนใหม่ ${PEN_TIP}ก่อนก็ได้`);
   if (sum.hand_length && sum._crease && sum._crease.other) out.push('เห็นเส้นที่ข้อมือ 2 เส้น แอปใช้เส้นที่เข้ากับรูปมือมากกว่า · ดูในภาพว่าเส้นสีเหลืองทับรอยพับแรกของข้อมือ ถ้าไม่ใช่ให้สแกนใหม่');
   if (sum.hand_length && sum._crease && sum._crease.bent) out.push('รอยพับข้อมือจาง ความยาวมือครั้งนี้ใช้รอยที่เห็นแค่ลาง ๆ อาจคลาดได้ 2–3 มม. · สแกนใหม่อีกครั้งจะแน่ใจกว่า');
   if (both && sum.hand_length && (rounds || []).length > 1 && rounds.filter(r => r.hand_length).length === 1) out.push(`เห็นรอยพับข้อมือแค่รอบเดียวจาก ${rounds.length} รอบ ความยาวมือครั้งนี้จึงไม่มีรอบอื่นยืนยัน · เพิ่มแสง แล้วสแกนใหม่จะแน่ใจกว่า`);

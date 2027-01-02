@@ -26,6 +26,8 @@ ONE = 'o => bentCrease(wrist(o).map(r => r.m))'
 BOTH = '''rounds => { const size = rounds[0].by / CREASE_BY_SIZE, all = rounds.map(o => { const rs = wrist(o); for (const r of rs) { r.m.hand_width = size; r.m.hand_length = o.tracked || r.m.hand_length; } return rs; });
   const fold = baseFold; window.baseFold = (_, n, f) => ({median: size, p25: 0, p75: 0, n, slant: 0}); let c; try { c = combineRounds(summarizeRounds(all, true, true)); } finally { window.baseFold = fold; }
   return {flat: c.hand_length ? c._hl_flat : null, rounds: c.hand_length && c.hand_length.used, other: !!c._crease.other, warn: warnings(c, [], null).filter(t => /2 เส้น/.test(t)).length}; }'''
+# the same in Hand Match Dev: what the page says about the wrist's line, next to the length
+DEVS = '''rounds => { const was = DEV; DEV = true; const w = warnings; let all = []; window.warnings = (...a) => all = w(a[0], [], null, true); try { const got = (BOTH)(rounds); return {...got, off: all.some(t => t.startsWith('เส้นข้อมือที่แอปใช้')), astray: all.some(t => /ไกลจากรอยพับข้อมือเกินไป/.test(t))}; } finally { DEV = was; window.warnings = w; } }'''.replace('BOTH', BOTH)
 SCAN = '''rounds => { const c = combineRounds(rounds.map(o => summarize(wrist(o), true))); return {flat: c.hand_length ? c._hl_flat : null, used: c.hand_length ? c.hand_length.used : 0, bent: !!c._crease.bent, warn: warnings(c, [], null).filter(t => /รอยพับข้อมือจาง/.test(t)).length}; }'''
 
 
@@ -114,6 +116,21 @@ def main():
         check(near(got['flat']) and not got['other'], 'another line close by: the crease stays', got)
         got = both(*[{'lines': [[172, 0.016], [180, 0.018]], 'seen': 180}] * 3)
         check(near(got['flat']) and not got['other'], 'a line of the palm 8 mm nearer the fingers, nearly as dark: the crease stays', got)
+        # Hand Match Dev (43): a line too far from where the rest of the hand says the crease is
+        dev = lambda *r: pg.evaluate(DEVS, [{'by': 181, **o} for o in r])
+        sleeve = lambda at: {'lines': [[at, 0.03]], 'seen': at}
+        got = dev(*[sleeve(198)] * 3)
+        check(got['flat'] is None and got['astray'], 'dev: the edge of a sleeve 17 mm up the arm is the only line: no hand length, and why', got)
+        got = dev(*[sleeve(162)] * 3)
+        check(got['flat'] is None and got['astray'], 'dev: a fold of the ball of the thumb 19 mm into the palm: the same', got)
+        got = dev(*[sleeve(191)] * 3)
+        check(near(got['flat'], 191) and got['off'], 'dev: a line 10 mm up the arm: the length, and a word that it may be wrong', got)
+        got = dev(clear, sleeve(198), clear)
+        check(near(got['flat'], 180.4) and got['rounds'] == 2 and not got['off'] and not got['astray'], 'dev: astray in one round of three: the other two count', got)
+        got = dev(clear, clear, clear)
+        check(near(got['flat'], 180.4) and got['rounds'] == 3 and not got['off'] and not got['astray'], 'dev: a clear crease: as before', got)
+        got = both(*[sleeve(198)] * 3)
+        check(near(got['flat'], 198), 'Hand Match: nothing is changed', got)
         b.close()
     print('all passed' if not fails else f'{len(fails)} failed')
     return 1 if fails else 0

@@ -55,7 +55,7 @@ Where a finger ends in the picture: other ways next to measure.js's on every sca
 ### `make_degraded.py`
 
 - Copies of real scans with another table (white, grey, wood, cloth, near skin colour, glare), shadows, side light or dim light, in `scans/_bad/<condition>/<scan>/`; the hand's pixels and the depth stay, so the untouched copy's value is the right answer.
-- Make them once with the old engine on disk, then run both versions on the same copies. Also things worn (ring, watch, hair tie, sleeve, long painted nails), other skin colours, glaring sun and the edge of a mouse mat under the hand (`--only`, `--frames 7` for a quick set). Needs numpy, pillow, playwright.
+- Make them once with the old engine on disk, then run both versions on the same copies. Also things worn (ring, watch, hair tie, sleeve, long painted nails), other skin colours (`-lit`: exposed for the palm, as the app does), lamps that flicker (`flicker`), a faint crease and one drawn with a pen, glaring sun and the edge of a mouse mat under the hand (`--only`, `--frames 7` for a quick set). Needs numpy, pillow, playwright.
 
 ### `paint_side.py`
 

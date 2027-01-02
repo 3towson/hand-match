@@ -7,6 +7,7 @@ The hand's own pixels and the LiDAR depth stay as they were, so the right answer
 (condition "clean"); everything around the hand is painted again as another table, with shadows, or the whole picture is
 relit. The hand is cut out with the measuring code's own mask (the engine on disk), so make the copies once and run both
 versions of a change on the same ones. Colours, shadow direction and texture differ from scan to scan (--seed).
+Skin from black to very fair in the light the app's camera gives it, lamps that flicker, a wrist crease hard to see and one drawn with a pen (2027-01-02, for a classroom).
 Things worn (WEAR: ring, watch, hair tie, sleeve, long painted nails) and other skin colours are painted over the hand's own
 pixels, a sleeve or a strap so many mm up the arm from the wrist crease; what they hide is really gone, so a "sleeve-over" copy
 has no right hand length, only a wrong one.
@@ -23,11 +24,11 @@ sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.join(os.path
 from test_engine import ROOT, SEEDED, serve  # noqa: E402
 
 FRAMES = 12                                         # frames per copy: the first round, or the straightest of an old scan
-CALL = 'r = measureFrame(img, W, H, depth, conf, fr.K, ch.lm, up);'          # in web/measure/engine_main.js
+CALL = '    results.push(r);'                        # in web/measure/engine_main.js, where a measured frame is kept
 MASKS = '''async base => { const out = [];
   window.__keep = (r, lm) => { if (r.reject) return; let s = ''; for (let i = 0; i < r.mask.length; i += 8192) s += String.fromCharCode(...r.mask.subarray(i, i + 8192));
     const c = r.lines.find(l => l[2] === 'รอยพับ');
-    out.push({lm: lm[0], roi: r.roi, dist: r.dist, mask: btoa(s), crease: c ? [(c[0][0] + c[1][0]) / 2, (c[0][1] + c[1][1]) / 2] : null}); };
+    out.push({lm: lm[0], roi: r.roi, dist: r.dist, mask: btoa(s), crease: c ? [(c[0][0] + c[1][0]) / 2, (c[0][1] + c[1][1]) / 2] : null, line: c ? [c[0], c[1]] : null}); };
   await window.runScan(base); return {err: window.__error || null, out}; }'''
 
 
@@ -114,6 +115,13 @@ CONDITIONS = {
     'sun': {'table': 'white', 'k': 0.72, 'c': 0.2, 'gain': [1.28, 1.25, 1.18], 'noise': 2}, 'mat-edge': {'table': 'edge', 'c': 0.3},
     'skin-brown': {'tone': [0.74, 0.62, 0.52]}, 'skin-dark': {'tone': [0.5, 0.38, 0.3]},
     'skin-dark-white': {'table': 'white', 'k': 0.4, 'c': 0.35, 'tone': [0.5, 0.38, 0.3]},
+    # from 2027-01-02: skin as the app's camera really shows it (SteadyLight makes the palm as bright as any other, the table with it): black, about a third of the light back, and very fair
+    'skin-deep-lit': {'tone': [0.6, 0.5, 0.44], 'lit': True}, 'skin-deep-lit-white': {'table': 'white', 'k': 0.4, 'c': 0.35, 'tone': [0.6, 0.5, 0.44], 'lit': True},
+    'skin-deep-lit-wood': {'table': 'darkwood', 'k': 0.35, 'c': 0.3, 'tone': [0.6, 0.5, 0.44], 'lit': True}, 'skin-fair': {'fair': 0.5}, 'skin-fair-white': {'table': 'white', 'k': 0.4, 'c': 0.35, 'fair': 0.5},
+    # lamps that flicker 100 times a second, in pictures taken with another exposure than 1/100 s: dark bands across the sensor's rows, another place in every picture
+    'flicker': {'band': 0.25}, 'flicker-strong': {'band': 0.6}, 'flicker-white': {'table': 'white', 'k': 0.4, 'c': 0.35, 'band': 0.4}, 'flicker-deep': {'tone': [0.6, 0.5, 0.44], 'lit': True, 'band': 0.4},
+    # a wrist crease hard to see (so much of its contrast gone), and the same with a line drawn along it with a pen
+    'crease-faint': {'faint': 0.6}, 'crease-gone': {'faint': 0.95}, 'crease-pen': {'faint': 0.95, 'pen': [38, 46, 110]}, 'crease-pen-deep': {'tone': [0.6, 0.5, 0.44], 'lit': True, 'faint': 0.95, 'pen': [24, 24, 30]},
     'ring-gold': {'wear': 'ring', 'colour': [206, 168, 84]}, 'ring-silver': {'wear': 'ring', 'colour': [196, 198, 204]},
     'ring-black': {'wear': 'ring', 'colour': [34, 34, 38]},
     'watch': {'wear': 'strap', 'up': [14, 22], 'wide': 20}, 'hairtie': {'wear': 'strap', 'up': [7, 14], 'wide': 4},
@@ -198,7 +206,7 @@ class Frame:
         a = np.clip(((self.part - B) * d).sum(-1) / np.maximum((d * d).sum(-1), 1), 0, 1)
         self.a = np.where(sure > 0, 1, np.where(out > 0, 0, a))[..., None].astype(np.float32)
         self.table = np.where(out[..., None] > 0, self.part, B)
-        self.lm, self.crease = np.array(m['points'], np.float32)[:, :2], np.array(m['crease'], np.float32)
+        self.lm, self.crease, self.line = np.array(m['points'], np.float32)[:, :2], np.array(m['crease'], np.float32), np.array(m['line'], np.float32)
         self.skin, self.own = self.part[sure > 0].mean(0), np.median(self.part[out > 0], 0)
 
     def shadow(self, dy, dx, sigma):
@@ -210,7 +218,31 @@ class Frame:
         return np.asarray(Image.fromarray(h.astype(np.float32)).resize(self.hand.shape[::-1], Image.BILINEAR))
 
 
-def damage(fr, cond, big, rng, noise):
+light = lambda v: np.clip(v / 255, 0, 1) ** 2.2        # the picture's numbers as light, and back
+number = lambda v: 255 * np.clip(v, 0, 1) ** (1 / 2.2)
+
+
+def wrist(fr, cond, part, rng):
+    """The crease at the wrist fainter, and a pen's line along it, a little shaky, as somebody draws it."""
+    c, mm, o = CONDITIONS[cond], fr.mm, np.array(fr.box[:2], np.float32)
+    h, w = fr.hand.shape
+    y, x = np.mgrid[0:h, 0:w].astype(np.float32)
+    lm, (a, b) = fr.lm - o, fr.line - o
+    v = (b - a) / max(1e-6, float(np.hypot(*(b - a))))
+    u = np.array([-v[1], v[0]]) * (1 if np.dot([-v[1], v[0]], lm[9] - lm[0]) > 0 else -1)      # towards the fingers
+    at = (a + b) / 2
+    t, q = ((x - at[0]) * u[0] + (y - at[1]) * u[1]) / mm, ((x - at[0]) * v[0] + (y - at[1]) * v[1]) / mm
+    near = np.clip((16 - abs(t)) / 4, 0, 1)[..., None] * fr.a * c['faint']                       # 12 mm up and down it, then fading
+    weight = np.maximum(box(fr.hand, 3.5 * mm), 1e-3)[..., None]
+    part = part * (1 - near) + box(part * fr.hand[..., None], 3.5 * mm) / weight * near
+    if c.get('pen'):
+        way = 0.5 * np.sin(q / rng.uniform(5, 9) + rng.uniform(0, 6)) + rng.uniform(-0.4, 0.4)
+        on = np.clip((rng.uniform(0.3, 0.5) - abs(t - way)) * mm + 0.5, 0, 1) * (abs(q) < rng.uniform(13, 19)) * fr.hand
+        part = part * (1 - 0.8 * on[..., None]) + np.array(c['pen'], np.float32) * 0.8 * on[..., None]
+    return part
+
+
+def damage(fr, cond, big, rng, noise, own):
     """The picture of `fr` under a condition; big: that table for the whole picture; rng: the same for every frame of a scan."""
     c, part, (X0, Y0, X1, Y1) = CONDITIONS[cond], fr.part, fr.box
     grain = lambda sd: noise[Y0:Y1, X0:X1] * sd
@@ -223,8 +255,13 @@ def damage(fr, cond, big, rng, noise):
             shade *= 1 - c['c'] * np.clip(2 * fr.shadow(0, 0, 2.2 * fr.mm), 0, 1)
         tint = np.stack([shade ** 1.05, shade, shade ** 0.93], -1)       # shadows are a little blue
         part = part + (big[Y0:Y1, X0:X1] * tint + grain(2.5) - fr.table) * (1 - fr.a)      # picture = a hand + (1 - a) table
+    skin = np.clip(fr.a * 1.5, 0, 1)                 # `a` takes the shaded sides of the fingers for part table: they would keep their old colour, a light rim round the hand
     if c.get('tone'):                                # another skin colour: the hand's own shading and lines, less light back
-        part = part * (1 + fr.a * (np.array(c['tone'], np.float32) - 1))
+        part = part * (1 + skin * (np.array(c['tone'], np.float32) - 1))
+    if c.get('fair'):                                # towards a very fair hand: less colour and fainter lines
+        part = part + skin * c['fair'] * (np.array([246, 226, 214], np.float32) - part)
+    if c.get('faint'):
+        part = wrist(fr, cond, part, rng)
     if c.get('wear'):
         part = wear(fr, cond, part, rng, noise)
     if c.get('side'):
@@ -235,7 +272,12 @@ def damage(fr, cond, big, rng, noise):
         part = part * np.array(c['gain'], np.float32) + grain(c['noise'])
     out = fr.img.copy()
     out[Y0:Y1, X0:X1] = np.clip(part, 0, 255)
-    return out
+    if c.get('lit'):                                 # the exposure brings the palm back to where it was, and the table up with it
+        out = number(light(out) * np.median(light(fr.part[fr.hand > 0.5]).mean(-1)) / np.median(light(part[fr.hand > 0.5]).mean(-1))) + noise[:out.shape[0], :out.shape[1]] * 2.5
+    if c.get('band'):                                # own: this picture's own beat. One beat (10 ms) is 0.6-1.7 pictures high, as the sensor takes 6-16 ms for its rows; lamps lose more blue than red in between
+        y = np.arange(out.shape[0])[:, None, None] / out.shape[0]
+        out = number(light(out) * (1 + c['band'] * np.array([0.85, 1, 1.2]) * np.sin(2 * np.pi * (y / rng.uniform(0.6, 1.7) + own.uniform()))))
+    return np.clip(out, 0, 255).astype(np.uint8)
 
 
 def masks(scan):
@@ -243,7 +285,7 @@ def masks(scan):
     from playwright.sync_api import sync_playwright
     port, page = serve(), 'ios/Shared/engine.html'
     html = open(os.path.join(ROOT, page), encoding='utf-8').read()
-    assert html.count(CALL) == 1, 'web/measure/engine_main.js calls measureFrame in another way now'
+    assert html.count(CALL) == 1, 'web/measure/engine_main.js keeps its frames in another way now'
     html = html.replace(CALL, CALL + ' window.__keep(r, ch.lm);')
     with sync_playwright() as p:
         exe = os.environ.get('CHROME')
@@ -293,6 +335,9 @@ def prepare(job):
         m['mask'] = np.frombuffer(base64.b64decode(m['mask']), np.uint8).reshape(m['roi']['mh'], m['roi']['mw'])
         m['f'], m['points'], p = f['K'][0], f['lm'], np.array(f['lm'], float)
         m['crease'] = m['crease'] or list(p[0] + off * (p[9] - p[0]))
+        if not m['line']:                            # across the arm, where the crease is taken to be
+            v, c = p[9] - p[0], np.array(m['crease'])
+            m['line'] = [list(c - 0.2 * np.array([-v[1], v[0]])), list(c + 0.2 * np.array([-v[1], v[0]]))]
         if first is None:                            # the scan's new table is made for its first frame
             fr = Frame(np.asarray(Image.open(os.path.join(tmp, f['jpg'])).convert('RGB')), m)
             first = {'shape': fr.img.shape[:2], 'mm': fr.mm, 'skin': fr.skin, 'own': fr.own}
@@ -312,7 +357,7 @@ def paint(job):
     for cond in conds:
         key, kind, d = zlib.crc32(f'{name} {cond} {seed}'.encode()), CONDITIONS[cond].get('table'), os.path.join(out, cond, name)
         big = None if not kind else np.broadcast_to(first['own'], first['shape'] + (3,)) if kind == 'same' else table(kind, np.random.default_rng(key), first['shape'], first['mm'], first['skin']).astype(np.float32)
-        pic = damage(fr, cond, big, np.random.default_rng(key + 1), np.roll(noise, 37 * n + key % 997, 0))
+        pic = damage(fr, cond, big, np.random.default_rng(key + 1), np.roll(noise, 37 * n + key % 997, 0), np.random.default_rng(key + 100 + n))
         Image.fromarray(pic).save(os.path.join(d, f['jpg']), quality=93)
         for k in ('depth', 'conf'):
             if f.get(k):

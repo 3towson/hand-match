@@ -49,6 +49,11 @@ SHADE = '''([zones, dev]) => { const W = 192, H = 144, K = [145, 145, 95.5, 71.5
     if (u % 2 && v % 2 && Math.abs(u - 96) > 12) { const Z = 350 - up * Math.max(0, 1 - Math.abs(u - 96) / 32) + R.n() * 0.5; pts.push([(u - K[2]) / K[0] * Z, (v - K[3]) / K[1] * Z, Z]); } }
   DEV = dev; try { const pl = ownGround(pts, [[96, 20], [96, 50], [96, 80], [96, 110]], 130, img, W, H, K); return Math.acos(Math.min(1, Math.abs(pl.n[2]))) * 180 / Math.PI; } finally { DEV = was; } }'''
 
+# a knuckle tracked `by` mm too far into the palm: the hand's width before and after (KNUCKLE_PAST_WEB, KNUCKLE_OUT)
+DEEP = '''async ([rounds, tip, by, dev]) => { const t = window.__taken, kept = t.frames, was = DEV, width = async () => (await (MEASURE)([rounds, false])).width; DEV = dev;
+  try { const w = await width(); t.frames = kept.map(f => { const lm = f.lm.map(p => [...p]), [b, j] = [lm[tip - 3], lm[tip - 2]], px = Math.hypot(lm[17][0] - lm[5][0], lm[17][1] - lm[5][1]) / 60, l = Math.hypot(j[0] - b[0], j[1] - b[1]); lm[tip - 3] = b.map((x, i) => x - (j[i] - x) / l * by * px); return {...f, lm}; });
+    return [w, await width()]; } finally { t.frames = kept; DEV = was; } }'''.replace('MEASURE', MEASURE)
+
 
 def main():
     from playwright.sync_api import sync_playwright
@@ -115,6 +120,10 @@ def main():
             check(f'the ground, a sheet with {what}: level', now < 1, f'{now:.1f} degrees, {before:.1f} without the rule')
         zones = [[0, 70, [30, 32, 30], 0], [70, 96, [60, 90, 120], 5], [96, 130, [120, 60, 50], 0], [130, 192, [90, 110, 60], 0]]
         check('the ground in many colours, none of them in two lights: as before', abs(pg.evaluate(SHADE, [zones, True]) - pg.evaluate(SHADE, [zones, False])) < 1e-9, '')
+        was, now = pg.evaluate(DEEP, [[1, 2, 3], 20, 3, True])
+        check("the little finger's knuckle 3 mm too far into the palm: the webs keep the width (Dev)", abs(now - was) < 0.3, f'{now - was:+.2f} mm')
+        (_, now), (_, old) = (pg.evaluate(DEEP, [[1, 2, 3], 8, 12, dev]) for dev in (True, False))
+        check("the index finger's web 12 mm off: not believed, the width as without the rule", abs(now - old) < 0.1, f'{now - old:+.2f} mm')
         named = [u.rsplit('/', 1)[1] for u in asked if not u.endswith(('engine.html', 'sim_hand.js'))]
         check('asked for nothing but the scan', not [u for u in named if 'history' in u], sorted(set(named)))
         check('no error on the page', not errors, errors)

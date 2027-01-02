@@ -12,7 +12,7 @@ reachable (`open_engine`), the seeded random numbers (`SEEDED`) and a file as it
 
 ### `test_rounds.py`
 
-Whole simulated scans of three rounds through engine.html with the app's side played by the test: the mean of the rounds, a round with another length left out, a table that seems to slope, something flat past the fingertips, a sheet of A4 under the hand, `?sheet`, the ground with a shadow over a part of it, and that the page asks for nothing but the scan (no other scans of the person). Headless, offline, two to three minutes.
+Whole simulated scans of three rounds through engine.html with the app's side played by the test: the mean of the rounds, a round with another length left out, a table that seems to slope, something flat past the fingertips, a sheet of A4 under the hand, `?sheet`, the ground with a shadow over a part of it, a knuckle tracked too far into the palm (the width stays), and that the page asks for nothing but the scan (no other scans of the person). Headless, offline, two to three minutes.
 
 ### `test_crease.py`
 

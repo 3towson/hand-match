@@ -66,9 +66,22 @@ Written in December 2026, before version 14. Some of it is settled since: how ha
 
 ## Versions
 
+### 42 · 2027-01-02 · The hand's width where the webs say the knuckles are (Dev)
+
+Version 42 (2027-01-02, branch `claude/project-thread-6nbxzo`; differences in mm): the width of the hand with LiDAR, **in Hand Match Dev only** (`DEV`), and the 3D hand of 37.3 in both apps (the owner: "ถ้าจะทำversionใหม่เอา hand 3D มาลองด้วย"). 41.1 was 41 with that hand, never handed out.
+
+- From the first 13 scans with 41 on the iPhone 13 Pro. First hand, length against the tape: seven with LiDAR (A4, tiles, green mat, three with a shadow over the hand) mean -0.8, sd 0.4, the largest -1.3; two on A4 without LiDAR -1.7 -2.0, three photos -2.2. All 13 LiDAR scans of 37 and 41: mean -1.05, sd 0.45. Wrist line and fingertip right in all.
+  The shade rule of 41 was asked in one of them (21 of 36 frames) and changed nothing in length: that these are better than those of 37 is not its doing.
+- **A4 without LiDAR and photos come out about 1 shorter than LiDAR** on the same hand, each time (7: mean -2.1, sd 0.3). Cause not looked for yet.
+- Second hand (three scans, long nails): length -0.5 +0.6 +1.2, width **+4.7 +4.8 +3.8**. The phone puts its little finger's knuckle 5 too far into the palm, so the width line lay aslant. At other places along the hand that width is right (+0.7 at 15 nearer the wrist), so it is not the tape (taken twice, the same).
+- Now the line starts from the knuckles as the webs show them, as on paper since 30 (`fromWebs`, `KNUCKLE_PAST_WEB`; nothing else with LiDAR does). 141 scans against the tape, 41 -> 42, mean size: first hand 0.54 -> 0.51 (113), on glass and leather 0.78 -> 0.58 (7); **second hand 3.08 -> 0.82 (17, mean +3.1 -> +0.8, over 2: 15 -> none)**. Nobody over 2 now.
+  Two got worse by over 0.7 (tiles +0.8 -> +1.7; a black mat with the fingers nearly closed 0.0 -> -1.1). Length and finger sizes as before in all.
+- Without `KNUCKLE_OUT` five scans of the first hand went over 2, up to +4.0: in glare between the fingers or on a table of the skin's colour a web is seen too near the fingertips. 7% of the first hand's frames, 2% of the second's, keep the old line. The limits were chosen on these very scans, and the second hand is one hand: new ones, of more people, have to show it.
+- **Fingers that come out too thin in the shade (base up to 5.7 in circumference), cause found, not mended:** the edge lies where the skin ends there. In the scans with the right circumference it lies 0.3-1.2 outside on each side, on the thin dark rim beside the finger, and the constants (`CIRC_K`, `BASE_K`) were fitted with that rim in. Next: one edge in every light, then the constants anew.
+
 ### 41 · 2027-01-02 · The ground in the shade (Dev)
 
-Version 41 (2027-01-02, branch `claude/project-thread-6nbxzo`, 39 joined with 37.2; differences in mm; 40 is kept for the NonLiDAR chat): the ground under the hand where somebody's shadow lies over a part of it, **in Hand Match Dev only** (`DEV`), LiDAR only. On the iPhone 13 Pro since that day (06:41), no scan made with it seen yet.
+Version 41 (2027-01-02, branch `claude/project-thread-6nbxzo`, 39 joined with 37.2; differences in mm; 40 is kept for the NonLiDAR chat): the ground under the hand where somebody's shadow lies over a part of it, **in Hand Match Dev only** (`DEV`), LiDAR only. On the iPhone 13 Pro since that day (06:41); the scans made with it are under 42.
 
 - From the first ten scans with 37 on the iPhone 13 Pro (first hand), length against the tape: orange tiles -1.9 -1.5, green cutting mat -1.5 -1.2, LiDAR on A4 -1.1 and **-4.3**, A4 without LiDAR -1.9 -2.2 -2.5, eight photos -1.7; width within 1.1 but -1.8 in the -4.3 one; wrist line and fingertip right in all ten, no warning in any.
   All are short, as with 35: the owner says his hand is about 1 less than the tape size noted; asked for a new one.

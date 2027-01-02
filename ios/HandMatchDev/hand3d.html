@@ -919,18 +919,20 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
   }
   const webs = [['index', 'middle'], ['middle', 'ring'], ['ring', 'little']].map(([f, g]) => ({of: [f, g], p: webBetween(f, g)}));
   webs.push({of: ['thumb'], p: thumbWeb((x, y) => inMask(x, y) === 1, lm, len2(v2(lm[5], lm[17])) / dist3(to3d(lm[5], FH.thumb, K, pl), to3d(lm[17], FH.thumb, K, pl)))});
-  if (onPaper) {                                               // the knuckles from the webs (KNUCKLE_PAST_WEB)
-    lm = lm.map(p => [...p]);
+  const fromWebs = lm => {                                     // the knuckles from the webs (KNUCKLE_PAST_WEB)
+    const out = lm.map(p => [...p]);
     for (const [f, past] of Object.entries(KNUCKLE_PAST_WEB)) {
       const id = FINGERS[f], b = lm[id[0]], j = lm[id[1]], u = unit2(v2(b, j)), len = len2(v2(b, j)), mm = dist3(to3d(b, FH[f], K, pl), to3d(j, FH[f], K, pl)) / len;
       const off = past.map(([g, d]) => { const w = webs.find(w => w.p && w.of.includes(f) && w.of.includes(g)); return w ? d - ((w.p[0] - b[0]) * u[0] + (w.p[1] - b[1]) * u[1]) * mm : null; }).filter(x => x != null);
       if (!off.length) continue;
       const back = off.reduce((t, x) => t + x, 0) / off.length / mm;        // px towards the palm
       if (Math.abs(back * mm) > 25) continue;
-      if (rings[f]) rings[f] = rings[f].map(t => (t * len + back) / (len + back));
-      lm[id[0]] = [b[0] - u[0] * back, b[1] - u[1] * back];
+      if (onPaper && rings[f]) rings[f] = rings[f].map(t => (t * len + back) / (len + back));
+      out[id[0]] = [b[0] - u[0] * back, b[1] - u[1] * back];
     }
-  }
+    return out;
+  };
+  if (onPaper) lm = fromWebs(lm);
   // The base spot of a finger, as a share of the way from its tracked knuckle b0 to its joint j1 (over 1 on a short little finger: the tracked joints lie too near the palm)
   const baseShare = (f, b0, j1) => {
     const w = webs.filter(w => w.p && w.of.includes(f)); if (!w.length) return BASE_SHARE[f];
@@ -1006,11 +1008,11 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
     }
   }
   let widthLine = null;
-  const dv = v2(lm[17], lm[5]);
   m._span = dist3(to3d(lm[5], FH.index, K, pl), to3d(lm[17], FH.index, K, pl));         // the outer knuckles: the same from above and from the side as long as the hand lies still (web/measure/lean.js)
-  const d1 = edge(lm[5], dv, fw * 1.5), d2 = edge(lm[17], [-dv[0], -dv[1]], fw * 1.5);
+  const kn = DEV && !onPaper ? fromWebs(lm) : lm, dv = v2(kn[17], kn[5]);
+  const d1 = edge(kn[5], dv, fw * 1.5), d2 = edge(kn[17], [-dv[0], -dv[1]], fw * 1.5);
   if (d1 != null && d2 != null) {
-    const u = unit2(dv), e1 = [lm[5][0] + u[0] * d1, lm[5][1] + u[1] * d1], e2 = [lm[17][0] - u[0] * d2, lm[17][1] - u[1] * d2];
+    const u = unit2(dv), e1 = [kn[5][0] + u[0] * d1, kn[5][1] + u[1] * d1], e2 = [kn[17][0] - u[0] * d2, kn[17][1] - u[1] * d2];
     const he = hp == null ? 14 : Math.min(18, Math.max(10, hp / 2));       // the hand's outline is where it is widest: half its height
     let w = dist3(to3d(e1, he, K, pl), to3d(e2, he, K, pl));
     for (const [e, f, b, t] of [[e1, 'index', 5, 6], [e2, 'little', 17, 18]]) {

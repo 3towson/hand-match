@@ -2445,8 +2445,9 @@ function firstCrease(line, g, now) {                              // line: darke
   return near && (now == null || off(now) - off(near.L) >= FIRST.nearer) ? near.L : null;
 }
 // How far the line that counts may lie from there (mm). Over `none` it is no wrist crease but the edge of a sleeve or a fold of the arm or of the ball of the thumb, and the round has no
-// length; over `sure` the length is given and the page says that the line may be wrong.
-const SPOT = {sure: 8, none: 14}, PEN_TIP = 'ถ้ารอยพับจางมาก ให้ใช้ปากกาขีดเส้นบาง ๆ ทับรอยพับแรก';
+// length; over `sure` the length is given and the page says that the line may be wrong. But first, over `sure`, a line over the whole wrist within `reach` of the place counts instead, from `share`
+// of the darkest one's darkness on: the edge of a white sleeve is four times as dark as the crease.
+const SPOT = {sure: 8, none: 14, reach: 4, share: 0.2}, PEN_TIP = 'ถ้ารอยพับจางมาก ให้ใช้ปากกาขีดเส้นบาง ๆ ทับรอยพับแรก';
 // The edge of a shadow that lies across the wrist (the phone's, the user's own), in the picture creaseTogether looks at: {at(x): its row, x across the arm from the middle, e: the same in the
 // middle, t: its slope, k: the share of the light left behind it, wide} or null. It looks like a line and hides the crease where it falls on it. Found as the step that explains the light (its
 // logarithm) better than an even slope does, over near mm to both sides, soft over about 4 times wide mm; under least of the light left, in the middle and on both sides of the arm.
@@ -2666,8 +2667,11 @@ function summarize(results, up, both, guesses) {
     const now = out.hand_length ? out.hand_length.median : bent, first = firstCrease(line, g, now);
     if (first != null && !out.hand_length) bent = first;
     else if (first != null) { out._crease.other = now; out.hand_length = {median: first, p25: first, p75: first, n: lwFrames.length}; out._crease.averaged = true; }
-    const last = out.hand_length ? out.hand_length.median : bent, spot = DEV ? middleGuess(g) : null;
+    const spot = DEV ? middleGuess(g) : null;
+    let last = out.hand_length ? out.hand_length.median : bent;
     if (last != null && spot != null) {
+      const near = line && Math.abs(last - spot) > SPOT.sure ? line.lines.filter(p => p.d >= SPOT.share * line.d && Math.abs(p.L - spot) <= SPOT.reach).sort((a, b) => b.d - a.d)[0] : null;
+      if (near) { out._crease.other = last; last = near.L; bent = null; out.hand_length = {median: last, p25: last, p75: last, n: lwFrames.length}; out._crease.used = out._crease.averaged = true; }
       out._crease.off = last - spot;
       if (Math.abs(last - spot) > SPOT.none) { out._hl_vision = out.hand_length || out._hl_vision; out.hand_length = bent = null; out._crease.used = out._crease.averaged = false; out._crease.astray = true; }
     }

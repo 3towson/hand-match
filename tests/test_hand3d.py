@@ -8,7 +8,7 @@
 What must hold (E4-01): every size within 2 mm of the value put in; a changed value changes the hand by as much and
 nothing else; the finger proportions follow the values. Also: the surface has no holes, bending keeps a finger's sizes, and
 hands from small to large can be built. The joints: the knuckles sit where a photo of the back shows them (shape.back; wholly,
-partly or not known), every joint stands out on the back and has its folds and creases, also when the fingers bend.
+partly or not known), no joint is sunken on the back nor much wider than the finger beside it (owner, 2027-01-02), and every one has its folds and creases, also when the fingers bend.
 The palm: full from the finger roots to the heel of the hand, no hollow (owner, 2026-12-26), and the back without a dent behind the knuckles (owner, 2026-12-27). Needs playwright, as tests/test_engine.py does. Exit code 1 on a failure.
 """
 import json, os, sys
@@ -95,6 +95,8 @@ JOINTS = """v => {
   const h = Hand3D.build(v), four = ['index', 'middle', 'ring', 'little'], bent = {flex: {index: [40, 50, 30], middle: [40, 50, 30], ring: [40, 50, 30], little: [40, 50, 30], thumb: [10, 30, 0]}}, out = {off: {}, bones: {}, stands: {}, lost: []};
   const back = v.shape && v.shape.back || {}, K = back.knuckles || {}, J = back.joints || {}, add = (a, b, k) => a.map((x, i) => x + b[i] * k), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   const flat = Hand3D.pose(h);
+  // how much wider a joint is than the middle of the two segments beside it (mm)
+  out.wide = Math.max(...four.flatMap(f => { const F = h.fingers[f], [, mid, end] = flat.joints[f].map(x => x.tip), w = d => Hand3D.read(F.w, d); return [w(mid) - (w((mid + end) / 2) + w((mid + F.len) / 2)) / 2, w(end) - (w(0.55 * end) + w((mid + end) / 2)) / 2]; }));
   for (const f of four) {
     const k = flat.knuckle[f], m = flat.knuckle.middle, q = K[f] || {}, j = J[f] || {}, tips = flat.joints[f].map(x => x.tip);
     out.off[f] = [q.side == null ? null : k[0] - m[0] - q.side, q.behind == null ? null : m[2] - k[2] - q.behind];
@@ -230,7 +232,8 @@ def main():
             check(len(off) == seen[0] and max(off) < 1 and len(bones) == seen[1] and max(bones) < 0.1,
                   f'{name}: knuckles where the back shows them, at most {max(off):.2f} mm off ({len(off)} values), bones bend within {max(bones):.2f} mm of the joints seen ({len(bones)})')
         (js, ks), (jb, kb) = r['stands']['straight'], r['stands']['bent']
-        check(min(js, jb) > 0.2 and min(ks, kb) > 0.4, f'{name}: every joint stands out on the back, straight {js:.1f} mm, bent {jb:.1f}; the knuckles over the valleys between them {ks:.1f} and {kb:.1f}')
+        check(min(js, jb) > 0 and min(ks, kb) > 0.4, f'{name}: no joint lies under the skin beside it on the back, straight {js:.2f} mm over it at least, bent {jb:.2f}; the knuckles over the valleys between them {ks:.1f} and {kb:.1f}')
+        check(r['wide'] < 1, f'{name}: no joint much wider than the finger beside it, {r["wide"]:.1f} mm at most')
         check(not r['lost'], f'{name}: folds and creases at every joint, straight and bent {r["lost"] or ""}')
 
     with sync_playwright() as p:

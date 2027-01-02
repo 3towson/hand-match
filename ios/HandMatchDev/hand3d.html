@@ -1794,14 +1794,16 @@ const Hand3D = (() => {
     little: [[0.07, 0.13], [0.15, 0.15], [0.35, 0.165], [0.55, 0.185], [0.8, 0.195]],
     thumb: [[0.07, 0.185], [0.15, 0.215], [0.35, 0.25], [0.55, 0.255], [0.8, 0.265]],
   };
-  // A finger is not a plain cone: a little wider at its middle and end joint, narrower between them; the thumb is broadest at the nail and slimmer before its joint. By eye, from looking at
-  // sculpted and scanned hands, and only where no width was measured (an outline shows its own)
-  const waisted = (f, len, seg) => {
-    const g = (d, at, wide) => Math.exp(-(((d - at) / wide) ** 2) / 2);
-    if (f === 'thumb') return d => 1 + 0.05 * g(d, 0.24 * len, 0.1 * len) - 0.05 * g(d, 0.45 * len, 0.09 * len) + 0.03 * g(d, 0.56 * len, 0.07 * len) - 0.05 * g(d, 0.75 * len, 0.1 * len);
-    const end = seg[2] + 2, mid = seg[1] + seg[2] + 2;
-    return d => 1 + 0.03 * g(d, 0.45 * end, 0.22 * end) - 0.012 * g(d, 0.8 * end, 0.12 * end) + 0.025 * g(d, end, 3.5) - 0.03 * g(d, (end + mid) / 2, 0.16 * (mid - end) + 2) + 0.045 * g(d, mid, 4.5) - 0.03 * g(d, mid + 0.28 * (len - mid) + 3, 5);
-  };
+  // The joints do not stand out at the sides (owner, 2027-01-02: fingers with joints thicker than the rest do not look good, even where a person has them). A finger's row of widths or thicknesses, one a mm
+  // from the tip, becomes an even curve through it (a parabola, least squares) and keeps JOINT of what lies beside that curve. The very tip and the root, which the palm goes by, stay as they are.
+  const JOINT = 0.2;
+  function even(t, len) {
+    const from = 9, to = Math.min(t.length - 1, Math.round(0.82 * len)), n = to - from + 1, m = (from + to) / 2, h = (to - from) / 2; if (n < 12) return t;
+    let s2 = 0, s4 = 0, y0 = 0, y1 = 0, y2 = 0;
+    for (let d = from; d <= to; d++) { const x = (d - m) / h, q = x * x; s2 += q; s4 += q * q; y0 += t[d]; y1 += t[d] * x; y2 += t[d] * q; }
+    const c = (n * y2 - s2 * y0) / (n * s4 - s2 * s2), a = (y0 - c * s2) / n, b = y1 / s2, off = d => { const x = (clamp(d, from, to) - m) / h, v = t[clamp(d, from, to)]; return (1 - JOINT) * (a + b * x + c * x * x - v); };
+    return Float32Array.from(t, (v, d) => v + (d < from ? off(from) * ease(d, 2, from) : d > to ? off(to) * (1 - ease(d, to, len)) : off(d)));
+  }
   // finger thickness / width, from the tip to the base: one hand's side recording (2026-12-23), so a guess for anyone else
   const THICK = [[0.1, 0.82], [0.4, 0.91], [0.75, 1.03]];
   // size of a fingertip so many mm from its end / 20 mm from it (three hands). A side recording counts from the end of a long nail, and the nail is thinner than any
@@ -1913,8 +1915,7 @@ const Hand3D = (() => {
       const whole4 = q.length ? middling(sum > 0.5 ? q.filter((_, i) => trust[i] >= 0.5 * Math.max(...trust)).map(middling) : q.map(middling)) : 1, all = hold(mix(1, whole4, clamp(sum, 0, 1)), about);
       for (const f of ALL) {
         const u = usual(f), n = Math.ceil(lens[f]) + 2;
-        const own = key === 'w' && !got[f] ? waisted(f, lens[f], shape[f] && shape[f].seg) : null;
-        out[f][key] = !got[f] ? Float32Array.from({length: n}, (_, d) => u(d) * all * (own ? own(d) : 1)) : typed(f, k.slice(1)) ? got[f].t : believe(got[f].t, u, all, f === 'thumb' ? BELIEVE.thumbWidth : whole, spot, Math.min(got[f].last, 0.9 * lens[f]), f === 'thumb');
+        out[f][key] = !got[f] ? Float32Array.from({length: n}, (_, d) => u(d) * all) : typed(f, k.slice(1)) ? got[f].t : believe(got[f].t, u, all, f === 'thumb' ? BELIEVE.thumbWidth : whole, spot, Math.min(got[f].last, 0.9 * lens[f]), f === 'thumb');
         out[f][key === 'w' ? 'wide' : 'thick'] = !!got[f]; out[f][key + 'Told'] = got[f] ? got[f].t : null;
         if (got[f]) { let most = 0, at = 0; for (let d = 8; d <= Math.min(got[f].last, 0.75 * lens[f]); d++) { const e = got[f].t[d] - out[f][key][d]; if (Math.abs(e) > Math.abs(most)) { most = e; at = d; } } if (Math.abs(most) > 0.5) eased.push({key: f + k, at, measured: got[f].t[at], used: out[f][key][at]}); }
       }
@@ -1922,6 +1923,7 @@ const Hand3D = (() => {
     for (const f of ALL) out[f] = {};
     settleAll('widths', '_width', 'w', usualW, BELIEVE.widths, BELIEVE.width, BELIEVE.wide);
     settleAll('thickness', '_thickness', 't', usualT, BELIEVE.flats, BELIEVE.flat, BELIEVE.thick);
+    for (const f of ALL) for (const key of ['w', 't']) out[f][key] = even(out[f][key], lens[f]);
     return out;
   }
 
@@ -2145,7 +2147,7 @@ const Hand3D = (() => {
     // How far the middle of each cross-section lies towards the back, per mm from the tip; the thickness stays what was measured. The back of
     // the finger is straight and the finger gets thinner on the palm side, as on a hand lying on its back. At the middle and the end
     // joint the back stands out a little, more when bent, and the palm side is shallower: that is where its creases are.
-    const rise = joints.filter(j => th || j.k > 0).map(j => [j.tip, (j.k === 2 ? 0.085 : 0.11) * (1 + 0.5 * Math.sin(Math.abs(j.bent))) * j.r, 0.62 * j.r]);
+    const rise = joints.filter(j => th || j.k > 0).map(j => [j.tip, (j.k === 2 ? 0.06 : 0.07) * (1 - 0.5 * Math.sin(Math.abs(j.bent))) * j.r, 0.62 * j.r]);
     // From the crease at its base on, the finger is only bone in the palm: thinner on the palm side, so that the flesh of the palm shows and not the root.
     const all = F.len + (th ? 0 : F.beyond), root = d => th ? 1 : 1 - 0.4 * ease(d, 0.8 * F.len, F.len + 6), slim = d => th ? hand.slim * ease(d, 0.62 * F.len, F.len) : 0, half = Float32Array.from({length: Math.ceil(all) + 2}, (_, d) => read(F.t, d) / 2 * root(d) - slim(d));
     // Between its creases the palm side of a finger is a soft pad (PULP mm, by eye): fuller in the middle of a segment, less at a crease. The back does not move.

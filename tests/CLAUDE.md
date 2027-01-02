@@ -37,7 +37,7 @@ Checks `fingerShape` headless, offline: a drawn hand with known creases and widt
 
 ### `test_hand3d.py`
 
-- Checks the 3D hand headless: every size within 2 mm on made-up and typed-in hands, one changed value moves only itself, no holes, bending keeps the sizes; the knuckles sit where `shape.back` puts them (all, half or none of it given, impossible values), every joint stands out and has its folds, straight and bent; opening and closing (`--only close`): every joint only closes, the fist's fingertips lie on the palm, no holes; the palm has no hollow and the back no dent behind the knuckles; with a `.json` of a real hand the same (prints differences only); `--page` also hand3d.html and the app's copy of it (run `make_engine.py` first).
+- Checks the 3D hand headless: every size within 2 mm on made-up and typed-in hands, one changed value moves only itself, no holes, bending keeps the sizes; the knuckles sit where `shape.back` puts them (all, half or none of it given, impossible values), no joint is sunken nor much wider than the finger beside it, every one has its folds, straight and bent; opening and closing (`--only close`): every joint only closes, the fist's fingertips lie on the palm, no holes; the palm has no hollow and the back no dent behind the knuckles; with a `.json` of a real hand the same (prints differences only); `--page` also hand3d.html and the app's copy of it (run `make_engine.py` first).
 - About a minute; `wrong`: the same hand with single values spoilt or taken away. `--only made-up`, `typed`, `wrong`, `back` or `page` runs one part, so that the parts can run at once.
 
 ### `test_grips.py`

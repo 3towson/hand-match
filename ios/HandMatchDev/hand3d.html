@@ -137,7 +137,7 @@ td input{width:86px;font:16px 'IBM Plex Mono',monospace;padding:6px;border:1px s
 // The version the owner sees in the app and next to every result, and the only place it is set (tools/make_engine.py
 // copies it into the app). The first number goes up when measured values change, the second when only the rest of the
 // app does. Every app file handed out gets a new one and a row in docs/VERSIONS-TH.md, with its errors on real scans.
-const VERSION = '41.1';
+const VERSION = '42';
 // Only Hand Match Dev opens its page with ?dev (Paper.dev in ios/Shared/Paper.swift): what the owner has not yet ordered for Hand Match, the app for everyone, too. In the tools: compare_scans.py --dev.
 let DEV = new URLSearchParams(location.search).has('dev');
 const $ = id => document.getElementById(id);
@@ -433,6 +433,10 @@ const WRIST = {along: 0.5, across: 1, palm: 32, arm: 46, half: 40};
 // spread: width 0.8-1.7 mm too large on three of five scans, folds 4-6 mm short (2026-12-31). The webs are seen, not guessed, so the knuckles are put back from there.
 // Medians of 12 LiDAR scans (sd 0.9-1.9; the XR: 1.6, 0.6, 4.4, 7.0, -1.0, 3.7). A finger between two webs uses both.
 const KNUCKLE_PAST_WEB = {index: [['middle', 12.3]], middle: [['index', 9.7], ['ring', 13.3]], ring: [['middle', 14.9], ['little', 6.4]], little: [['ring', 9.1]]};
+// With LiDAR only the width line starts from them, and in Hand Match Dev only (42): on the second hand the iPhone 13 Pro puts the little finger's knuckle 5 mm too far into the palm, the line lay aslant and the
+// hand came out 3.1 mm too wide (17 scans; 0.8 now). In glare between the fingers and on tables of the skin's colour a web is seen too near the fingertips: a knuckle moved that way by more than this (mm) is
+// not believed and the line starts from the tracked ones. 3-8 and 10-12 do the same on 120 scans of two hands.
+const KNUCKLE_OUT = {index: 4, little: 10};
 // A tape laid on the hand follows the skin: down from the wrist crease (about 42 mm above the table) over the palm to the
 // fingertip. That is longer than the distance along the table, which a ruler or a caliper gives. Hand length is the tape's
 // (owner, 2026-12-23); SKIN_EXTRA is the difference where LiDAR cannot show it (median of 39 scans, 4.4-7.2 mm).
@@ -920,7 +924,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
   const webs = [['index', 'middle'], ['middle', 'ring'], ['ring', 'little']].map(([f, g]) => ({of: [f, g], p: webBetween(f, g)}));
   webs.push({of: ['thumb'], p: thumbWeb((x, y) => inMask(x, y) === 1, lm, len2(v2(lm[5], lm[17])) / dist3(to3d(lm[5], FH.thumb, K, pl), to3d(lm[17], FH.thumb, K, pl)))});
   const fromWebs = lm => {                                     // the knuckles from the webs (KNUCKLE_PAST_WEB)
-    const out = lm.map(p => [...p]);
+    const out = lm.map(p => [...p]); out.moved = {};
     for (const [f, past] of Object.entries(KNUCKLE_PAST_WEB)) {
       const id = FINGERS[f], b = lm[id[0]], j = lm[id[1]], u = unit2(v2(b, j)), len = len2(v2(b, j)), mm = dist3(to3d(b, FH[f], K, pl), to3d(j, FH[f], K, pl)) / len;
       const off = past.map(([g, d]) => { const w = webs.find(w => w.p && w.of.includes(f) && w.of.includes(g)); return w ? d - ((w.p[0] - b[0]) * u[0] + (w.p[1] - b[1]) * u[1]) * mm : null; }).filter(x => x != null);
@@ -928,7 +932,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
       const back = off.reduce((t, x) => t + x, 0) / off.length / mm;        // px towards the palm
       if (Math.abs(back * mm) > 25) continue;
       if (onPaper && rings[f]) rings[f] = rings[f].map(t => (t * len + back) / (len + back));
-      out[id[0]] = [b[0] - u[0] * back, b[1] - u[1] * back];
+      out[id[0]] = [b[0] - u[0] * back, b[1] - u[1] * back]; out.moved[f] = back * mm;
     }
     return out;
   };
@@ -1009,7 +1013,7 @@ function measureFrame(img, W, H, depth, conf, K, lm, up, opt) {
   }
   let widthLine = null;
   m._span = dist3(to3d(lm[5], FH.index, K, pl), to3d(lm[17], FH.index, K, pl));         // the outer knuckles: the same from above and from the side as long as the hand lies still (web/measure/lean.js)
-  const kn = DEV && !onPaper ? fromWebs(lm) : lm, dv = v2(kn[17], kn[5]);
+  const web = DEV && !onPaper ? fromWebs(lm) : null, kn = web && Object.entries(KNUCKLE_OUT).every(([f, most]) => !(web.moved[f] < -most)) ? web : lm, dv = v2(kn[17], kn[5]);
   const d1 = edge(kn[5], dv, fw * 1.5), d2 = edge(kn[17], [-dv[0], -dv[1]], fw * 1.5);
   if (d1 != null && d2 != null) {
     const u = unit2(dv), e1 = [kn[5][0] + u[0] * d1, kn[5][1] + u[1] * d1], e2 = [kn[17][0] - u[0] * d2, kn[17][1] - u[1] * d2];

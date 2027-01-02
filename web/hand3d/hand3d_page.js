@@ -12,7 +12,7 @@ let values, hand, typed = null;                                // typed: hand le
 // ---- the picture
 const canvas = $('view'), renderer = new THREE.WebGLRenderer({canvas, antialias: true}), scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(28, 1, 10, 3000), turning = new OrbitControls(camera, canvas), middle = new THREE.Vector3(8, 0, 78);
-const skin = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({color: 0xdba888, roughness: 0.66, envMapIntensity: 0.6, transparent: true}));
+const skin = new THREE.SkinnedMesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({color: 0xdba888, roughness: 0.66, envMapIntensity: 0.6, transparent: true}));
 applyHandSkin(skin);
 const lamp = new THREE.DirectionalLight(0xfffaf5, 1.9), grid = new THREE.GridHelper(300, 30, 0x4c8a74, 0x2c5c4c), about = new THREE.Object3D();
 const floor = new THREE.Mesh(new THREE.PlaneGeometry(300, 300), new THREE.ShadowMaterial({opacity: 0.38}));      // only the hand's shadow on the table
@@ -24,7 +24,7 @@ if (!inApp) {
 }
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.toneMapping = THREE.NeutralToneMapping;
 about.position.copy(middle); floor.rotation.x = -Math.PI / 2; floor.position.z = grid.position.z = 80; floor.receiveShadow = skin.castShadow = skin.receiveShadow = lamp.castShadow = true;
-lamp.shadow.mapSize.set(2048, 2048); lamp.shadow.radius = 7; lamp.shadow.intensity = 0.65; lamp.shadow.normalBias = 0.9; lamp.shadow.bias = -0.0004; Object.assign(lamp.shadow.camera, {left: -150, right: 150, top: 150, bottom: -150, near: 10, far: 1700});
+lamp.shadow.mapSize.set(2048, 2048); lamp.shadow.radius = 7; lamp.shadow.intensity = 0.65; lamp.shadow.normalBias = 2.2; lamp.shadow.bias = -0.0004; Object.assign(lamp.shadow.camera, {left: -150, right: 150, top: 150, bottom: -150, near: 10, far: 1700});
 scene.add(skin, grid, floor, about, new THREE.HemisphereLight(0xffffff, 0xb0a49c, 0.35), camera); camera.add(lamp); lamp.position.set(-150, 220, 120); lamp.target = about;
 { // a room to reflect: a pale ceiling with two lights, a darker floor; it turns with the camera, as the lamp does, so that palm and back are lit alike
   const room = new THREE.Scene(), box = (c, k, w, h, d, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({color: new THREE.Color(c).multiplyScalar(k), side: THREE.BackSide})); m.position.set(x, y, z); room.add(m); return m; };
@@ -38,11 +38,34 @@ const VIEWS = {back: [0, 1, -0.001], palm: [0, -1, 0.001], thumb: [1, 0.12, 0], 
 function look(name, far = 510 * Math.max(1, 0.95 / camera.aspect), at = middle) { turning.target.set(...at); camera.position.set(...(VIEWS[name] || name)).normalize().multiplyScalar(far).add(turning.target); turning.update(); draw(); }
 
 // ---- hand and table
-const bent = () => { const b = $('bend').value / 100, four = [42 * b, 52 * b, 32 * b]; return {flex: {index: four, middle: four, ring: four, little: four, thumb: [12 * b, 28 * b, 0]}, close: b}; };
+const bent = () => Hand3D.curl(hand, $('bend').value / 100), calm = matchMedia('(prefers-reduced-motion: reduce)');
+// The surface is exact for one pose and takes a while to make. On the way to another pose the graphics card moves the one there is with its bones (web/fit/skin.js, as in the
+// try-on), and the exact one takes its place when the fingers stand still.
+const bones = Array.from({length: HandSkin.COUNT}, () => { const b = new THREE.Bone(); b.matrixAutoUpdate = b.matrixWorldAutoUpdate = false; return b; });
+let rig, at = null, palmLow = 0, ride = 0;
+skin.frustumCulled = skin.visible = false;                     // the page is drawn before there is a hand
+const placed = q => { const w = Grip.place(rig, q), out = [new THREE.Matrix4(), new THREE.Matrix4()]; for (const f of Grip.ALL) for (const b of w.bones[f]) out.push(new THREE.Matrix4().set(b.s[0], b.u[0], b.d[0], b.o[0], b.s[1], b.u[1], b.d[1], b.o[1], b.s[2], b.u[2], b.d[2], b.o[2], 0, 0, 0, 1)); return {w, out}; };
+function ground(y) { grid.position.y = y - 1; floor.position.y = y - 1.2; }
 function show(step) {
-  const m = Hand3D.surface(hand, bent(), step), g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(m.positions, 3)); g.setAttribute('normal', new THREE.BufferAttribute(m.normals, 3)); g.setAttribute('folds', new THREE.BufferAttribute(m.folds, 4)); g.setAttribute('open', new THREE.BufferAttribute(m.open, 1)); g.setIndex(new THREE.BufferAttribute(m.index, 1));
-  skin.geometry.dispose(); skin.geometry = g; g.computeBoundingBox(); grid.position.y = g.boundingBox.min.y - 1; floor.position.y = grid.position.y - 0.2; draw();
+  const ps = bent(), m = Hand3D.surface(hand, ps, step), g = new THREE.BufferGeometry(), q = HandSkin.numbers(ps), t = HandSkin.tie(rig, q, m, step), P = m.positions;
+  for (const [name, a, n] of [['position', P, 3], ['normal', m.normals, 3], ['folds', m.folds, 4], ['open', m.open, 1], ['skinIndex', t.skinIndex, 4], ['skinWeight', t.skinWeight, 4]]) g.setAttribute(name, new THREE.BufferAttribute(a, n));
+  g.setIndex(new THREE.BufferAttribute(m.index, 1)); skin.geometry.dispose(); skin.geometry = g; skin.visible = true; g.computeBoundingBox();
+  const now = placed(q).out; now.forEach((a, i) => bones[i].matrixWorld.copy(a)); skin.bind(new THREE.Skeleton(bones, now.map(a => a.clone().invert())), new THREE.Matrix4());
+  palmLow = 0; for (let i = 0; i < P.length / 3; i++) if (t.skinIndex[4 * i] === 0 && P[3 * i + 1] < palmLow) palmLow = P[3 * i + 1];
+  at = $('bend').value / 100; ground(g.boundingBox.min.y); draw();
+}
+function move(b) {
+  const {w, out} = placed(HandSkin.numbers(Hand3D.curl(hand, b))); out.forEach((a, i) => bones[i].matrixWorld.copy(a)); skin.skeleton.update();
+  let low = palmLow; for (const f of Grip.ALL) { const F = rig.fingers[f]; for (const [k, z] of [[1, F.len[1]], [2, F.len[2] - F.cap]]) low = Math.min(low, Grip.on(w.bones[f][k], 0, 0, z)[1] - F.thick * 0.55); }
+  ground(low); draw();
+}
+// the hand opens or closes by itself: fast in the middle, as a hand does
+function go(to) {
+  const from = $('bend').value / 100, t0 = performance.now(), ms = 300 + 500 * Math.abs(to - from), mine = ++ride;
+  const say = b => { $('bend').value = Math.round(100 * b); $('angle').value = $('bend').value + '%'; };
+  if (calm.matches || from === to) { say(to); if (at !== to) show(1.6); return; }
+  const step = now => { if (mine !== ride) return; const t = Math.min(1, Math.max(0, now - t0) / ms), b = from + (to - from) * t * t * t * (10 - 15 * t + 6 * t * t); say(b); move(b); if (t < 1) requestAnimationFrame(step); else { say(to); requestAnimationFrame(() => setTimeout(() => { if (mine === ride) show(1.6); })); } };
+  requestAnimationFrame(step);
 }
 const F = f => hand.fingers[f];
 const rows = () => [['hand_length', 'ความยาวมือ', hand.length, m => m.length], ['hand_width', 'ความกว้างมือ', hand.width, m => m.width], ['palm_thickness', 'ความหนาฝ่ามือ', hand.palm, m => m.palm, hand.from.palm, hand.palmTold],
@@ -73,7 +96,7 @@ function table() {
 function use(v, note) {
   const h = Hand3D.build(v);
   if (!h) { $('handErr').textContent = 'ไม่มีความยาวมือหรือความกว้างมือในค่านี้ จึงสร้างมือไม่ได้'; return false; }
-  values = v; hand = h; $('handErr').textContent = '';
+  values = v; hand = h; rig = Grip.rig(h); ride++; $('handErr').textContent = '';
   if (note) $('whose').textContent = note;
   show(1.6); table();
   return true;
@@ -87,9 +110,9 @@ $('sizes').addEventListener('change', e => {
   if (ok) { const box = $('sizes').querySelector(`tr[data-key="${key}"] input`); if (box) box.focus(); }
   else e.target.value = old.toFixed(1);
 });
-$('bend').addEventListener('input', () => show(3));
-$('bend').addEventListener('change', () => show(1.6));
-$('views').addEventListener('click', e => { const v = e.target.dataset.view; if (v) look(v); });
+$('bend').addEventListener('input', () => { ride++; move($('bend').value / 100); });
+$('bend').addEventListener('change', () => { ride++; show(1.6); });
+$('views').addEventListener('click', e => { const {view, bend} = e.target.dataset; if (view) look(view); if (bend) go(bend / 100); });
 $('handFile').addEventListener('change', async e => {
   const file = e.target.files[0]; if (!file) return;
   try { const v = JSON.parse(await file.text()); typed = null; use(v, `ค่าจากไฟล์ ${file.name}`); } catch (x) { $('handErr').textContent = 'อ่านไฟล์นี้ไม่ได้ ต้องเป็นไฟล์ .json ของค่ามือ'; }

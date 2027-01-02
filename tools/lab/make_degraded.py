@@ -118,7 +118,8 @@ CONDITIONS = {
     # from 2027-01-02: skin as the app's camera really shows it (SteadyLight makes the palm as bright as any other, the table with it): black, about a third of the light back, and very fair
     'skin-deep-lit': {'tone': [0.6, 0.5, 0.44], 'lit': True}, 'skin-deep-lit-white': {'table': 'white', 'k': 0.4, 'c': 0.35, 'tone': [0.6, 0.5, 0.44], 'lit': True},
     'skin-deep-lit-wood': {'table': 'darkwood', 'k': 0.35, 'c': 0.3, 'tone': [0.6, 0.5, 0.44], 'lit': True}, 'skin-fair': {'fair': 0.5}, 'skin-fair-white': {'table': 'white', 'k': 0.4, 'c': 0.35, 'fair': 0.5},
-    # lamps that flicker 100 times a second, in pictures taken with another exposure than 1/100 s: dark bands across the sensor's rows, another place in every picture
+    # lamps that flicker 100 times a second, in pictures taken with another exposure than 1/100 s: dark bands across the sensor's rows, another place in every picture.
+    # The owner's clip of a desk under such lamps (iPhone 13 Pro, 60 pictures a second, 2027-01-02): 0.07-0.11, one beat 2.1 pictures high; he has seen it worse
     'flicker': {'band': 0.25}, 'flicker-strong': {'band': 0.6}, 'flicker-white': {'table': 'white', 'k': 0.4, 'c': 0.35, 'band': 0.4}, 'flicker-deep': {'tone': [0.6, 0.5, 0.44], 'lit': True, 'band': 0.4},
     # a wrist crease hard to see (so much of its contrast gone), and the same with a line drawn along it with a pen
     'crease-faint': {'faint': 0.6}, 'crease-gone': {'faint': 0.95}, 'crease-pen': {'faint': 0.95, 'pen': [38, 46, 110]}, 'crease-pen-deep': {'tone': [0.6, 0.5, 0.44], 'lit': True, 'faint': 0.95, 'pen': [24, 24, 30]},
@@ -274,9 +275,9 @@ def damage(fr, cond, big, rng, noise, own):
     out[Y0:Y1, X0:X1] = np.clip(part, 0, 255)
     if c.get('lit'):                                 # the exposure brings the palm back to where it was, and the table up with it
         out = number(light(out) * np.median(light(fr.part[fr.hand > 0.5]).mean(-1)) / np.median(light(part[fr.hand > 0.5]).mean(-1))) + noise[:out.shape[0], :out.shape[1]] * 2.5
-    if c.get('band'):                                # own: this picture's own beat. One beat (10 ms) is 0.6-1.7 pictures high, as the sensor takes 6-16 ms for its rows; lamps lose more blue than red in between
+    if c.get('band'):                                # own: this picture's own beat. One beat (10 ms) is 0.6-2.2 pictures high, as the sensor takes 5-16 ms for its rows; lamps lose more blue than red in between
         y = np.arange(out.shape[0])[:, None, None] / out.shape[0]
-        out = number(light(out) * (1 + c['band'] * np.array([0.85, 1, 1.2]) * np.sin(2 * np.pi * (y / rng.uniform(0.6, 1.7) + own.uniform()))))
+        out = number(light(out) * (1 + c['band'] * np.array([0.85, 1, 1.2]) * np.sin(2 * np.pi * (y / rng.uniform(0.6, 2.2) + own.uniform()))))
     return np.clip(out, 0, 255).astype(np.uint8)
 
 

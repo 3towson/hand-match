@@ -66,6 +66,20 @@ Written in December 2026, before version 14. Some of it is settled since: how ha
 
 ## Versions
 
+### 43 · 2027-01-02 · No length from a line that is no wrist crease (Dev)
+
+Version 43 (2027-01-02, branch `claude/project-thread-6nbxzo`; differences in mm): made for scanning classmates on 2027-01-04 (the owner: skins of every colour, creases hard to see, lamps that flicker at 50 Hz). Built and kept, **not on the phone: the owner asked to stay at 42** until he says so. Measuring changes in Hand Match Dev only (`DEV`), LiDAR only.
+
+- Real scans repainted (`tools/lab/make_degraded.py`, 42 against the same scan unpainted). Ten LiDAR scans on A4, one hand with a clear crease: skin brown, near black or very fair, lamps flickering at 25 and 60%, both together, a crease at 40% of its contrast, a pen's line along it: length at most 0.6 off, width at most 1.4, none without a value.
+  Twelve scans of three hands on every kind of table: dark skin length at most 1.7, width up to 3.1 on wood; very fair skin once took the edge of a white sleeve for the crease (+18).
+- **The weak spot is a crease that cannot be seen:** faint, 6 of 12 without a length and one 19 off; gone, 5 of 12 wrong by 17-20 without a word. **With a pen's line along it all 12 have a length, at most 2.0 off.** So the page now says so where it finds no crease, and so does the guide for the classroom. No real pen line and no really dark hand scanned yet.
+  The +17 to +18 come mostly from the painting itself (rubbed out 10 farther up the arm, that line is gone in all four); the ones at the ball of the thumb (-12, -19) and the sleeve are real lines.
+- Now (`SPOT`, in `summarize`) the line that counts is held against where the hand itself says the crease is (`middleGuess`: outline, size, tracked wrist). Over 8 off, a line within 4 of that place from a fifth of the darkest one's darkness on counts instead; where there is none, over 12 the round has no length (`_crease.astray`) and over 8 the page says that the length may be wrong.
+- 175 real LiDAR scans, 42 -> 43: **nothing changed**, no length lost, no new warning. The line lies -6.1 to +7.2 from that place in all 451 rounds (first hand -0.8, sd 1.3; second +1.1, 2.2; third -3.6, two scans). The place itself can be far off in one of its three parts (outline up to 39) and is still right in the middle.
+- The 27 painted scans that 42 had wrong by over 3, tried with 14 instead of 12: right 7, no length 11, wrong with a warning 7, **wrong without a word 2** (17 before; one scan on wood that takes the second crease, +3.7). Five of the seven lie 12.7 to 14 off, hence 12.
+- Limits: all from three hands, and the warning at 8 is only 0.8 above the most of the second one. A hand of other proportions may get the warning with a right length; that was preferred to the other mistake.
+- Lamps: the owner's clip has 7-11% bands at 50 Hz, one beat 2.1 pictures long. Of its frames in a row width and crease stay within 0.1. `SteadyLight` holds 1/100 s in every frame of the scans made with its switch on.
+
 ### 42 · 2027-01-02 · The hand's width where the webs say the knuckles are (Dev)
 
 Version 42 (2027-01-02, branch `claude/project-thread-6nbxzo`; differences in mm): the width of the hand with LiDAR, **in Hand Match Dev only** (`DEV`), and the 3D hand of 37.3 in both apps (the owner: "ถ้าจะทำversionใหม่เอา hand 3D มาลองด้วย"). 41.1 was 41 with that hand, never handed out. On the iPhone 13 Pro since that day (08:39), no scan made with it seen yet.

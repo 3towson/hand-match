@@ -20,7 +20,7 @@ What a scan on a sheet of A4 takes hand length and width from: the wrist crease 
 
 ### `test_bent_crease.py`
 
-Checks the search for a faint, bent wrist crease (`bentCrease`, `outlineCrease`, `combineRounds`) and the choice between two lines (`creasePlace`, `firstCrease`, `both` in `summarize`, `summarizeRounds`) on made-up wrists: found where it is, silent for other lines, never from one round alone. Headless, offline.
+Checks the search for a faint, bent wrist crease (`bentCrease`, `outlineCrease`, `combineRounds`) and the choice between two lines (`creasePlace`, `firstCrease`, `both` in `summarize`, `summarizeRounds`) on made-up wrists: found where it is, silent for other lines, never from one round alone. In Dev also the line that is no crease (`SPOT`: a sleeve, a fold of the thumb's ball). Headless, offline.
 
 ### `test_fold.py`
 

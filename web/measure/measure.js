@@ -1141,7 +1141,7 @@ function firstCrease(line, g, now) {                              // line: darke
 // How far the line that counts may lie from there (mm). Over `none` it is no wrist crease but the edge of a sleeve or a fold of the arm or of the ball of the thumb, and the round has no
 // length; over `sure` the length is given and the page says that the line may be wrong. But first, over `sure`, a line over the whole wrist within `reach` of the place counts instead, from `share`
 // of the darkest one's darkness on: the edge of a white sleeve is four times as dark as the crease.
-const SPOT = {sure: 8, none: 14, reach: 4, share: 0.2}, PEN_TIP = 'ถ้ารอยพับจางมาก ให้ใช้ปากกาขีดเส้นบาง ๆ ทับรอยพับแรก';
+const SPOT = {sure: 8, none: 12, reach: 4, share: 0.2}, PEN_TIP = 'ถ้ารอยพับจางมาก ให้ใช้ปากกาขีดเส้นบาง ๆ ทับรอยพับแรก';
 // The edge of a shadow that lies across the wrist (the phone's, the user's own), in the picture creaseTogether looks at: {at(x): its row, x across the arm from the middle, e: the same in the
 // middle, t: its slope, k: the share of the light left behind it, wide} or null. It looks like a line and hides the crease where it falls on it. Found as the step that explains the light (its
 // logarithm) better than an even slope does, over near mm to both sides, soft over about 4 times wide mm; under least of the light left, in the middle and on both sides of the arm.

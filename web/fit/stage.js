@@ -42,10 +42,10 @@ function skinMaterial(field, extra) {
         }
         #include <project_vertex>`);
     // hand-skin.js tints joints, folds and nails for a hand of skin colour; a violet one needs its own
-    for (const [skin, violet] of [['vec3(0.93, 0.80, 0.76)', 'vec3(0.90, 0.86, 0.97)'], ['vec3(0.62, 0.40, 0.34)', 'vec3(0.52, 0.42, 0.74)'], ['vec3(1.05, 1.02, 1.06)', 'vec3(1.10, 1.13, 1.05)'], ['vec3(1.14, 1.28, 1.42)', 'vec3(1.28, 1.42, 1.08)']]) m.fragmentShader = m.fragmentShader.replaceAll(skin, `mix(${violet}, ${skin}, uNatural)`);
+    for (const [skin, violet] of [['vec3(0.94, 0.82, 0.78)', 'vec3(0.90, 0.86, 0.97)'], ['vec3(0.66, 0.45, 0.39)', 'vec3(0.52, 0.42, 0.74)'], ['vec3(1.08, 1.02, 1.04)', 'vec3(1.10, 1.13, 1.05)'], ['vec3(1.14, 1.28, 1.42)', 'vec3(1.28, 1.42, 1.08)']]) m.fragmentShader = m.fragmentShader.replaceAll(skin, `mix(${violet}, ${skin}, uNatural)`);
     m.fragmentShader = m.fragmentShader.replace('#include <common>', '#include <common>\n' + FIELD + `
       uniform float uNatural; uniform vec4 uSpot[6]; uniform vec3 uSpotColor[6]; uniform float uGhost, uLines, uFocus, uSoft; uniform vec3 uShade; varying vec3 vPlace, vLying; varying float vHeld;`)
-      .replace('diffuseColor.rgb *= mix(vec3(0.50, 0.32, 0.26), vec3(1.0), smoothstep(0.05, 0.85, vOpen));', `
+      .replace('diffuseColor.rgb *= mix(vec3(0.60, 0.40, 0.33), vec3(1.0), smoothstep(0.0, 0.85, vOpen));', `
         diffuseColor.rgb *= mix(uShade, vec3(1.0), smoothstep(0.0, 0.85, vOpen));
         if (uSoft > 0.0) { vec3 n = normalize(cross(dFdx(vPlace), dFdy(vPlace))); float near = 0.5 * clamp(field(vPlace + n * 5.0) / 5.0, 0.0, 1.0) + 0.5 * clamp(field(vPlace + n * 13.0) / 13.0, 0.0, 1.0); near = min(near, 0.35 + 0.65 * clamp((vPlace.y + n.y * 9.0) / 9.0, 0.0, 1.0)); diffuseColor.rgb *= mix(uShade * 0.9, vec3(1.0), smoothstep(0.0, 0.9, near)); }
         if (uLines > 0.0) { vec2 g = vec2(vLying.z / 7.0, atan(vLying.y * 1.6, vLying.x) * 9.0), l = abs(fract(g) - 0.5) / fwidth(g); float line = 1.0 - min(1.0, min(l.x, 9.0)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), 0.26 * uLines * line); }

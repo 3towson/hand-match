@@ -68,7 +68,7 @@ Written in December 2026, before version 14. Some of it is settled since: how ha
 
 ### 42 · 2027-01-02 · The hand's width where the webs say the knuckles are (Dev)
 
-Version 42 (2027-01-02, branch `claude/project-thread-6nbxzo`; differences in mm): the width of the hand with LiDAR, **in Hand Match Dev only** (`DEV`), and the 3D hand of 37.3 in both apps (the owner: "ถ้าจะทำversionใหม่เอา hand 3D มาลองด้วย"). 41.1 was 41 with that hand, never handed out.
+Version 42 (2027-01-02, branch `claude/project-thread-6nbxzo`; differences in mm): the width of the hand with LiDAR, **in Hand Match Dev only** (`DEV`), and the 3D hand of 37.3 in both apps (the owner: "ถ้าจะทำversionใหม่เอา hand 3D มาลองด้วย"). 41.1 was 41 with that hand, never handed out. On the iPhone 13 Pro since that day (08:39), no scan made with it seen yet.
 
 - From the first 13 scans with 41 on the iPhone 13 Pro. First hand, length against the tape: seven with LiDAR (A4, tiles, green mat, three with a shadow over the hand) mean -0.8, sd 0.4, the largest -1.3; two on A4 without LiDAR -1.7 -2.0, three photos -2.2. All 13 LiDAR scans of 37 and 41: mean -1.05, sd 0.45. Wrist line and fingertip right in all.
   The shade rule of 41 was asked in one of them (21 of 36 frames) and changed nothing in length: that these are better than those of 37 is not its doing.

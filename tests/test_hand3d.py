@@ -1,7 +1,7 @@
 """Check the 3D hand (web/hand3d/hand3d.js, backlog E4-01) in a headless browser: its sizes, read off the finished triangles.
 
     python tests/test_hand3d.py                        # made-up hands, about a minute
-    python tests/test_hand3d.py --only made-up         # one part of it (made-up, typed, wrong, back or page), to run them at the same time
+    python tests/test_hand3d.py --only made-up         # one part of it (made-up, typed, wrong, back, close or page), to run them at the same time
     python tests/test_hand3d.py scans/<hand>.json      # one real hand ({summary, shape}); prints differences only
     python tests/test_hand3d.py --page                 # also the page hand3d.html, and the app's copy of it (make_engine.py first)
 
@@ -72,6 +72,19 @@ CHANGE = """([v, key, by]) => {
 BENT = """v => {
   const h = Hand3D.build(v), four = [30, 45, 30], a = Hand3D.surface(h), b = Hand3D.surface(h, {flex: {index: four, middle: four, ring: four, little: four, thumb: [10, 30, 0]}}), out = [];
   for (const f of Hand3D.FINGERS) { const seg = h.fingers[f].seg; for (const d of [seg[2] / 2, ...(f === 'thumb' ? [] : [seg[2] + seg[1] / 2])]) { const p = Hand3D.slice(h, a, f, d), q = Hand3D.slice(h, b, f, d); out.push([f, q ? Math.max(Math.abs(p.width - q.width), Math.abs(p.thickness - q.thickness)) : 99]); } }
+  return out;
+}"""
+
+# Opening and closing the hand (Hand3D.curl, 0 flat to 1 a fist). flat: how far the fingertips of 0 are from the flat hand's (mm); back: a finger that opens again on the way; tips: where the fist's fingertips
+# are, [finger, share of the hand length from the wrist, mm under the palm's middle plane]; follow: the end joint's bend over the middle one's in the fist; open: edges of the surface with one triangle only
+CLOSE = """v => {
+  const h = Hand3D.build(v), four = Hand3D.FINGERS.slice(0, 4), out = {flat: 0, back: [], tips: [], follow: [], open: 0}, tip = (p, f) => { const e = p.bones[f][2]; return e.o.map((x, i) => x + e.d[i] * e.len); };
+  const a = Hand3D.pose(h), b = Hand3D.pose(h, Hand3D.curl(h, 0)), fist = Hand3D.curl(h, 1), c = Hand3D.pose(h, fist);
+  let was = null;
+  for (let t = 0; t <= 1.0001; t += 0.1) { const now = Hand3D.curl(h, t).flex; if (was) for (const f of Hand3D.FINGERS) if (now[f].some((x, i) => x < was[f][i] - 1e-6)) out.back.push(f + ' ' + t.toFixed(1)); was = now; }
+  for (const f of Hand3D.FINGERS) { const p = tip(a, f), q = tip(b, f); out.flat = Math.max(out.flat, Math.hypot(...p.map((x, i) => x - q[i]))); }
+  for (const f of four) { const q = tip(c, f); out.tips.push([f, q[2] / h.length, -q[1]]); out.follow.push(fist.flex[f][2] / fist.flex[f][1]); }
+  for (const t of [0.5, 1]) { const I = Hand3D.surface(h, Hand3D.curl(h, t)).index, E = new Map(); for (let i = 0; i < I.length; i += 3) for (let k = 0; k < 3; k++) { const x = I[i + k], y = I[i + (k + 1) % 3], key = Math.min(x, y) * 1e6 + Math.max(x, y); E.set(key, (E.get(key) || 0) + 1); } for (const n of E.values()) if (n % 2) out.open++; }
   return out;
 }"""
 
@@ -184,7 +197,7 @@ FOLDS_DRAWN = """view => {
 def main():
     from playwright.sync_api import sync_playwright
     only = sys.argv[sys.argv.index('--only') + 1] if '--only' in sys.argv else None
-    parts = [only] if only else ['made-up', 'typed', 'wrong', 'back'] + ['page'] * ('--page' in sys.argv)
+    parts = [only] if only else ['made-up', 'typed', 'wrong', 'back', 'close'] + ['page'] * ('--page' in sys.argv)
     args = [a for a in sys.argv[1:] if not a.startswith('--') and a != only]
     port, fails = serve(), []
 
@@ -291,6 +304,13 @@ def main():
             wild = pg.evaluate(f'v => {{ v.shape.back = {BACK}; const k = v.shape.back.knuckles; k.index.side = 60; k.little.behind = -30; k.ring.high = 90; v.shape.back.joints.middle = {{knuckle: 200, middle: 5, end: 80}}; return v; }}', v)
             sizes(pg, 'with impossible values from the back', wild)
             check(pg.evaluate("v => { const f = Hand3D.build(v).from; return [f.index.knuckle, f.little.knuckle].join(); }", wild) == 'estimate,estimate', 'impossible values from the back are not used')
+        if 'close' in parts and not args:                    # the flat hand, the hand at rest and the fist
+            for name, w in (('made-up hand', v), *((f'length {L} and width {W}', pg.evaluate('([L, W]) => manualHand({hand_length: L, hand_width: W})', [L, W])) for L, W in ((150, 68), (185, 70), (215, 100)))):
+                r = pg.evaluate(CLOSE, w)
+                check(r['flat'] < 0.01 and not r['back'], f'{name}: an open hand is the flat one ({r["flat"]:.2f} mm off), and every joint only closes on the way to the fist {r["back"] or ""}')
+                check(all(0.15 < z < 0.4 and y > 5 for _, z, y in r['tips']) and all(0.5 < k < 0.8 for k in r['follow']),
+                      f'{name}: in the fist the fingertips lie on the palm, {min(z for _, z, _ in r["tips"]):.2f}-{max(z for _, z, _ in r["tips"]):.2f} of the hand length from the wrist, the end joint bends {min(r["follow"]):.2f}-{max(r["follow"]):.2f} of the middle one')
+                check(r['open'] == 0, f'{name}: closed surface at rest and as a fist ({r["open"]} open edges)')
         if 'page' in parts:
             pg.goto(f'http://127.0.0.1:{port}/index.html#manual')
             pg.fill('#mLen', '178')
@@ -313,6 +333,16 @@ def main():
                 check(r['joint'] > 8 and r['joint'] > 4 * r['between'], f'page, {view}: the folds are drawn (the darkest pixel changes by {r["joint"]:.0f} of 255 at a joint, {r["between"]:.0f} between two)')
             check(pg.evaluate("""() => { const c = document.getElementById('view'), t = document.createElement('canvas'); t.width = t.height = 60; const g = t.getContext('2d');
                 document.querySelector('[data-view=back]').click(); g.drawImage(c, 0, 0, 60, 60); const q = g.getImageData(30, 30, 1, 1).data; return q[0] > 120 && q[0] > q[2]; }"""), 'page: the hand is drawn')
+            # the buttons close and open the hand; afterwards it is the hand it was, to the last point
+            size = lambda: pg.evaluate('() => { const g = window.__hand.skin.geometry; g.computeBoundingBox(); return g.boundingBox.max.z - g.boundingBox.min.z; }')
+            pg.click('[data-bend="0"]')
+            pg.wait_for_timeout(2500)
+            flat = size()
+            for bend in (100, 0):
+                pg.click(f'[data-bend="{bend}"]')
+                pg.wait_for_function('b => +document.getElementById("bend").value === b', arg=bend)
+                pg.wait_for_timeout(2500)
+                check(size() < 0.75 * flat if bend else abs(size() - flat) < 0.01, f'page: the button {"closes the hand to a fist" if bend else "opens it again"} ({size():.0f} mm long, flat {flat:.0f})')
             # the app's page: served as ios/Shared/ResultView.swift does, with the values of the open scan
             engine, three = os.path.join(ROOT, 'ios', 'HandMatchDev'), os.path.join(ROOT, 'web', 'vendor', 'three')
             made, outside = full, []

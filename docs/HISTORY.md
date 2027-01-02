@@ -66,6 +66,10 @@ Written in December 2026, before version 14. Some of it is settled since: how ha
 
 ## Versions
 
+### 37.3 · 2027-01-02 · A more lifelike 3D hand
+
+Version 37.3 (2027-01-02, branch `claude/project-thread-urfkcx`, from 37.2): the 3D hand's form, how its fingers move and the three grips, in both apps and on the page. **The measuring code is that of 37.2 to the letter.** Not tried on a phone yet. What changed and where it comes from: "2027-01-02" under [The 3D hand](#the-3d-hand).
+
 ### 37.2 · 2027-01-02 · Hand Match: new screens around the scan
 
 Version 37.2 (2027-01-02, branch `claude/project-thread-272n0i`, from 37.1): Hand Match's screens before, at and during the scan made new (the owner that night: "ออกแบบหน้าตา ux-ui ก่อนสแกน/ตอนสแกน/ระหว่างสแกนใหม่ด้วย"). Swift only; scanner and measuring are those of 37.1, Hand Match Dev looks as before.
@@ -478,6 +482,26 @@ Version 14 (2026-12-25, branch `mos/v14-one-flow`; differences in mm).
   right on the same frames, and nothing warns.
 
 ## The 3D hand
+
+### 2027-01-02 · Nails, joints, a fist, grips as in photos
+
+Asked for by the owner: study other people's hand models without copying them, look at how hands and fingers move and how a mouse is held in each grip. Differences in mm.
+
+- **Looked at, nothing taken over:** models on Sketchfab, turned around in the browser only (no file downloaded, no form or number read off them): "hand" (kevinruiz), "Human Hand" and "Hand" (thunk3d.scanner), "Rigged hand" (elenaferfor), "Female hand" (deep3dstudio). Two of the collection
+  are marked NoAI by their makers ("Male Hand", "FPS- Arms") and were left out. What ours lacked beside them: nails lying in the skin, a flat back of the fingertip, heads of the knuckles, soft webs, a back of the hand that ends at bent fingers.
+- **Form** (`hand3d.js`, `hand-skin.js`), all by eye: the nail is a plate sunk at its root and sides (`nailEdge`), the fingertip flatter under it (`flatTop`, `PULP`, `NAIL_FLAT`), the knuckles run into the back more softly (`KNUCKLE_UP`, 1.65 -> 1.1), webs that start higher on the back, folds as a soft valley with a fine line at its bottom.
+  A finger whose width was **not** measured is a little wider at its joints (`waisted`); a measured one keeps its own widths. `backFold`: when the fingers bend, the back of the hand ends over the joints; before, the palm stuck out over them like a shelf.
+- The palm was **not** made hollower (owner, 2026-12-27), on six scans of real hands as full as before or up to 0.3 fuller; the back right behind the knuckles sinks at most 0.3 more (1.7 at most). One trap on the way: whatever is put on the back near the knuckles (`ridges`) counts in the palm's thickness, so `settle`
+  takes it off the palm side; 0.8 there had cost the palm up to 0.9 and stands at 0.3 now.
+- Where skin presses on skin in a closing hand the crease is rounded (`distance`, 2.5, only with bent knuckles); without it the edge between thumb and index finger had teeth.
+- **Movement** (`Hand3D.curl`, one number: 0 as in the scan, 0.5 at rest, 1 a fist): rest after Neff & Seidel 2006 (a relaxed hand), the fist after how far people bend these joints themselves (Bain et al. 2014, PMC4372184), the end joint at a half to two thirds of the middle one, which it cannot leave freely
+  (Roda-Sales et al. 2022, PMC9541616). The little finger a little ahead of the index finger and the thumb closing last are by eye. Before, every finger bent by one and the same amount and the thumb stayed out.
+  The page ties the surface to the bones (`fit/skin.js`), so the slider moves the hand 0.6 ms a picture (in a browser on a cloud machine) instead of building it anew; let go, and the exact surface is built.
+- **Grips** (`fit/grip.js`): the palm grip lays index and middle finger along the buttons (`along`), the claw holds the tail of the mouse in the heel of the hand with the knuckles clear of it, the end joints follow the middle ones (`FOLLOW`). Compared with Corsair's photos of the three grips and with Lee, McLoone & Dennerlein 2008
+  (100 people at desks: wrists bent up 15-30°). Wrists are bent up 2-5° more in claw and fingertip than before; on 36 grips (three made-up hands, four mice) the verdicts and the best mouse for a hand stay nearly the same. **Still drafts:** nobody has been compared with their own grip.
+- Checks: all parts of `test_hand3d.py`, with a new one, `close` (the open hand is the flat one, every joint only closes, the fist's fingertips lie on the palm, no holes). It found a hole of one triangle pair in the cut end of the arm of a large hand, there before: on the arm's middle line the cut was not counted. Mended.
+  Six scans of real hands: hand length and width within 0.25, palm thickness within 0.1 but on one (1.1; 1.5 before), every other size within 2 but one, the thumb's width 45 from its tip on one hand, 3.5 off (3.3 before): it is web there already.
+  On another hand that same spot (3.3 off before) no longer counts as thumb, so nothing is read there.
 
 ### 2026-12-27 · The form from the scan itself
 

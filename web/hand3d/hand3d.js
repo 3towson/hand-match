@@ -594,7 +594,7 @@ const quiet = (s, i) => { if (s.length < 5) return s; const e = calm(s.map(p => 
   // for every finger where its knuckle is and how far its top stands over the back beside it, and the flesh between two of them (`gap`): right behind the knuckles
   // the grooves between the bones are what makes a hand look wasted, so most of what is deeper than 0.5 mm is filled; at the knuckles themselves less, so that these still show
   function ridges(p) {
-    const own = FOUR.map(f => { const k = p.knuckle[f], F = p.hand.fingers[f], top = k[1] + read(F.t, F.len) / 2 + KNUCKLE_UP[0] + 0.8; const y = down(y => palmAt(p, [k[0], y, 0.93 * k[2]]), top + 6); return {x: k[0], z: k[2], up: clamp(top - y, 0, 6), wide: 0.075 * p.hand.width}; });
+    const own = FOUR.map(f => { const k = p.knuckle[f], F = p.hand.fingers[f], top = k[1] + read(F.t, F.len) / 2 + KNUCKLE_UP[0] + 0.3; const y = down(y => palmAt(p, [k[0], y, 0.93 * k[2]]), top + 6); return {x: k[0], z: k[2], up: clamp(top - y, 0, 6), wide: 0.075 * p.hand.width}; });
     p.ridges = own;
     const skin = r => down(y => distance(p, [r[0], y, r[1]]), 40), at = r => [r.x * 0.95, 0.92 * r.z];      // on the ridge, where it goes over into the knuckle
     return [...own, ...[0, 1, 2].map(i => { const a = own[i], b = own[i + 1], [m, n] = [at(a), at(b)], d = (skin(m) + skin(n)) / 2 - skin([(m[0] + n[0]) / 2, (m[1] + n[1]) / 2]); return {x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, up: 0.8 * clamp(d - 0.5, 0, 5), wide: 0.2 * Math.abs(a.x - b.x), gap: true}; })];
@@ -614,7 +614,7 @@ const quiet = (s, i) => { if (s.length < 5) return s; const e = calm(s.map(p => 
     const low = mix(Math.min(0.5 * T + REST - tall + arch, back - 0.3 * T), back - WRIST_DEEP * wristWide(h), ease(-v, -0.22, 0.06)), b = (back - low) / 2, y = q[1] - (back + low) / 2;
     const a = Math.abs(x) / hw, s = Math.abs(y) / b, c = dz / h.palmEnd, k = y > 0 ? mix(NP, BACK_ROUND + 0.5 * clamp(vc - 0.3, 0, 1) + 3 * ease(vc, 0.45, 0.95) * (1 - 0.8 * ease(dz, 0, 9)), ease(vc, 0.05, 0.3)) : mix(NP, PALM_ROUND, ease(vc, 0, 0.25));
     const r = (a ** NP + c ** NP) ** (1 / NP), n = (r ** k + s ** k) ** (1 / k);      // both halves are as wide at the hand's edge
-    if (n < 1e-3) return -b;
+    if (n < 1e-3) return -smin(b, q[2] - WRIST, 5);          // on the arm's middle line, which ends at the cut too
     const gr = (r / n) ** (k - 1), g = Math.hypot(r > 1e-6 ? gr * (a / r) ** (NP - 1) / hw : 0, (s / n) ** (k - 1) / b, r > 1e-6 ? gr * (c / r) ** (NP - 1) / h.palmEnd : 0);
     const d = -smin(Math.min(b, -(n - 1) / Math.max(g, 1 / hw)), q[2] - WRIST, 5);
     return p.fold && v > 0.65 ? -smin(-d, 12 * (1 - ease(v, 0.65, 1)) - p.fold(q), 9) : d;
@@ -628,7 +628,7 @@ const quiet = (s, i) => { if (s.length < 5) return s; const e = calm(s.map(p => 
     for (const f of p.parts) {
       if (near(f) >= d + 12) continue;
       // each finger melts into the palm; two fingers only round off the crease where both already have (never further out)
-      const s = smin(d, f.at(q), f.f === 'thumb' ? 12 : 10), k = 4 * clamp((d - Math.max(m, s)) / 2, 0, 1) * clamp(1 - d / 8, 0, 1);
+      const s = smin(d, f.at(q), f.f === 'thumb' ? 12 : 10), k = clamp((d - Math.max(m, s)) / 2, 0, 1) * Math.max(4 * clamp(1 - d / 8, 0, 1), p.fold ? 2.5 : 0);       // in a closing hand skin presses on skin
       m = k > 0.01 ? smin(m, s, k) : Math.min(m, s);
     }
     return m;
@@ -669,7 +669,7 @@ const quiet = (s, i) => { if (s.length < 5) return s; const e = calm(s.map(p => 
     } else {
       for (const j of js) {                                  // the skin over a bent joint is stretched, so its folds go
         const kind = th ? [0, FOLD.end, FOLD.middle][j.k] : [FOLD.knuckle, FOLD.middle, FOLD.end][j.k];
-        offer(j, 0, kind, (1 - 0.7 * ease(Math.abs(j.bent), 0.3, 1.4)) * ease(-near, -5, j.k ? -2 : -4));
+        offer(j, 0, kind, (1 - 0.7 * ease(Math.abs(j.bent), 0.3, 1.4)) * (th && j.k === 1 ? ease(-near, -7, -3.5) : ease(-near, -5, j.k ? -2 : -4)));   // the thumb's first joint lies in the flesh of the palm
       }
       const b = p.bones[f][2], r = 0.9 * read(F.w, 10) / 2;  // the nail ends 1 mm before the fingertip
       offer({o: add(b.o, b.d, b.len - 1 - NAIL * r), along: b.d, up: b.u, s: b.s, half: 1, r}, 0, FOLD.nail, 1);

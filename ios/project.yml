@@ -24,7 +24,7 @@ targets:
       properties:
         CFBundleDisplayName: Hand Match Dev
         HandMatchPaper: true                     # measures without LiDAR on a sheet of A4 (Paper.swift)
-        CFBundleShortVersionString: "37.2"
+        CFBundleShortVersionString: "37.3"
         CFBundleVersion: "1"
         NSCameraUsageDescription: แอปใช้กล้อง (และ LiDAR ถ้ามี) เพื่อวัดขนาดมือ ภาพเก็บไว้ในเครื่องนี้เท่านั้น
         UILaunchScreen: {}
@@ -76,7 +76,7 @@ targets:
       properties:
         CFBundleDisplayName: Hand Match
         HandMatchPaper: true                     # as in Hand Match Dev (the owner, 2027-01-02, from version 37.1)
-        CFBundleShortVersionString: "37.2"
+        CFBundleShortVersionString: "37.3"
         CFBundleVersion: "1"
         NSCameraUsageDescription: ใช้กล้อง (และ LiDAR ถ้ามี) วัดขนาดมือของคุณ ภาพใช้คำนวณในเครื่องนี้แล้วลบทิ้ง
         UILaunchScreen: {}
